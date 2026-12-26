@@ -8,6 +8,7 @@
   {"id": "rit_npn1991", "example": "rit_npn1991", "devices": ""},
   {"id": "rit_siog_tft", "example": "rit_siog_tft", "devices": "nfet_l4,nfet_l12,pfet_l4,pfet_l12"},
   {"id": "ucbcmos161", "example": "ucbcmos161", "devices": ""},
+  {"id": "ucbcmos161_1d", "example": "ucbcmos161_1d", "devices": ""},
   {"id": "ucbcmos161_3d", "example": "ucbcmos161_3d", "devices": ""},
   {"id": "ucbcmos161_3d-25d", "example": "ucbcmos161_3d", "devices": "nmos_2x2_25d"},
   {"id": "ucbcmos180", "example": "ucbcmos180", "devices": "nmos_l03,pmos_l03,nmos_l1,pmos_l1"},

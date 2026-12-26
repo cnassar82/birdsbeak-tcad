@@ -59,7 +59,7 @@ See [INSTALL.md](INSTALL.md) for full details, manual build steps, and troublesh
 
 ## Shipped Example Technology Flows
 
-Thirteen mask-driven process decks ship in `decks/examples.json` (`process.in` + GDS layout + one Genius file per device), split into **Supported** flows (verified before each release against reference data) and **Unsupported** flows (2.5D/3D experimental flows or decks lacking measured electrical data, not checked before release):
+Fourteen mask-driven process decks ship in `decks/examples.json` (`process.in` + GDS layout + one Genius file per device), split into **Supported** flows (verified before each release against reference data) and **Unsupported** flows (2.5D/3D experimental flows or decks lacking measured electrical data, not checked before release):
 
 ### Supported (checked before release)
 
@@ -71,6 +71,7 @@ Thirteen mask-driven process decks ship in `decks/examples.json` (`process.in` +
 | **RIT 1991 NPN** (`decks/rit_npn1991`) | Triple-diffused bipolar, planar solid sources | Vertical NPN | Measured sheet resistances, gain, Early voltage, *I*<sub>C</sub>–*V*<sub>CE</sub> |
 | **RIT SiOG TFTs** (`decks/rit_siog_tft`) | Silicon-on-glass thin-film transistors, 600 °C max | NFET & PFET (*L* = 4–24 µm) | Measured PFET *I*<sub>D</sub>–*V*<sub>G</sub>, *I*<sub>D</sub>–*V*<sub>D</sub> (Nassar 2011) |
 | **UCB CMOS 161** (`decks/ucbcmos161`) | 0.35 µm measured CMOS baseline | NMOS & PMOS (*L* = 0.4, 1.0, 2.0 µm), gate cap, S/D monitors | Measured SRP profiles, gate C–V, *I*<sub>D</sub>–*V*<sub>G</sub>, *I*<sub>D</sub>–*V*<sub>D</sub>, *V*<sub>t</sub>(*L*), Table 8 |
+| **UCB CMOS 161 1D** (`decks/ucbcmos161_1d`) | 1D columns of UCB CMOS 161, for calibration | Channel and S/D columns, gate cap | Measured SRP profiles, sheet resistances, gate C–V |
 | **UCB CMOS 180** (`decks/ucbcmos180`) | 0.35 µm LOCOS CMOS (Baseline Report VI) | NMOS & PMOS | Measured Table 6 metrics & *I*<sub>D</sub>–*V*<sub>G</sub> / *I*<sub>D</sub>–*V*<sub>D</sub> curves |
 
 ### Unsupported (experimental / not checked before release)

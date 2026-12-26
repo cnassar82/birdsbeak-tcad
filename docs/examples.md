@@ -1,8 +1,8 @@
 # Example Flows
 
-Bird's Beak TCAD ships with **thirteen mask-driven technology projects** under `decks/`, listed in `decks/examples.json` (other folders of `decks/` are working decks and do not ship). They are divided into two tiers:
+Bird's Beak TCAD ships with **fourteen mask-driven technology projects** under `decks/`, listed in `decks/examples.json` (other folders of `decks/` are working decks and do not ship). They are divided into two tiers:
 
-- **Supported (7 flows — verified before release):** `rit_pmos150`, `rit_subcmos2014`, `rit_advcmos100`, `rit_npn1991`, `rit_siog_tft`, `ucbcmos161`, and `ucbcmos180`. Only supported flows are checked by the pre-release verification suite (`tests/run_all.sh`, `tests/validate_references.py`, and `.github/workflows/examples.yml`).
+- **Supported (8 flows — verified before release):** `rit_pmos150`, `rit_subcmos2014`, `rit_advcmos100`, `rit_npn1991`, `rit_siog_tft`, `ucbcmos161`, `ucbcmos161_1d`, and `ucbcmos180`. Only supported flows are checked by the pre-release verification suite (`tests/run_all.sh`, `tests/validate_references.py`, and `.github/workflows/examples.yml`).
 - **Unsupported (6 flows — experimental / not checked before release):** all 2.5D and 3D decks (`ucbcmos161_3d`, `rit_finfet10nm`, `polito_finfet5nm`, `polito_nanosheet14nm`), `rit_advcmos2014` (lacks measured electrical data to compare with), and `ucbcmos180_sti` (experimental STI split without separate measured STI electrical curves).
 
 The **Examples…** menu in **Bird's Beak TCAD Wafer Fab** groups them into **Supported** and **Unsupported** sections. Each project contains a single `process.in` (SUPREM-IV), one Genius input file per device in `genius/` (see [Device Genius files](device-simulation.md#device-genius-files)), a GDS layout (`layout/`), and provenance-labeled reference data (`reference/<flow>.json`).
@@ -56,6 +56,7 @@ To change an electrical test, switch to the **Electrical** tab (or open `genius/
 - **Devices:** NMOS and PMOS transistors at $L = 0.4, 1.0, 2.0\,\mu\text{m}$, the MOS gate capacitor (`nmos_cap`), and S/D monitor columns (`nmos_sd`, `pmos_sd`)
 - **Highlights:** Primary physical calibration benchmark comparing Bird's Beak TCAD against **measured** SRP doping profiles, quasi-static gate $C$–$V$, sheet resistances, multi-$V_{BS}$ $I_D$–$V_G$, $I_D$–$V_D$, $V_t(L)$ roll-off, and Table 8 parameters — alongside UCB's own TSUPREM-4 and MEDICI reference curves.
 - **Shipped HTML Report:** [UCB CMOS 161 Report](examples/ucbcmos161.html)
+- **1D version:** `decks/ucbcmos161_1d` runs only the four SRP columns (NMOS and PMOS channel and source/drain) and the NMOS gate $C$–$V$, for calibrating the process in 1D. It has no shipped report; **📄 Report** builds one after a run.
 
 ## 5. RIT SiOG (Silicon-on-Glass TFTs)
 

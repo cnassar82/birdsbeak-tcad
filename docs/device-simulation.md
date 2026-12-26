@@ -68,11 +68,12 @@ The saturation velocity stays unchanged unless a share of $t$ is given: `PMI Reg
 | `test output` | ID–VDS family over a list of gate biases | `vgs`, `vds.stop`, `vds.step`, `ramp` |
 | `test bvdss` | off-state drain ramp with impact ionization (Valdinoci, gradient-of-quasi-Fermi driving force) and a curve tracer through the breakdown knee | `vds.stop`, `criterion`, `impact`, `region` |
 | `test cv` | quasi-static gate C–V | `vg.start`, `vg.stop`, `vg.step`, `x_center`, `half_width` |
+| `test diode` | forward and reverse I–V of a P-N diode, optionally with impact ionization in reverse | `v.forward`, `v.reverse`, `v.step`, `reverse.step`, `criterion`, `impact` |
 | `test gummel` | IC and IB against VBE at fixed VCE (bipolar) | `vce`, `vbe.stop`, `vbe.start`, `vbe.step`, `ramp` |
 | `test icvce` | IC–VCE family at fixed base currents (bipolar, current-driven base) | `ib`, `vce.stop`, `vce.step` |
 | `test custom` | your own `SOLVE` cards, no extraction | `prefix` |
 
-Every test takes `prefix=` and the electrode names (`drain`, `gate`, `source`, `body`; for the bipolar tests `emitter`, `base`, `collector`). Biases are written in the device's own polarity: a PMOS file has negative voltages. The tests of a device run side by side, one per core, or one per *Genius CPU cores* cores when that Setting is above 1 (`TCAD_GENIUS_JOBS` overrides the count), and output families alternate the sweep direction so each curve starts from the converged end of the previous one.
+Every test takes `prefix=` and the electrode names (`drain`, `gate`, `source`, `body`; for the bipolar tests `emitter`, `base`, `collector`; for the diode `anode`, `cathode`). Biases are written in the device's own polarity: a PMOS file has negative voltages. The tests of a device run side by side, one per core, or one per *Genius CPU cores* cores when that Setting is above 1 (`TCAD_GENIUS_JOBS` overrides the count), and output families alternate the sweep direction so each curve starts from the converged end of the previous one.
 
 The quasi-static C–V sweeps the gate in DC, integrates the gate charge with Gauss's law ($Q_g = \varepsilon_{\text{ox}} E_y$) over the gate-oxide triangles of each exported `.vtu` (around `x_center` ± `half_width`) and differentiates $C = dQ_g/dV_g$. This avoids upstream Genius's AC solver, which is unreliable on unstructured process meshes.
 
@@ -92,6 +93,8 @@ Each finished test writes `<prefix>.measurement.json` with its curves and result
 | bvdss | `BVDSS_V` | voltage between drain and source where the current reaches `criterion` (the load resistor of the curve tracer is not counted) |
 | | `breakdown_near_V` | only when the current was lost after it rose at breakdown: the voltage of the last point before it; the curve gives no `BVDSS_V` |
 | cv | `C_max_fF_um2`, `C_min_fF_um2`, `C_at_min_V` | accumulation (oxide) and minimum capacitance per µm², and the gate voltage of the minimum |
+| diode | `n_ideality`, `IS_A` | ideality factor and saturation current of the forward curve |
+| | `Vf_V`, `Ron_ohm_um` | voltage at the current `criterion`, and the on-resistance at the end of the forward sweep |
 | gummel | `beta_max`, `beta_max_IC_A`, `beta_max_VBE_V` | peak current gain and where it occurs |
 | | `NF`, `NE`, `IS_A`, `ISE_A` | IC and IB ideality factors and saturation currents (fit window above the VBE = 0 leakage) |
 | icvce | `beta`, `IC_A`, `VA_V` | gain at the highest base current and the Early voltage (VCE-axis intercept, negative for an NPN; median over the curves) |
@@ -118,7 +121,7 @@ SOLVE Type=DCSWEEP VScan=drain VStart=0 VStep=-0.5 VStop=-10 out.prefix=breakdow
 ```
 
 - **`physics`**: `mobility` (Genius default, IALM, Lucent, Philips, Lombardi, HP, Constant), `qf` (interface charge, cm⁻²), `dit` (interface traps, cm⁻² eV⁻¹, uniform over the gap), `nint` (interface charge that scatters the channel carriers, cm⁻², IALM only), `fermi`, `damping`, `poly_depletion`, `poly_active_max` (cm⁻³), `vandort` (on/off), `contact_res` (Ω·µm on ohmic contacts). See [Device Simulation](#physical-models).
-- **`CONTACT`**: the electrode `ID` sits on the conductor under the GDS label of the same name in the device's cut. `Label=` names another label, `Label=a+b` wires the conductors under several labels to one electrode (Kelvin force and sense fingers), and `Label=backside` puts it on the wafer backside. Use `Material=poly|aluminum|titanium|tisi2` only when separate conductors lie under the label. A `GateContact` needs `WorkFunction=` (eV).
+- **`CONTACT`**: the electrode `ID` sits on the conductor under the GDS label of the same name in the device's cut. `Label=` names another label, `Label=a+b` wires the conductors under several labels to one electrode (Kelvin force and sense fingers), and `Label=backside` puts it on the wafer backside. In a 1D bipolar device `Label=internal` puts the base contact on the buried base layer (`Depth=` in µm below the surface, if it should not be found automatically); it carries the majority carriers only. Use `Material=poly|aluminum|titanium|tisi2` only when separate conductors lie under the label. A `GateContact` needs `WorkFunction=` (eV).
 - **`test`** (one Genius run each, with extraction):
     - `transfer`: `vds`, `vgs.stop`, and optionally `vgs.start`, `vgs.step`, `ramp`, `criterion` (VT current, A), `vds.high` (DIBL), `body` and `vbs` (body biases), `phi_b` (the potential in γ's square roots, usually 2φF).
     - `output`: `vgs` (gate biases, comma-separated), `vds.stop`, and optionally `vds.step` and `ramp`.

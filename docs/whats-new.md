@@ -1,17 +1,31 @@
 # What's New
 
-## Bird's Beak TCAD v0.47 (in development)
+## Bird's Beak TCAD v0.47
+
+Released on 26 December 2026. It includes v0.46, which was not released separately.
 
 - **New name:** Open TCAD is now **Bird's Beak TCAD**, after the tapered edge of a LOCOS oxide. SUPREM-IV, Genius and the commands (`tcad-fab`, `suprem4`, `tcad-selftest`) keep their names.
 - **Existing installations:** `./install.sh --update` updates them where they are, and saved runs stay valid. A full installation goes to `~/birdsbeak`; after it, you can delete `~/open-tcad`.
 - **Your projects and settings are kept**, also with Docker. Environment variables now start with `BIRDSBEAK_`; the old `OPEN_TCAD_` names still work.
 - **New addresses:** the repository is `cnassar82/birdsbeak-tcad` (the old address leads there), the Docker image `ghcr.io/cnassar82/birdsbeak-tcad`, and this site `cnassar82.github.io/birdsbeak-tcad`. The old image name gets new versions until v0.49.
 
+- **1D devices:** **New project…** has templates for a MOS capacitor, a P-N diode and a bipolar transistor. There is a [diode test](device-simulation.md#electrical-tests), and **1D Profile / SRP** compares a doping profile with measured SRP files.
+- **New example:** [UCB CMOS161 in 1D](examples.md#4-ucb-cmos-161-035-m-measured-cmos-benchmark) runs only the SRP columns and the gate C–V, for calibration.
+
 ## Open TCAD v0.46
 
+### Results that change
+
+- **UCB CMOS161 is fitted to UCB's own SPICE card**, for both transistor types. At 0.4 µm the NMOS threshold is within 17 mV of the wide-device card at 0 to 3 V body bias, and the PMOS within 11 mV up to 2 V and 37 mV high at 3 V. CMOS180 uses the same process settings.
+- **New SUPREM-IV defaults** for boron segregation (Fair and Tsai 1978) and for oxidation-enhanced diffusion. A deck of your own that sets neither keeps more boron at the silicon surface than before.
+- **Genius surface scattering:** in some 2D meshes a part of the channel had none, so the current was too high, by up to 70 % just above threshold. Run such devices again.
+- **Monte Carlo implants** no longer go too deep in fine 2D meshes.
 - **RIT 100 nm CMOS now reproduces RIT's own simulation** with the models and default parameters of Athena and Atlas, and compares with the thesis instead of the slides. The PMOS matches: 63 µA/µm at 1.2 V against 62, threshold −0.613 V against −0.586 V. The NMOS gives 216 µA/µm against 299; more than half of the difference comes from the coarse surface mesh of the thesis' NMOS deck.
 - **Correction to v0.45:** the 316 µA/µm of this example's NMOS did not mean a match. The transient enhanced diffusion of its extensions used a damage factor fitted at much smaller doses, which made the channel too short.
-- **Wafer Fab:** pruned wafers stay valid when you switch one of their devices or variants off in the DOE panel, and apply again when you switch it back on.
+
+### Wafer Fab
+
+- Pruned wafers stay valid when you switch one of their devices or variants off in the DOE panel, and apply again when you switch it back on.
 
 ## Open TCAD v0.45
 

@@ -2,13 +2,23 @@
 
 All notable changes in Bird's Beak TCAD (Open TCAD up to v0.46) relative to upstream **SUPREM-IV.GS (9433)** and **Genius Open-Source Edition (1.7.4)**.
 
-## [Unreleased]
+## [0.47.0] — 2026-12-26
+
+The first version with a GitHub Release page. It includes v0.46, which was not released separately.
 
 - **The suite is now called Bird's Beak TCAD** (Open TCAD up to v0.46), with a new logo (`packaging/logo/`). SUPREM-IV, Genius and the commands `tcad-fab`, `suprem4` and `tcad-selftest` keep their names.
   - The repository and the Docker image are `birdsbeak-tcad`. The image is also published as `open_tcad` until v0.49.
   - `install.sh` installs into `~/birdsbeak`, with its files in `share/birdsbeak`. `--update` finds an installation in `~/open-tcad` and keeps its folders, so that saved runs stay valid.
   - Settings are in `~/.config/birdsbeak` (Docker: `.birdsbeak` in the projects folder). Settings saved under the old name are taken over.
   - Environment variables start with `BIRDSBEAK_`. The `OPEN_TCAD_` names still work.
+- **1D devices in the Wafer Fab:**
+  - **New project…** has 1D templates for a MOS capacitor, a P-N diode and a bipolar transistor.
+  - `test diode` sweeps a diode forward and in reverse, and extracts the ideality factor, saturation current, turn-on voltage, on-resistance and reverse current.
+  - `CONTACT Label=internal` puts a base contact on the buried layer of a 1D bipolar transistor. It carries the majority carriers only (Genius `ddm1_boundary_ohmic.cc`).
+  - The C–V test also plots the electron and hole concentrations against the gate voltage and the depth.
+  - **1D Profile / SRP** on a finished node compares a doping profile with measured SRP files, also as the carriers at equilibrium.
+- **New example `ucbcmos161_1d`:** the four SRP columns and the gate C–V of UCB CMOS161 in 1D, for calibration.
+- **Tests:** `test_1d_devices.py`, `test_suite_name.py`. Two GitHub checks that failed on `main` since the 1D devices were added work again.
 - **Monte Carlo implant (`montecarlo`), depth in fine 2D meshes:** beyond the left and right edges the model extends the layer stack of the edge, and it kept only 256 mesh layers of it. In a finer mesh the last ones, usually a deposited oxide, were missing, and ions entered too deep: BF₂ at 50 keV through 25 nm of oxide stopped at 41 nm in place of 33 nm in a narrow test column, and at 172 nm in a CMOS161 channel column. All layers count now, and the test suite compares such a column with 1D. Runs in `mode one.dim` were right.
 - **Genius, surface scattering in 2D devices:** in some meshes a part of the silicon surface was missing in the search for the distance to the surface, and the mobility model (IALM) had no surface scattering there. The current was too high: in the worst case found, a UCB CMOS161 NMOS of 0.6 µm, by 28 % at 2.5 V and by 50 to 70 % just above threshold; in two others by 7 to 14 %. Of 90 device meshes checked here, 18 were affected, among them runs of UCB CMOS180, RIT 100 nm and RIT Sub-CMOS; their currents can change with this version. Thresholds change little (12 mV in that transistor). The shipped examples are not rerun yet.
 - **UCB CMOS161 device files:** the interface charge that scatters the carriers is `nint=3e11` (2e11 before), for the NMOS and the PMOS. It was fitted in 1D to the gate C–V and to the channel resistance per length of both transistors, and checked in 2D at a 1 µm gate: NMOS linear current within 1 % at equal gate voltage above threshold, PMOS 3 to 9 % low.
@@ -42,8 +52,6 @@ All notable changes in Bird's Beak TCAD (Open TCAD up to v0.46) relative to upst
 - **Reference data:** 21 curves and 17 values of the RIT 100 nm thesis (`thesis_…`), digitised from its figures.
 
 ## [0.45.0] — 2026-12-24
-
-The first release with a GitHub Release page.
 
 - **Device mesh (`regrid device`); results of every transistor with a poly gate can change:** each channel point now has its 1 nm row. Loose mesh points in the poly used to split the gate interface, and 4 or 5 of the 20 channel points of a 100 nm transistor had no fine rows. The rows also go on 25 nm past the gate edge and into the poly gate. Test: `run_device_mesh_rows.py`.
   - `rit_advcmos100`: two process meshes now give the same currents within 3 % (they differed by up to 16 %). The currents rise by 12 to 65 %. They are not converged into the depth: a 0.5 nm first row lowers the NMOS current by another 7 to 9 %.
