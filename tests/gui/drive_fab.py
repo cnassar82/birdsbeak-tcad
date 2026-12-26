@@ -60,7 +60,7 @@ def main():
         names = [r.inner_text().split(" · ")[0].strip() for r in page.locator(".ex-row .muted.small").all()]
         if a.example not in names:
             raise SystemExit(f"Examples… does not list {a.example}: {names}")
-        page.locator(".ex-row").nth(names.index(a.example)).locator("button.primary").click()
+        page.locator(".ex-row").nth(names.index(a.example)).locator(".ex-btns button").first.click()  # not .primary: unsupported examples have a plain button
         page.wait_for_function("name => document.getElementById('deck-name').title.includes('/' + name + '/')", arg=a.example)
         page.wait_for_selector("#tree g, #tree rect")
         say(f"opened {page.get_attribute('#deck-name', 'title')}: {page.inner_text('#wafer-count')}")
