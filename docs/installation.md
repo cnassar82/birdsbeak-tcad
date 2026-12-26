@@ -56,8 +56,10 @@ You can also pass a process deck path as an argument. See the [Wafer Fab (`tcad-
 After `git pull`, update an installation without building SUPREM-IV and Genius again:
 
 ```bash
-./install.sh --update --prefix ~/birdsbeak
+./install.sh --update
 ```
+
+It looks in `~/birdsbeak`, then in `~/open-tcad`, the folder up to v0.46. For any other folder add `--prefix DIR`.
 
 It installs the new browser pages (Viewer and Wafer Fab), examples, docs, launchers and Python packages, keeps the installed SUPREM-IV and Genius builds, and runs the self-test. It warns if the pulled changes touch the simulators' sources or SUPREM-IV's data files (models, implant tables): those need a full `./install.sh`. Your projects folder is never touched; examples you already copied into it keep their old decks (the Wafer Fab's **Examples… → New copy** gives you the new one).
 
