@@ -14,6 +14,7 @@ Exit code: 0 all nodes finished and the page showed no error, 1 otherwise.
 import argparse
 import json
 from pathlib import Path
+import re
 import sys
 import time
 
@@ -142,7 +143,7 @@ def main():
         # Viewer: the last structure and the curves of an electrical test
         page.click("#view-switch button[data-view=cells]")
         for kind, selector, name in (("structure", "#tree g.node:not(.elec):not(.pass)", "Show the structure"),
-                                     ("curves", "#tree g.node.elec", "Curves")):
+                                     ("curves", "#tree g.node.elec", re.compile("^(Curves|C–V)$"))):   # a capacitor test says C–V
             nodes = page.locator(selector)
             if not nodes.count():
                 continue
@@ -152,7 +153,7 @@ def main():
                 page.wait_for_timeout(8000)
                 shot(f"5-{kind}")
             except PlaywrightTimeout:
-                problems.append(f"no {name!r} button on a finished node")
+                problems.append(f"no {getattr(name, 'pattern', name)!r} button on a finished node")
 
         # 📄 Report: opens a tab, and saves runs/fab/report.html
         with context.expect_page() as popup:

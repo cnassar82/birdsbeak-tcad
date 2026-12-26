@@ -138,6 +138,10 @@ else
     env -u TCAD_SUPREM4 "$PY" "$ROOT/suprem4/tests/test_fab_run.py"
 fi
 echo "  run  suprem4/tests/test_1d_devices.py (1D MOS CAP, P-N diode, internal-base BJT, SRP)"
+# it also runs Genius: the one of the installation under test, as a checkout may have no build of its own
+if [ -z "${TCAD_GENIUS:-}" ] && [ -n "$PREFIX" ] && [ -x "$PREFIX/lib/genius/bin/genius.LINUX" ]; then
+    export TCAD_GENIUS="$PREFIX/lib/genius/bin/genius.LINUX"
+fi
 if head -c 2 "$SUPREM_BIN" | grep -q '#!'; then
     TCAD_SUPREM4="$SUPREM_BIN" "$PY" "$ROOT/suprem4/tests/test_1d_devices.py"
 else
