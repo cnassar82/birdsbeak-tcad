@@ -2,7 +2,7 @@
 
 This tutorial walks through building the **UCB CMOS161** 0.35 µm twin-well LOCOS CMOS process flow for the **$L = 0.4\,\mu\text{m}$ NMOS** device (`NMOS_L04`) completely from scratch inside the **Bird's Beak TCAD Wafer Fab (`tcad-fab`)** GUI — using the built-in dialogs and wizards throughout, without leaving the GUI to edit files.
 
-The values in the text are those of the shipped deck, `decks/ucbcmos161/process.in`, as recalibrated on 23 December 2026. The pictures are older and may show other numbers in the same dialogs.
+The values in the text are those of the shipped deck, `decks/ucbcmos161/process.in`. From the assembled recipe on, the pictures show that shipped project, with only `nmos_l04` switched on.
 
 ---
 
@@ -110,7 +110,7 @@ Add automated measurements and HTML report figures using **+ Add step → Extrac
 
 ![Report item wizard for final active doping figure](images/ucb161-gui/09-wizard-report.png)
 
-Click **Save deck** (`Ctrl+S`). The **Cells** view now displays the process cells (12 in the picture; the shipped deck has 16) alongside the wafer-flow graph on the right:
+Click **Save deck** (`Ctrl+S`). The **Cells** view now displays the process cells (16 in the shipped deck) alongside the wafer-flow graph on the right:
 
 ![Assembled UCB161 process recipe and wafer flow](images/ucb161-gui/10-recipe-and-flow.png)
 
@@ -153,7 +153,7 @@ Return to the **Cells** tab and click **▶ Run wafers** in the top bar.
 
 ![Wafer flow with completed process nodes](images/ucb161-gui/14-wafer-flow-completed.png)
 
-Switch to the **Results** tab to view the live DOE table showing your extracted deck checks (`Gate oxide`, `S/D Xj`) and electrical metrics (`VT`, `Idlin`, `Idsat`, `Ioff`, `gm max`, `SS`, `DIBL`), with buttons to **+ Extract**, **⟳ Refresh**, open the **📄 HTML Report**, or **Download CSV**.
+Switch to the **Results** tab to view the live DOE table showing your extracted deck checks (`Gate oxide`, `S/D Xj`; the shipped deck in the picture has the sheet resistance instead of the junction depth) and electrical metrics (`VT`, `Idlin`, `Idsat`, `Ioff`, `gm max`, `SS`, `DIBL`), with buttons to **+ Extract**, **⟳ Refresh**, open the **📄 HTML Report**, or **Download CSV**.
 
 ![Results table in Wafer Fab](images/ucb161-gui/15-results-table.png)
 
