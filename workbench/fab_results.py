@@ -36,6 +36,19 @@ ELECTRICAL = (
     ("SS_mV_dec", "SS", "mV/dec", 1.0),
     ("DIBL_mV_V", "DIBL", "mV/V", 1.0),
     ("BVDSS_V", "BVDSS", "V", 1.0),
+    ("C_max_fF_um2", "C max", "fF/µm²", 1.0),
+    ("C_min_fF_um2", "C min", "fF/µm²", 1.0),
+    ("V_mg_V", "V mg", "V", 1.0),
+    ("V_inv_V", "V inv", "V", 1.0),
+    ("Vf_V", "Vf", "V", 1.0),
+    ("n_ideality", "n", "", 1.0),
+    ("If_max_A", "If max", "µA/µm", 1e6),
+    ("Ir_A", "Ir", "pA/µm", 1e12),
+    ("Vbr_V", "Vbr", "V", 1.0),
+    ("beta_max", "β max", "", 1.0),
+    ("NF", "NF", "", 1.0),
+    ("NE", "NE", "", 1.0),
+    ("VA_V", "VA", "V", 1.0),
 )
 _CACHE: dict = {}
 _LOCK = threading.Lock()
@@ -141,7 +154,9 @@ def metrics(result: dict, per_um: float | None) -> list[tuple[str, str, str, flo
 
 
 def failure(kind: str, result: dict) -> str:
-    """Why a breakdown test has no BVDSS, as text; empty when it has one."""
+    """Why a test has a warning or missing breakdown, as text; empty when clean."""
+    if result.get("note"):
+        return str(result["note"])
     if kind != "BVDSS" or "BVDSS_V" in result or not result.get("status"):
         return ""
     if result["status"] == "current_lost_after_breakdown":

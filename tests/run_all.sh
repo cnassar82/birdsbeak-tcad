@@ -135,6 +135,12 @@ if head -c 2 "$SUPREM_BIN" | grep -q '#!'; then
 else
     env -u TCAD_SUPREM4 "$PY" "$ROOT/suprem4/tests/test_fab_run.py"
 fi
+echo "  run  suprem4/tests/test_1d_devices.py (1D MOS CAP, P-N diode, internal-base BJT, SRP)"
+if head -c 2 "$SUPREM_BIN" | grep -q '#!'; then
+    TCAD_SUPREM4="$SUPREM_BIN" "$PY" "$ROOT/suprem4/tests/test_1d_devices.py"
+else
+    env -u TCAD_SUPREM4 "$PY" "$ROOT/suprem4/tests/test_1d_devices.py"
+fi
 fi
 
 if part genius; then

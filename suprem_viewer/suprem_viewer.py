@@ -1446,10 +1446,31 @@ def measurement_summary(measurement: dict | None) -> str:
         return ""
     summary = ""
     if result := measurement.get("result"):
-        key = "BVDSS_V" if measurement.get("kind") == "BVDSS" else "VT_V"
-        summary = " • " + str(result.get("status", "")).replace("_", " ")
+        kind = measurement.get("kind")
+        key = "BVDSS_V" if kind == "BVDSS" else "VT_V"
+        summary = " • " + str(result.get("status", "")).replace("_", " ") if result.get("status") else ""
         if key in result and "criterion_A" in result:
             summary = f" • {key.removesuffix('_V')} = {result[key]:.6g} V at |ID| = {result['criterion_A']:.5g} A"
+        elif kind == "Diode I–V":
+            parts = []
+            if "Vf_V" in result:
+                parts.append(f"Vf = {result['Vf_V']:.4g} V")
+            if "n_ideality" in result:
+                parts.append(f"n = {result['n_ideality']:.3g}")
+            if "Vbr_V" in result:
+                parts.append(f"Vbr = {result['Vbr_V']:.4g} V")
+            elif "Ir_A" in result:
+                parts.append(f"Ir = {result['Ir_A']:.3g} A/µm")
+            if parts:
+                summary = " • " + ", ".join(parts)
+        elif kind == "MOS carriers vs VG":
+            parts = []
+            if "V_mg_V" in result:
+                parts.append(f"Vmg = {result['V_mg_V']:.3g} V")
+            if "V_inv_V" in result:
+                parts.append(f"Vinv = {result['V_inv_V']:.3g} V")
+            if parts:
+                summary = " • " + ", ".join(parts)
     if measurement.get("simulator_status") == "Failed" or (
             len(measurement.get("curves", [])) < measurement.get("expected_curves", 0)):
         summary += " • partial simulation"

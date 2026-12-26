@@ -54,10 +54,11 @@ def genius_identity() -> str:
 
 
 def genius_file(deck: Path, layout: Path | None, device: str | None) -> Path | None:
-    """The Genius file a device runs, or None (process only)."""
-    if not device or layout is None:
+    """The Genius file a device runs, or None (process only). For unmasked decks (layout is None),
+    returns genius/device.inp (or genius/<deck stem>.inp) when present."""
+    if layout is not None and not device:
         return None
-    return device_deck.device_file(Path(deck), Path(layout), device)
+    return device_deck.device_file(Path(deck), Path(layout) if layout is not None else None, device)
 
 
 def rendered_text(path: Path, values: dict) -> str:
@@ -117,12 +118,13 @@ def add_nodes(result: dict, deck: Path, layout: Path | None, computed: list, val
                 continue
         above, dim, simulated = parents.get(number, (keys[-1], 3 if in_3d else 1 if in_1d else 2, None))
         key = node_key(above, text if mesh is None else text + "\n#3d-mesh " + json.dumps(mesh, sort_keys=True), genius)
-        files[device] = str(path.relative_to(Path(deck).parent)) if path.is_relative_to(Path(deck).parent) else str(path)
+        label = device or "device"
+        files[label] = str(path.relative_to(Path(deck).parent)) if path.is_relative_to(Path(deck).parent) else str(path)
         node = nodes.get(key)
         if node is None:
             node = nodes[key] = {"id": key[:16], "key": key, "row": rows, "cell": ROW_ID, "kind": ROW_ID,
                                  "parent": above[:16], "wafers": [], "passthrough": False,
-                                 "status": "pending", "device": device, "genius": files[device]}
+                                 "status": "pending", "device": device, "genius": files[label]}
             if dim != 2:
                 node["dim"] = dim
             if simulated:
@@ -183,7 +185,8 @@ class ElectricalStep:
             found = sorted(self.case_dir.glob("*.masks.json"))
             if found:
                 shutil.copy2(found[0], masks)
-        project = implant_study.deck_project(self.deck, self.text, self.layout, [self.values.get("device")],
+        dev_list = [self.values.get("device")] if self.layout is not None else [None]
+        project = implant_study.deck_project(self.deck, self.text, self.layout, dev_list,
                                              texts={self.genius_path: self.genius_text})
         runs = implant_study.device_runs(project, self.case_dir, self.values, flow=True)
         if not runs:
@@ -235,10 +238,20 @@ class ElectricalStep:
             try:
                 data = json.loads(report.read_text(encoding="utf-8"))
                 test["curves"] = f"{len(data.get('curves', []))}/{data.get('expected_curves', '?')}"
+                if data.get("carriers_report"):
+                    cpath = report.parent / data["carriers_report"]
+                    if cpath.is_file():
+                        test["carriers_report"] = str(cpath.relative_to(self.case_dir))
+                if data.get("bias_vtus"):
+                    test["bias_vtus"] = [
+                        {"vg": item["vg"], "path": str((report.parent / item["file"]).relative_to(self.case_dir))}
+                        for item in data["bias_vtus"] if (report.parent / item["file"]).is_file()
+                    ]
             except (OSError, ValueError):
                 pass
         case_sub = job.folder / case["name"]
-        for cand in (case_sub / f"{prefix}_final.vtu", case_sub / f"{prefix}.vtu"):
+        for cand in (case_sub / f"{prefix}_final.vtu", case_sub / f"{prefix}_fwd.vtu",
+                     case_sub / f"{prefix}_rev.vtu", case_sub / f"{prefix}.vtu"):
             if cand.is_file():
                 test["vtu"] = str(cand.relative_to(self.case_dir))
                 break

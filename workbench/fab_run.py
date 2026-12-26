@@ -1266,11 +1266,24 @@ def node_info(deck: Path, key: str, run: FabRun | None = None, tail: int = 200) 
                         report = json.loads(rpath.read_text(encoding="utf-8"))
                         entry["result"] = {k: v for k, v in (report.get("result") or {}).items()
                                            if isinstance(v, (int, float, str)) and not isinstance(v, bool)}
+                        if report.get("carriers_report"):
+                            cpath = rpath.parent / report["carriers_report"]
+                            if cpath.is_file():
+                                entry["carriers_report_path"] = str(cpath)
+                        if report.get("bias_vtus"):
+                            vtus = [
+                                {"vg": item["vg"], "path": str(rpath.parent / item["file"])}
+                                for item in report["bias_vtus"] if (rpath.parent / item["file"]).is_file()
+                            ]
+                            if vtus:
+                                entry["bias_vtus"] = vtus
                     except (OSError, ValueError):
                         pass
                 vtu_rel = test.get("vtu")
                 vtu_candidates = ([cdir / vtu_rel] if vtu_rel else []) + [
                     cdir / "electrical" / prefix / "case-001" / f"{prefix}_final.vtu",
+                    cdir / "electrical" / prefix / "case-001" / f"{prefix}_fwd.vtu",
+                    cdir / "electrical" / prefix / "case-001" / f"{prefix}_rev.vtu",
                     cdir / "electrical" / prefix / "case-001" / f"{prefix}.vtu",
                 ]
                 for vp in vtu_candidates:

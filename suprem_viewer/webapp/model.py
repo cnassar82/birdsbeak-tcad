@@ -250,7 +250,7 @@ class Doc2D:
                     self._fields["__finder"] = f
         return f
 
-    def profile(self, names: list[str], x0, y0, x1, y1, samples: int) -> dict:
+    def profile(self, names: list[str], x0, y0, x1, y1, samples: int, *, carriers: bool = False) -> dict:
         samples = int(min(max(samples, 2), 20000))
         xs = np.linspace(x0, x1, samples)
         ys = np.linspace(y0, y1, samples)
@@ -266,10 +266,27 @@ class Doc2D:
             series[name] = v
         dist = np.hypot(xs - x0, ys - y0)
         start = None
+        si = [r["id"] for r in _region_info(self.structure.regions) if r["silicon"]]
         if abs(x1 - x0) < 1e-12 and y1 > y0:
-            si = [r["id"] for r in _region_info(self.structure.regions) if r["silicon"]]
             hit = np.nonzero(np.isin(regs, si))[0]
             start = float(dist[hit[0]]) if len(hit) else None
+            if carriers and len(hit) >= 5:
+                net_field = next((f for f in ("NetActive", "NetDoping") if f in self.structure.fields), None)
+                if net_field is not None:
+                    corner_net, _ = self.field(net_field)
+                    net_vals = np.full(samples, np.nan)
+                    net_vals[ok] = np.einsum("ij,ij->i", corner_net[tri[ok]].astype(float), w[ok])
+                    valid = hit[np.isfinite(net_vals[hit])]
+                    if len(valid) >= 5:
+                        try:
+                            meas = sv._workbench_module("measurements")
+                            y_cm = (ys[valid] - ys[valid[0]]) * 1e-4
+                            n_eq, p_eq = meas.equilibrium_carriers(y_cm, net_vals[valid])
+                            srp = np.full(samples, np.nan)
+                            srp[valid] = np.where(n_eq >= p_eq, n_eq, -p_eq)
+                            series["Carriers_eq (SRP)"] = srp
+                        except Exception:
+                            pass
         return {"distance": dist, "x": xs, "y": ys, "region": regs, "series": series,
                 "silicon_start": start}
 
@@ -1105,9 +1122,77 @@ def _drain_bias(src) -> float | None:
     return float(v[0])
 
 
+def _x_unit_scale(name: str) -> tuple[float, str]:
+    """Scale factor to convert an overlay X column to µm based on its header unit."""
+    low = (name or "").casefold()
+    if any(tok in low for tok in ("(nm)", "[nm]", " nm")):
+        return 1e-3, "nm"
+    if any(tok in low for tok in ("(å)", "[å]", "(a)", "[a]", "angstrom")):
+        return 1e-4, "Å"
+    if any(tok in low for tok in ("(cm)", "[cm]", " cm")):
+        return 1e4, "cm"
+    return 1.0, "µm"
+
+
+def _depth_origin_hint(name: str) -> str | None:
+    low = (name or "").casefold()
+    if "silicon" in low or "si surface" in low:
+        return "silicon"
+    if "top" in low or "silicide" in low or "surface" in low:
+        return "top"
+    return None
+
+
 def overlay_series(path: Path) -> list[dict]:
-    return [{"label": label, "x_name": xn, "y_name": yn, "x": _list(x), "y": _list(y)}
-            for label, xn, yn, x, y in sv.read_overlay_csv(path)]
+    out = []
+    for label, xn, yn, x, y in sv.read_overlay_csv(path):
+        scale, unit = _x_unit_scale(xn)
+        out.append({
+            "label": label, "x_name": xn, "y_name": yn,
+            "x_unit": unit, "x_scale": scale, "depth_origin": _depth_origin_hint(xn),
+            "x": _list(np.asarray(x, dtype=float) * scale), "y": _list(y),
+        })
+    return out
+
+
+def reference_profiles(path: Path) -> dict:
+    """Discover SRP and doping-profile reference CSVs near a structure or project folder."""
+    import csv as _csv
+    ref_dir = sv.reference_csv_dir(path)
+    items = []
+    seen: set[Path] = set()
+    if ref_dir is not None and ref_dir.is_dir():
+        meta_by_file: dict[str, dict] = {}
+        idx = ref_dir / "index.csv"
+        if idx.is_file():
+            try:
+                with idx.open(encoding="utf-8", errors="replace", newline="") as f:
+                    for row in _csv.DictReader(f):
+                        fname = (row.get("file") or "").strip()
+                        if fname:
+                            meta_by_file[fname] = row
+            except OSError:
+                pass
+        for csv_path in sorted(ref_dir.iterdir(), key=lambda p: (0 if "srp" in p.name.lower() else 1, p.name.lower())):
+            if not csv_path.is_file() or csv_path.name.lower() == "index.csv":
+                continue
+            if csv_path.suffix.lower() not in {".csv", ".tsv", ".txt", ".tab", ".dat"}:
+                continue
+            row = meta_by_file.get(csv_path.name) or {}
+            kind = (row.get("kind") or "").strip().lower()
+            is_profile = (kind == "profile" or "srp" in csv_path.name.lower() or "doping" in csv_path.name.lower()
+                          or "profile" in csv_path.name.lower() or "sims" in csv_path.name.lower())
+            if not is_profile and meta_by_file:
+                continue
+            label = (row.get("label") or csv_path.stem).strip()
+            x_unit = (row.get("x_units") or row.get("x_unit") or "").strip()
+            origin = _depth_origin_hint(x_unit)
+            items.append({
+                "path": str(csv_path), "name": csv_path.name, "label": label,
+                "x_unit": x_unit, "depth_origin": origin, "srp": "srp" in (label + " " + csv_path.name).lower(),
+            })
+            seen.add(csv_path.resolve())
+    return {"dir": str(ref_dir or (path.parent if path.is_file() else path)), "items": items}
 
 
 def _list(a) -> list:

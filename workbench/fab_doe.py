@@ -360,11 +360,11 @@ def build_tree(deck: Path | None, text: str, design: Design, *, engine: str | No
     parents = {}
     if in_25d:
         parents = add_assemblies(result, deck, text, layout, flow, computed, in_25d, inputs)
-    if masked and deck is not None and not design.electrical:
+    if deck is not None and not design.electrical:
         result["electrical_off"] = True     # the design leaves the Genius tests out: wafers end after the process
-    elif masked and deck is not None:        # the devices' Genius tests: one more row (fab_electrical)
+    elif deck is not None:                  # Genius tests: one more row (fab_electrical), for masked or plain decks
         import fab_electrical
-        fab_electrical.add_nodes(result, Path(deck), layout, computed,
+        fab_electrical.add_nodes(result, Path(deck), layout if masked else None, computed,
                                  lambda wafer: {**flow.factors, **split_values(wafer)[0]},
                                  parents=parents, skip={w["number"] for w in result["wafers"] if w.get("input")})
         if "electrical" in result:

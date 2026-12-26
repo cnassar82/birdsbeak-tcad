@@ -41,6 +41,17 @@ using PhysicalUnit::e;
 using PhysicalUnit::A;
 using PhysicalUnit::Ohm;
 
+namespace {
+template <typename Scalar>
+inline Scalar inv_fermi_half_t(const Scalar &x)
+{
+  if (x < 8.463)
+    return log(x) + x * (3.5355339059327379e-1 - x * (4.9500897298752622e-3
+                       - x * (1.4838577128872821e-4 - x * 4.4256301190009895e-6)));
+  return sqrt(pow(0.75 * 1.7724538509055160273 * x, 4.0 / 3.0) - 9.8696044010893586188 / 6.0);
+}
+}
+
 /*---------------------------------------------------------------------
  * fill ohmic electrode potential into initial vector
  */
@@ -104,9 +115,8 @@ void OhmicContactBC::DDM1_Function_Preprocess(PetscScalar *, Vec f, std::vector<
           case SemiconductorRegion:
           {
             PetscInt row = fvm_node->global_offset();
-            clear_row.push_back(row+0);
-            clear_row.push_back(row+1);
-            clear_row.push_back(row+2);
+            const FVM_NodeData * node_data = fvm_node->node_data();
+            const bool maj_only = this->flag("majority.only");
 
             // for conduction current
             {
@@ -118,10 +128,34 @@ void OhmicContactBC::DDM1_Function_Preprocess(PetscScalar *, Vec f, std::vector<
 
               VecGetValues(f, 2, ix, I);
 
-              // the current = In - Ip;
-              this->_current_buffer.push_back((I[0] - I[1]));
-              this->_electron_current_buffer.push_back(I[0]);
-              this->_hole_current_buffer.push_back(-I[1]);
+              if (maj_only)
+              {
+                if (node_data->Net_doping() < 0)
+                {
+                  clear_row.push_back(row+2);
+                  this->_current_buffer.push_back(-I[1]);
+                  this->_electron_current_buffer.push_back(0.0);
+                  this->_hole_current_buffer.push_back(-I[1]);
+                }
+                else
+                {
+                  clear_row.push_back(row+1);
+                  this->_current_buffer.push_back(I[0]);
+                  this->_electron_current_buffer.push_back(I[0]);
+                  this->_hole_current_buffer.push_back(0.0);
+                }
+              }
+              else
+              {
+                clear_row.push_back(row+0);
+                clear_row.push_back(row+1);
+                clear_row.push_back(row+2);
+
+                // the current = In - Ip;
+                this->_current_buffer.push_back((I[0] - I[1]));
+                this->_electron_current_buffer.push_back(I[0]);
+                this->_hole_current_buffer.push_back(-I[1]);
+              }
             }
             break;
           }
@@ -225,7 +259,35 @@ void OhmicContactBC::DDM1_Function(PetscScalar * x, Vec f, InsertMode &add_value
             PetscScalar dEc = semi_region->material()->band->EgNarrowToEc(p, n, T);
             PetscScalar dEv = semi_region->material()->band->EgNarrowToEv(p, n, T);
             //governing equation for Ohmic contact boundary
-            if(semi_region->get_advanced_model()->Fermi) //Fermi
+            if (this->flag("majority.only"))
+            {
+              // Linear-in-(V, Ve) majority quasi-Fermi level condition so current-driven (IScan)
+              // sweeps never overflow exp((Ev+e*Ve)/kT) when Ve steps rapidly during Newton iterations.
+              const PetscScalar scale = std::max(std::abs(node_data->Net_doping()), ni);
+              PetscScalar Ec = -(e*V + node_data->affinity() + dEc);
+              PetscScalar Ev = -(e*V + node_data->affinity() + Eg - dEv);
+              if (node_data->Net_doping() < 0) // p-type: pin hole quasi-Fermi level to Ve
+              {
+                PetscScalar p_pos = (p > 1e-30*ni) ? p : 1e-30*ni;
+                PetscScalar etap = semi_region->get_advanced_model()->Fermi
+                                 ? inv_fermi_half_t(p_pos / Nv)
+                                 : std::log(p_pos / Nv);
+                PetscScalar qFp_V = -(Ev - kb*T*etap)/e;
+                y.push_back(scale * (qFp_V - Ve));
+                iy.push_back(global_offset+2);
+              }
+              else // n-type: pin electron quasi-Fermi level to Ve
+              {
+                PetscScalar n_pos = (n > 1e-30*ni) ? n : 1e-30*ni;
+                PetscScalar etan = semi_region->get_advanced_model()->Fermi
+                                 ? inv_fermi_half_t(n_pos / Nc)
+                                 : std::log(n_pos / Nc);
+                PetscScalar qFn_V = -(Ec + kb*T*etan)/e;
+                y.push_back(scale * (qFn_V - Ve));
+                iy.push_back(global_offset+1);
+              }
+            }
+            else if(semi_region->get_advanced_model()->Fermi) //Fermi
             {
               PetscScalar Ec =  -(e*V + node_data->affinity() + dEc);
               PetscScalar Ev =  -(e*V + node_data->affinity() + Eg - dEv);
@@ -240,6 +302,9 @@ void OhmicContactBC::DDM1_Function(PetscScalar * x, Vec f, InsertMode &add_value
               y.push_back( -(Ec+kb*T*etan)/e - Ve );
               y.push_back( n - Nc*fermi_half(etan) );
               y.push_back( p - Nv*fermi_half(etap) );
+              iy.push_back(global_offset+0);
+              iy.push_back(global_offset+1);
+              iy.push_back(global_offset+2);
             }
             else     //Boltzmann
             {
@@ -266,12 +331,10 @@ void OhmicContactBC::DDM1_Function(PetscScalar * x, Vec f, InsertMode &add_value
               }
               y.push_back( n - electron_density );  //governing equation for electron density
               y.push_back( p - hole_density );      //governing equation for hole density
+              iy.push_back(global_offset+0);
+              iy.push_back(global_offset+1);
+              iy.push_back(global_offset+2);
             }
-
-            // save insert position
-            iy.push_back(global_offset+0);
-            iy.push_back(global_offset+1);
-            iy.push_back(global_offset+2);
 
 
             // displacement current
@@ -490,12 +553,23 @@ void OhmicContactBC::DDM1_Jacobian_Preprocess(PetscScalar *, SparseMatrix<PetscS
         row[2] = fvm_node->global_offset()+2;
 
         //NOTE only get value from local block!
+        const bool maj_only = this->flag("majority.only");
+        const bool p_type = node_data->Net_doping() < 0;
         jac->get_row(  row[1],  3,  &row[0],  &A1[0]);
         jac->get_row(  row[2],  3,  &row[0],  &A2[0]);
 
-        JM[0] = (A1[0]-A2[0]);
-        JM[1] = (A1[1]-A2[1]);
-        JM[2] = (A1[2]-A2[2]);
+        if (maj_only)
+        {
+          JM[0] = p_type ? -A2[0] : A1[0];
+          JM[1] = p_type ? -A2[1] : A1[1];
+          JM[2] = p_type ? -A2[2] : A1[2];
+        }
+        else
+        {
+          JM[0] = (A1[0]-A2[0]);
+          JM[1] = (A1[1]-A2[1]);
+          JM[2] = (A1[2]-A2[2]);
+        }
 
         // get the derivative of electrode current to neighbors of ohmic node
         // NOTE neighbors and ohmic bc node may on different processor!
@@ -513,9 +587,18 @@ void OhmicContactBC::DDM1_Jacobian_Preprocess(PetscScalar *, SparseMatrix<PetscS
           jac->get_row(  row[1],  3,  &col[0],  &A1[0]);
           jac->get_row(  row[2],  3,  &col[0],  &A2[0]);
 
-          JN[0] = (A1[0]-A2[0]);
-          JN[1] = (A1[1]-A2[1]);
-          JN[2] = (A1[2]-A2[2]);
+          if (maj_only)
+          {
+            JN[0] = p_type ? -A2[0] : A1[0];
+            JN[1] = p_type ? -A2[1] : A1[1];
+            JN[2] = p_type ? -A2[2] : A1[2];
+          }
+          else
+          {
+            JN[0] = (A1[0]-A2[0]);
+            JN[1] = (A1[1]-A2[1]);
+            JN[2] = (A1[2]-A2[2]);
+          }
 
           _buffer_cols.push_back(col);
           _buffer_jacobian_entries.push_back(JN);
@@ -548,9 +631,16 @@ void OhmicContactBC::DDM1_Jacobian_Preprocess(PetscScalar *, SparseMatrix<PetscS
           case SemiconductorRegion:
           {
             PetscInt row = fvm_node->global_offset();
-            clear_row.push_back(row+0);
-            clear_row.push_back(row+1);
-            clear_row.push_back(row+2);
+            if (this->flag("majority.only"))
+            {
+              clear_row.push_back(fvm_node->node_data()->Net_doping() < 0 ? row+2 : row+1);
+            }
+            else
+            {
+              clear_row.push_back(row+0);
+              clear_row.push_back(row+1);
+              clear_row.push_back(row+2);
+            }
             break;
           }
           case MetalRegion:
@@ -662,6 +752,38 @@ void OhmicContactBC::DDM1_Jacobian(PetscScalar * x, SparseMatrix<PetscScalar> *j
             AutoDScalar dEv = semi_region->material()->band->EgNarrowToEv(p, n, T);
 
             //governing equation for Ohmic contact boundary
+            PetscInt row[3], col[4];
+            col[0] = row[0] = fvm_nodes[i]->global_offset()+0;
+            col[1] = row[1] = fvm_nodes[i]->global_offset()+1;
+            col[2] = row[2] = fvm_nodes[i]->global_offset()+2;
+            col[3] = this->global_offset(); // the position of electrode equation
+
+            if (this->flag("majority.only"))
+            {
+              const PetscScalar scale = std::max(std::abs(node_data->Net_doping()), ni);
+              AutoDScalar Ec = -(e*V + node_data->affinity() + dEc);
+              AutoDScalar Ev = -(e*V + node_data->affinity() + Eg - dEv);
+              if (node_data->Net_doping() < 0) // p-type: pin hole quasi-Fermi level to Ve
+              {
+                AutoDScalar p_pos = (p.getValue() > 1e-30*ni) ? p : AutoDScalar(1e-30*ni);
+                AutoDScalar etap = semi_region->get_advanced_model()->Fermi
+                                 ? inv_fermi_half_t(p_pos / Nv)
+                                 : adtl::log(p_pos / Nv);
+                AutoDScalar ff = scale * (-(Ev - kb*T*etap)/e - Ve);
+                jac->add_row( row[2], 4, &col[0], ff.getADValue() );
+              }
+              else // n-type: pin electron quasi-Fermi level to Ve
+              {
+                AutoDScalar n_pos = (n.getValue() > 1e-30*ni) ? n : AutoDScalar(1e-30*ni);
+                AutoDScalar etan = semi_region->get_advanced_model()->Fermi
+                                 ? inv_fermi_half_t(n_pos / Nc)
+                                 : adtl::log(n_pos / Nc);
+                AutoDScalar ff = scale * (-(Ec + kb*T*etan)/e - Ve);
+                jac->add_row( row[1], 4, &col[0], ff.getADValue() );
+              }
+            }
+            else
+            {
             AutoDScalar ff1,ff2,ff3;
             if(semi_region->get_advanced_model()->Fermi) //Fermi
             {
@@ -705,17 +827,11 @@ void OhmicContactBC::DDM1_Jacobian(PetscScalar * x, SparseMatrix<PetscScalar> *j
               ff2 =  n - electron_density;  //governing equation for electron density
               ff3 =  p - hole_density;      //governing equation for hole density
             }
-            // the insert position
-            PetscInt row[3], col[4];
-            col[0] = row[0] = fvm_nodes[i]->global_offset()+0;
-            col[1] = row[1] = fvm_nodes[i]->global_offset()+1;
-            col[2] = row[2] = fvm_nodes[i]->global_offset()+2;
-            col[3] = this->global_offset(); // the position of electrode equation
-
             // set Jacobian of governing equations
             jac->add_row(  row[0],  4,  &col[0],  ff1.getADValue() );
             jac->add_row(  row[1],  4,  &col[0],  ff2.getADValue() );
             jac->add_row(  row[2],  4,  &col[0],  ff3.getADValue() );
+            }
 
             // displacement current
             if(SolverSpecify::TimeDependent == true)

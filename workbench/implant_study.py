@@ -17,8 +17,10 @@ from deck_report import REPORT_FILES
 from contact_export import CONDUCTORS, DeviceModels, build_edges, export_device
 import device_deck
 import tcad_paths
-from electrical import BIPOLAR, MEASUREMENTS, PREFIX, classical_start, measurement_cards, quantum_start
-from make_genius_contacts import ContactSpec, find_body_edges, parse_suprem
+from electrical import BIPOLAR, DIODE, MEASUREMENTS, PREFIX, classical_start, measurement_cards, quantum_start
+from make_genius_contacts import (
+    ContactSpec, find_body_edges, find_internal_edges, find_top_edges, parse_suprem, region_extents,
+)
 from measurements import evaluate_response, response_recipe
 from runner import (MAX_CASES, Job, artifact_paths, design, device_cases, factors, maskdeck, prepare_batch,
                     render_deck, save_batch, simulator, uses_masks)
@@ -214,9 +216,10 @@ def device_settings(project, device=None):
     return DeviceModels.from_dict(project.get("device_models"), **overrides), gate_wf
 
 
-def resolve_contacts(nodes, triangles, regions, recipe, labels=None, conductors=CONDUCTORS):
+def resolve_contacts(nodes, triangles, regions, recipe, labels=None, conductors=CONDUCTORS, *, codes=None, rows=None):
     ids = recipe["contacts"]
     edges, numbers, owners = build_edges(triangles)
+    extents = None
     result = []
     for item in ids:
         if item["target"] == "backside":
@@ -226,6 +229,71 @@ def resolve_contacts(nodes, triangles, regions, recipe, labels=None, conductors=
             spec.edges = find_body_edges(nodes, regions, owners, numbers, 1e-6)
             if not spec.edges:
                 raise ValueError(f"Contact {spec.name}: no exposed silicon at the bottom of the mesh.")
+            result.append(spec)
+            continue
+        if item["target"] == "top":
+            wf = float(item.get("work_function", 0))
+            if extents is None:
+                extents = region_extents(nodes, triangles)
+            wanted_mat = item.get("material")
+            if item["kind"] == "gate":
+                mats = {int(wanted_mat)} if wanted_mat is not None else set(conductors)
+                cands = [r.idx for r in regions.values() if r.mat_id in mats and r.idx in extents]
+                if cands:
+                    top_reg = min(cands, key=lambda idx: extents[idx][2])
+                    result.append(ContactSpec(item["name"], "gate", "region", region=top_reg, work_function=wf))
+                    continue
+                if wanted_mat is None and 4 not in conductors:
+                    poly_edges = find_top_edges(nodes, regions, owners, numbers, {4}, 1e-6)
+                    if poly_edges:
+                        result.append(ContactSpec(item["name"], "gate", "boundary", edges=poly_edges, work_function=wf))
+                        continue
+                if wanted_mat is None:
+                    ins_edges = find_top_edges(nodes, regions, owners, numbers, {1, 2, 5}, 1e-6)
+                    if ins_edges:
+                        result.append(ContactSpec(item["name"], "gate", "boundary", edges=ins_edges, work_function=wf))
+                        continue
+                raise ValueError(f"Contact {item['name']} (Label=top): no top gate conductor or gate insulator found.")
+            # ohmic top contact: explicit material, else top conductor touching Si, else exposed top Si edges
+            if wanted_mat is not None:
+                cands = [r.idx for r in regions.values() if r.mat_id == int(wanted_mat) and r.idx in extents]
+                if not cands:
+                    raise ValueError(f"Contact {item['name']} (Label=top): no region of material {wanted_mat} found.")
+                top_reg = min(cands, key=lambda idx: extents[idx][2])
+                result.append(ContactSpec(item["name"], "ohmic", "region", region=top_reg, work_function=wf))
+                continue
+            si_ids = {r.idx for r in regions.values() if r.mat_id == 3}
+            touching_cond = {
+                other for shared in owners.values()
+                if shared & si_ids
+                for other in shared
+                if other not in si_ids and regions[other].mat_id in conductors
+            }
+            if touching_cond:
+                # pick the topmost conductor connected to silicon (e.g. metal/silicide on top of S/D or emitter)
+                top_reg = min(touching_cond, key=lambda idx: extents[idx][2])
+                result.append(ContactSpec(item["name"], "ohmic", "region", region=top_reg, work_function=wf))
+                continue
+            top_si = find_top_edges(nodes, regions, owners, numbers, {3}, 1e-6)
+            if top_si:
+                result.append(ContactSpec(item["name"], "ohmic", "boundary", edges=top_si, work_function=wf))
+                continue
+            if 4 not in conductors:
+                top_poly = find_top_edges(nodes, regions, owners, numbers, {4}, 1e-6)
+                if top_poly:
+                    result.append(ContactSpec(item["name"], "ohmic", "boundary", edges=top_poly, work_function=wf))
+                    continue
+            raise ValueError(
+                f"Contact {item['name']} (Label=top): no exposed silicon or conductor touching silicon at the top "
+                "(if a screen oxide remains on top, add `etch oxide all` or deposit a contact metal)."
+            )
+        if item["target"] == "internal":
+            spec = ContactSpec(item["name"], "ohmic", "boundary", work_function=float(item.get("work_function", 0)),
+                               majority_only=True)
+            spec.edges = find_internal_edges(
+                nodes, regions, owners, numbers, codes, rows,
+                depth=item.get("depth"), y=item.get("y"), side=item.get("side", "both"), tol=1e-6,
+            )
             result.append(spec)
             continue
         spec = ContactSpec(item["name"], item["kind"], item["target"], work_function=float(item["work_function"]))
@@ -375,8 +443,10 @@ def validate_flow_tests(project, cases):
         for kind, values, _ in spec.tests:
             if kind == device_deck.CUSTOM:
                 continue
-            roles = (("gate", "body") if kind == MEASUREMENTS[3] else ("emitter", "base", "collector")
-                     if kind in BIPOLAR else ("drain", "gate", "source", "body"))
+            roles = (("gate", "body") if kind == MEASUREMENTS[3]
+                     else ("anode", "cathode") if kind == DIODE
+                     else ("emitter", "base", "collector") if kind in BIPOLAR
+                     else ("drain", "gate", "source", "body"))
             for role in roles:
                 if role == "body" and not (values.get("body") or "").strip():
                     continue
@@ -494,14 +564,15 @@ def deck_project(process, deck, layout, devices, inputs=(), texts=None):
         path = device_deck.device_file(process, layout, device)
         if path is not None:
             text = texts.get(path.resolve())
-            electrical[device] = {"file": str(path), "text": text if text is not None else
-                                  path.read_text(encoding="utf-8")}
+            electrical[device or ""] = {"file": str(path), "text": text if text is not None else
+                                        path.read_text(encoding="utf-8")}
     title = next((line[4:].strip() for line in deck.splitlines() if line.startswith("#| # ")), process.parent.name)
     return {
         "version": 2, "title": title, "checkpoint": "", "levels": {}, "device_cards": "", "device_models": None,
         "contact_map": {"version": 1, "contacts": []}, "tests": [], "measurements": [],
         "process": re.sub(r"^[ \t]*(?:quit|exit)[ \t]*(?:#.*)?$", "", deck, flags=re.I | re.M),
-        "source_dir": str(process.parent), "layout": str(layout), "devices": list(devices),
+        "source_dir": str(process.parent), "layout": str(layout) if layout is not None else "",
+        "devices": [d for d in devices if d],
         "inputs": [{"relative": str(Path(item).relative_to(process.parent)), "source": str(item)} for item in inputs],
         "design": "Full factorial", "samples": "", "seed": "0", "electrical": electrical,
     }
@@ -580,7 +651,7 @@ def device_export(project, current, values, spec=None):
     labels = (json.loads((current / MASKS).read_text(encoding="utf-8")).get("labels")
               if (current / MASKS).is_file() else None)
     conductors = CONDUCTORS - {4} if spec.models is not None and spec.models.poly_depletion else CONDUCTORS
-    contacts = resolve_contacts(*mesh[:3], spec.contact_map, labels, conductors)
+    contacts = resolve_contacts(*mesh[:3], spec.contact_map, labels, conductors, codes=mesh[3], rows=mesh[4])
     if spec.gate_wf is not None:
         for contact in contacts:
             if contact.kind == "gate":
@@ -611,7 +682,7 @@ def device_runs(project, current, values, flow=True):
                       if (toks := line.split()) and len(toks) >= 4 and toks[0] == "r" and toks[2] == "Si"), None)
     runs = []
     for kind, item, cards in spec.tests:
-        if kind == "BVDSS" and si_region and item.get("region") in (None, "", "Silicon", "region_0"):
+        if kind in {"BVDSS", DIODE} and si_region and item.get("region") in (None, "", "Silicon", "region_0"):
             item = {**item, "region": si_region}
         test = ("SOLVE Type=Equilibrium" if kind == device_deck.CUSTOM else measurement_cards(kind, item))
         if cards:
@@ -774,7 +845,7 @@ class StudyJob:
         entries = test_entries(self.project)
         metrics = {MEASUREMENTS[0]: "curves", MEASUREMENTS[1]: "VT_V", MEASUREMENTS[2]: "BVDSS_V",
                    MEASUREMENTS[3]: "C_min_fF_um2", MEASUREMENTS[4]: "beta_max", MEASUREMENTS[5]: "VA_V",
-                   device_deck.CUSTOM: "run_status"}
+                   DIODE: "Vf_V", device_deck.CUSTOM: "run_status"}
         columns = [(entry["values"]["prefix"], metrics[entry["kind"]]) for entry in entries]
         measurements = [entry["name"] for entry in self.project.get("measurements", [])]
         names = list(factors(factor_source(self.project))) if flow else ["dose"]

@@ -528,6 +528,7 @@ def render(deck, layout, *, elide=True):
         labels=dict(layout.labels),
         origin=layout.origin,
         source=layout.source,
+        is_1d=layout.is_1d,
     )
     lines = deck.splitlines()
     notes = []

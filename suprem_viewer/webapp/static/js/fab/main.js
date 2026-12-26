@@ -499,7 +499,7 @@ function doePanel() {
     load,
   ]));
   out.push(section("Design", [
-    t.masked ? row("Electrical tests", electrical) : null,
+    row("Electrical tests", electrical),
     note(`Saved beside the deck as ${basename(t.design_file || "")}. The deck file is not changed.`),
     buttons(button("Save design", saveDesign, { primary: true }),
       button("Revert", () => { state.design = JSON.parse(state.saved); changed(); }, { title: "Back to the saved design" }),
@@ -821,16 +821,24 @@ const dock = {
   open(paths, title) {
     this.openItems(paths.map((p) => ({ path: p, label: title && paths.length === 1 ? title : undefined })), title, { replace: true });
   },
-  compare(items, title) {
+  compare(items, title, extra = {}) {
     this.items = [];
-    this.last = { type: "compare", items };
+    this.last = { type: "compare", items, ...extra };
     this.show(true);
-    this.post({ type: "compare", items, replace: true });
+    this.post({ type: "compare", items, replace: true, ...extra });
     $("dock-title").textContent = title;
+  },
+  openProfile1d(spec, title) {
+    this.items = [];
+    this.last = { type: "profile1d", spec };
+    this.show(true);
+    this.post({ type: "profile1d", ...spec, replace: true });
+    $("dock-title").textContent = title || spec.label || "1D Profile";
   },
   tabUrl() {
     if (!this.last) return "/";
-    if (this.last.type === "compare") return "/?compare=" + encodeURIComponent(JSON.stringify({ items: this.last.items }));
+    if (this.last.type === "compare") return "/?compare=" + encodeURIComponent(JSON.stringify({ items: this.last.items, depth: !!this.last.depth }));
+    if (this.last.type === "profile1d") return "/?profile1d=" + encodeURIComponent(JSON.stringify(this.last.spec));
     if (this.last.items?.length) return viewerItemsLink(this.last.items, this.last.overlayCurves);
     return viewerLink(this.last.paths || []);
   },
@@ -936,8 +944,10 @@ async function compareNodes(nodes) {
   }
   const labels = compareLabels(ok.map((x) => x.n));
   const cell = rowCell(state.tree, ok[0].n.row);
+  const all1d = ok.every((x) => x.n.dim === 1);
   dock.compare(ok.map((x, i) => ({ path: x.path, label: labels[i], color: SERIES[i % SERIES.length] })),
-    `${ok.length} wafers after ${cell.index + 1}. ${cell.title}` + (missing ? ` (${missing} not run yet, left out)` : ""));
+    `${ok.length} wafers after ${cell.index + 1}. ${cell.title}` + (missing ? ` (${missing} not run yet, left out)` : ""),
+    { depth: all1d });
 }
 
 function compareSection(n) {
@@ -1143,9 +1153,24 @@ function testResult(test, n) {
   const actions = [];
   const tag = n ? nodeShortTag(n) : "";
   if (test.report_path) {
+    const isCv = (test.kind || "").startsWith("C–V");
     const lbl = tag ? `${tag} · ${test.prefix}` : `${test.prefix} curves`;
-    actions.push(button("Curves", () => dock.openItems([{ path: test.report_path, label: lbl }], lbl, { replace: false, overlayCurves: true }),
-      { small: true, title: "Open or overlay on the active I-V plot: " + test.report_path }));
+    actions.push(button(isCv ? "C–V" : "Curves", () => dock.openItems([{ path: test.report_path, label: lbl }], lbl, { replace: false, overlayCurves: true }),
+      { small: true, title: "Open or overlay on the active I-V / C-V plot: " + test.report_path }));
+  }
+  if (test.carriers_report_path) {
+    const lbl = tag ? `${tag} · ${test.prefix} carriers` : `${test.prefix} carriers vs VG`;
+    actions.push(button("n, p vs VG", () => dock.openItems([{ path: test.carriers_report_path, label: lbl }], lbl, { replace: false, overlayCurves: true }),
+      { small: true, title: "Plot surface & sheet electron/hole concentration vs gate-to-body bias" }));
+  }
+  if (test.bias_vtus?.length) {
+    const lbl = tag ? `${tag} · ${test.prefix} n,p(y) vs VG` : `${test.prefix} n,p(y) vs VG`;
+    const mid = test.bias_vtus[Math.floor(test.bias_vtus.length / 2)];
+    actions.push(button("n, p(y) vs VG", () => dock.openProfile1d({
+      path: mid.path, label: lbl, depth: true,
+      fields: ["Electron", "Hole", "NetDoping"],
+      biasSeries: test.bias_vtus,
+    }, lbl), { small: true, title: "Interactive 1D electron/hole depth profile with gate-to-body bias slider" }));
   }
   if (test.vtu) {
     const lbl = tag ? `${tag} · ${test.prefix} (${basename(test.vtu)})` : `${test.prefix} (${basename(test.vtu)})`;
@@ -1190,9 +1215,12 @@ function resultSection(n) {
     parts.push(buttons(
       button(showMarked ? `Show ${marked.length} structures` : "Show the structure",
         () => (showMarked ? showNodes(marked) : dock.openItems([item], label, { replace: false })),
-        { primary: true, title: showMarked
+        { primary: n.dim !== 1, title: showMarked
           ? "Open all picked structures side-by-side in the docked Viewer"
           : "Open in the docked Viewer alongside any already-open structures: " + info.checkpoint }),
+      n.dim !== 3 && n.dim !== 2.5 ? button("1D Profile / SRP", () => dock.openProfile1d({
+        path: info.checkpoint, label, depth: true,
+      }, `${label} · 1D profile`), { primary: n.dim === 1, title: "Open a 1D vertical doping profile (depth below silicon surface) ready to compare against SRP CSVs" }) : null,
       h("a", { class: "icon-link", href: viewerItemsLink([item]), target: "_blank", title: "In a Viewer tab" }, "↗")));
   } else if (st === "pending" && !stale) {
     parts.push(note("Not run yet. Run wafers, or Run to this node."));

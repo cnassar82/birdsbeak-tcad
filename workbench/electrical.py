@@ -8,9 +8,10 @@ import re
 from curves import read_table
 
 MEASUREMENTS = ("ID–VDS family", "ID–VGS transfer", "BVDSS", "C–V (quasi-static)", "Gummel (IC, IB–VBE)",
-                "IC–VCE family")
+                "IC–VCE family", "Diode I–V")
 CV = MEASUREMENTS[3]
 GUMMEL, FAMILY = MEASUREMENTS[4], MEASUREMENTS[5]
+DIODE = MEASUREMENTS[6]
 BIPOLAR = (GUMMEL, FAMILY)
 VT_300K = 0.025852   # kT/q at 300 K (V)
 MARKER = "# workbench-measurement "
@@ -111,6 +112,8 @@ def measurement_cards(kind, values):
         return cv_cards(values, number, magnitude, fmt)
     if kind in BIPOLAR:
         return bipolar_cards(kind, values, number, magnitude, fmt)
+    if kind == DIODE:
+        return diode_cards(values, number, magnitude, fmt)
     drain, gate, source = (values[name] for name in ("drain", "gate", "source"))
     if any(not IDENTIFIER.fullmatch(name) for name in (drain, gate, source)):
         raise ValueError("Enter the existing Genius drain, gate, and source electrode labels.")
@@ -390,11 +393,158 @@ def family_result(directory, measurement):
     return result
 
 
+def diode_cards(values, number, magnitude, fmt):
+    """Forward and/or reverse P-N diode I-V sweeps on a two-terminal device (anode and cathode).
+
+    The anode is swept relative to a grounded cathode: positive v_forward gives forward bias for a
+    P-on-N diode (swap anode/cathode or use negative v_forward for an N-on-P diode). Impact
+    ionization is optionally enabled only for the reverse leg so forward sweeps stay fast."""
+    anode, cathode = values["anode"], values["cathode"]
+    if any(not IDENTIFIER.fullmatch(name) for name in (anode, cathode)) or anode.casefold() == cathode.casefold():
+        raise ValueError("Enter distinct anode and cathode electrode labels.")
+    prefix = values["prefix"]
+    if not PREFIX.fullmatch(prefix):
+        raise ValueError("Use a filename prefix starting with a letter or underscore.")
+    vf_raw = (values.get("v_forward") or "").strip()
+    vr_raw = (values.get("v_reverse") or "").strip()
+    vf = number("v_forward") if vf_raw else 0.0
+    vr = number("v_reverse") if vr_raw else 0.0
+    if vf == 0.0 and vr == 0.0:
+        raise ValueError("Enter a nonzero forward voltage, reverse voltage, or both.")
+    fwd_step = magnitude("sweep_step")
+    rev_step = magnitude("reverse_step") if (values.get("reverse_step") or "").strip() else max(fwd_step, 0.2)
+    impact = (values.get("impact") or "Existing model").strip()
+    meta = {
+        "kind": DIODE, "prefix": prefix, "anode": anode, "cathode": cathode,
+        "x": f"Vapp({anode}) [V]", "y": f"I({anode}) [A]", "curves": [],
+    }
+    if (values.get("criterion") or "").strip():
+        meta["criterion_A"] = magnitude("criterion")
+    if (values.get("rev_criterion") or "").strip():
+        meta["rev_criterion_A"] = magnitude("rev_criterion")
+    cards = ["SOLVE Type=Equilibrium"]
+    if vf != 0.0:
+        inc = copysign(min(fwd_step, abs(vf)), vf)
+        cards.append(f"SOLVE Type=DCSWEEP VScan={anode} VStart=0 VStep={fmt(inc)} VStop={fmt(vf)} out.prefix={prefix}_fwd")
+        cards.append(f"EXPORT VTKFile={prefix}_fwd.vtu")
+        meta["curves"].append({"name": f"Forward (0 to {fmt(vf)} V)", "file": f"{prefix}_fwd.dat", "role": "forward"})
+    if vf != 0.0 and vr != 0.0:
+        ret_step = copysign(max(fwd_step, abs(vf) / 8.0), -vf)
+        cards.append(f"SOLVE Type=DCSWEEP VScan={anode} VStart={fmt(vf)} VStep={fmt(ret_step)} VStop=0 out.prefix={prefix}_return")
+    if vr != 0.0:
+        if impact != "Existing model":
+            region = values.get("region") or "Silicon"
+            if not IDENTIFIER.fullmatch(region):
+                raise ValueError("Enter the Genius semiconductor region label for the impact model.")
+            cards.append(f"PMI Region={region} Type=Impact Model=Valdinoci")
+            cards.append(f"MODEL Region={region} II={impact} II.Force=GradQf")
+            rev_crit = meta.get("rev_criterion_A", 2.5e-4)
+            istop = max(rev_crit * 20.0, 1e-4)
+            istepmax = istop / 10.0
+            inc = copysign(min(rev_step, abs(vr)), vr)
+            cards.append(
+                f"SOLVE Type=TRACE VScan={anode} VStart=0 VStep={fmt(inc)} "
+                f"VStepMax={fmt(rev_step)} VStop={fmt(vr)} IStop={fmt(istop)} "
+                f"IStepMax={fmt(istepmax)} out.prefix={prefix}_rev"
+            )
+        else:
+            inc = copysign(min(rev_step, abs(vr)), vr)
+            cards.append(f"SOLVE Type=DCSWEEP VScan={anode} VStart=0 VStep={fmt(inc)} VStop={fmt(vr)} out.prefix={prefix}_rev")
+        cards.append(f"EXPORT VTKFile={prefix}_rev.vtu")
+        meta["curves"].append({"name": f"Reverse (0 to {fmt(vr)} V)", "file": f"{prefix}_rev.dat", "role": "reverse"})
+    return "\n".join([MARKER + json.dumps(meta, separators=(",", ":")), *cards])
+
+
+def diode_result(directory, measurement):
+    """Forward (ideality n, IS, Vf, If_max, Ron) and reverse (Ir, Vbr) metrics from a diode I-V test."""
+    import math
+    anode = measurement["anode"]
+    result = {"status": "ok"}
+    fwd_peak = rev_peak = 0.0
+    for curve in measurement.get("curves", []):
+        role = curve.get("role", "forward")
+        try:
+            columns, data = read_table(directory / curve["file"])
+            va = table_column(columns, data, f"Vapp({anode}) [V]")
+            ia = table_column(columns, data, f"I({anode}) [A]")
+        except (OSError, ValueError, KeyError) as error:
+            result[f"{role}_error"] = str(error)
+            continue
+        pts = [(v, i) for v, i in zip(va, ia) if isfinite(v) and isfinite(i)]
+        if not pts:
+            continue
+        if role == "forward":
+            v_abs = [abs(v) for v, _ in pts]
+            i_abs = [abs(i) for _, i in pts]
+            fwd_peak = max(i_abs)
+            result["If_max_A"] = fwd_peak
+            result["If_at_V"] = pts[i_abs.index(fwd_peak)][0]
+            if "criterion_A" in measurement:
+                crossing = current_crossing([v for v, _ in pts], [i for _, i in pts],
+                                            measurement["criterion_A"], low_drive_first=True)
+                if "voltage_V" in crossing:
+                    result["Vf_V"] = crossing["voltage_V"]
+                result["Vf_status"] = crossing["status"]
+            floor = i_abs[0] if v_abs and v_abs[0] < 1e-9 else 0.0
+            low = max(1e-12, 100.0 * floor)
+            fit_pts = []
+            for high in (1e-6, max(1e-6, 0.1 * fwd_peak)):
+                fit_pts = [(v, math.log(i)) for v, i in zip(v_abs, i_abs) if low <= i <= high and v > 0.05]
+                if len(fit_pts) >= 3:
+                    break
+            if len(fit_pts) >= 3:
+                try:
+                    slope, intercept = _fit_line(*zip(*fit_pts))
+                    if slope > 0:
+                        result["n_ideality"] = 1.0 / (VT_300K * slope)
+                        result["IS_A"] = math.exp(intercept)
+                except ValueError:
+                    pass
+            # Differential on-resistance near the top of the forward sweep
+            ordered = sorted(pts, key=lambda p: abs(p[0]))
+            if len(ordered) >= 2:
+                dv = abs(ordered[-1][0] - ordered[-2][0])
+                di = abs(ordered[-1][1] - ordered[-2][1])
+                if dv > 0 and di > 1e-12:
+                    result["Ron_ohm_um"] = dv / di
+        else:
+            try:
+                p_col = table_column(columns, data, f"P({anode}) [V]")
+                pts = [(v, i) for v, i in zip(p_col, ia) if isfinite(v) and isfinite(i)]
+            except ValueError:
+                pass
+            if not pts:
+                continue
+            i_abs = [abs(i) for _, i in pts]
+            rev_peak = max(i_abs)
+            last_v, last_i = max(pts, key=lambda p: abs(p[0]))
+            result["Ir_A"] = abs(last_i)
+            result["Ir_at_V"] = last_v
+            rev_crit = measurement.get("rev_criterion_A")
+            if rev_crit:
+                crossing = current_crossing([v for v, _ in pts], [i for _, i in pts],
+                                            rev_crit, low_drive_first=True)
+                if "voltage_V" in crossing:
+                    result["Vbr_V"] = crossing["voltage_V"]
+                elif crossing["status"] == "criterion_not_reached":
+                    knee = lost_breakdown([v for v, _ in pts], [i for _, i in pts])
+                    if knee is not None:
+                        result["Vbr_near_V"] = knee
+    if fwd_peak < 1e-10 and rev_peak > 1e-6:
+        result["note"] = ("High current appeared on the reverse leg: if the top layer is N-type on a P-type "
+                          "substrate, swap anode/cathode contacts (cathode on top, anode on backside) or negate biases.")
+    if "If_max_A" not in result and "Ir_A" not in result:
+        result["status"] = "no_curve"
+    return result
+
+
 def cv_cards(values, number, magnitude, fmt):
-    """Quasi-static gate C-V: two DC gate sweeps from 0 V with every bias point written as VTK.
+    """Quasi-static gate C-V and carrier concentration vs VG: DC gate sweep(s) with every bias point
+    written as VTK.
 
     Genius's AC solver fails in this build, so C = dQ/dVg comes from the gate charge, which
-    collect_measurements takes from Gauss's law in the gate oxide (genius_vtu.gate_charge).  The
+    collect_measurements takes from Gauss's law in the gate oxide (genius_vtu.gate_charge), while
+    surface and sheet electron/hole densities vs VG come from genius_vtu.carrier_summary. The
     inversion layer follows the gate, so this is the low-frequency curve.
     """
     gate, body = values["gate"], values["body"]
@@ -425,32 +575,123 @@ def cv_cards(values, number, magnitude, fmt):
     return "\n".join([MARKER + json.dumps(meta, separators=(",", ":")), *cards])
 
 
+def _log_crossing(xs, ys, target):
+    """First voltage where positive series ys crosses target (interpolated in log10 y)."""
+    if target <= 0:
+        return None
+    lt = log10(target)
+    for (x0, y0), (x1, y1) in zip(zip(xs, ys), zip(xs[1:], ys[1:])):
+        if y0 > 0 and y1 > 0:
+            a, b = log10(y0) - lt, log10(y1) - lt
+            if a == 0:
+                return x0
+            if (a < 0) != (b < 0):
+                return x0 + (x1 - x0) * (-a) / (b - a)
+    return None
+
+
 def cv_result(directory, measurement):
-    """Gate charge per bias from the VTK series of both legs, C = dQ/dVg, written as <prefix>_cv.csv."""
+    """Gate charge and carrier densities per bias from the VTK series of all legs.
+
+    Writes <prefix>_cv.csv (Vgate, Q, C, n_surf, p_surf, Ns_elec, Ps_hole, psi_surf) and
+    <prefix>_carriers.measurement.json (for plotting surface electron & hole density vs VG), and
+    records the sorted bias VTU series in measurement['bias_vtus'] for interactive 1D profile viewing.
+    """
     import genius_vtu
     charges = {}
+    carriers = {}
+    vtu_by_v = {}
+    x_center = measurement.get("x_center_um")
+    half_width = measurement["half_width_um"]
     for leg in measurement["legs"]:
         collection = directory / f"{leg}.pvd"
         if not collection.is_file():
             continue
         for voltage, name in re.findall(r'timestep="([^"]+)"[^>]*file="([^"]+)"', collection.read_text()):
-            charges[round(float(voltage), 6)] = genius_vtu.gate_charge(
-                directory / name, measurement.get("x_center_um"), measurement["half_width_um"])
-    if len(charges) < 3:
-        return {"status": "no_curve", "points": len(charges)}
-    vg = sorted(charges)
-    q = [charges[v] for v in vg]
-    c = []
-    for k in range(len(vg)):   # central differences, one-sided at the ends; F/cm2 -> fF/um2
-        a, b = max(k - 1, 0), min(k + 1, len(vg) - 1)
-        c.append((q[b] - q[a]) / (vg[b] - vg[a]) * 1e7)
+            v = round(float(voltage), 6)
+            vtu_path = directory / name
+            if not vtu_path.is_file():
+                continue
+            vtu_by_v[v] = name
+            try:
+                charges[v] = genius_vtu.gate_charge(vtu_path, x_center, half_width)
+            except ValueError:
+                pass
+            try:
+                carriers[v] = genius_vtu.carrier_summary(vtu_path, x_center, half_width)
+            except ValueError:
+                pass
+    vg = sorted(set(charges) | set(carriers))
+    if len(vg) < 2:
+        return {"status": "no_curve", "points": len(vg)}
+    has_cv = len(charges) >= 3
+    q = [charges.get(v, float("nan")) for v in vg]
+    c = [float("nan")] * len(vg)
+    if has_cv:
+        q_vg = sorted(charges)
+        q_vals = [charges[v] for v in q_vg]
+        c_map = {}
+        for k in range(len(q_vg)):   # central differences, one-sided at the ends; F/cm2 -> fF/um2
+            a, b = max(k - 1, 0), min(k + 1, len(q_vg) - 1)
+            c_map[q_vg[k]] = (q_vals[b] - q_vals[a]) / (q_vg[b] - q_vg[a]) * 1e7
+        c = [c_map.get(v, float("nan")) for v in vg]
+    has_carriers = len(carriers) >= 2
     table = directory / measurement["curves"][0]["file"]
     table.write_text("Vgate [V],Q [C/cm2],C [fF/um2]\n"
                      + "".join(f"{v:.6g},{charge:.6e},{cap:.6g}\n" for v, charge, cap in zip(vg, q, c)),
                      encoding="utf-8")
-    return {"status": "curve_ready", "points": len(vg), "Vg_min_V": vg[0], "Vg_max_V": vg[-1],
-            "C_max_fF_um2": max(c), "C_min_fF_um2": min(c),
-            "C_at_min_V": vg[c.index(min(c))]}
+    measurement["bias_vtus"] = [{"vg": v, "file": vtu_by_v[v]} for v in vg if v in vtu_by_v]
+    out = {"status": "curve_ready", "points": len(vg), "Vg_min_V": vg[0], "Vg_max_V": vg[-1]}
+    if has_cv:
+        fin_c = [(v, cap) for v, cap in zip(vg, c) if isfinite(cap)]
+        if fin_c:
+            out["C_max_fF_um2"] = max(cap for _, cap in fin_c)
+            vmin_c, cmin = min(fin_c, key=lambda item: item[1])
+            out["C_min_fF_um2"] = cmin
+            out["C_at_min_V"] = vmin_c
+    if has_carriers:
+        c_vg = sorted(carriers)
+        ns = [carriers[v]["n_surf"] for v in c_vg]
+        ps = [carriers[v]["p_surf"] for v in c_vg]
+        ratios = [n / max(p, 1e-30) for n, p in zip(ns, ps)]
+        v_mg = _log_crossing(c_vg, ratios, 1.0)
+        if v_mg is not None:
+            out["V_mg_V"] = v_mg
+        # Strong inversion threshold (2*phi_F): surface minority carrier density crosses |N_bulk|
+        bulks = [carriers[v]["net_bulk"] for v in c_vg if abs(carriers[v]["net_bulk"]) > 1e10]
+        if bulks:
+            net_bulk = bulks[len(bulks) // 2]
+            minority = ns if net_bulk < 0 else ps
+            v_inv = _log_crossing(c_vg, minority, abs(net_bulk))
+            if v_inv is not None:
+                out["V_inv_V"] = v_inv
+        prefix = measurement.get("prefix") or Path(table.name).stem.removesuffix("_cv")
+        carriers_csv = directory / f"{prefix}_carriers.csv"
+        header = "Vgate [V],n_surf [cm-3],p_surf [cm-3],Ns_elec [cm-2],Ps_hole [cm-2],psi_surf [V]\n"
+        carriers_csv.write_text(
+            header + "".join(
+                f"{v:.6g},{carriers[v]['n_surf']:.6e},{carriers[v]['p_surf']:.6e},"
+                f"{carriers[v]['Ns_elec']:.6e},{carriers[v]['Ps_hole']:.6e},{carriers[v]['psi_surf']:.6g}\n"
+                for v in c_vg
+            ),
+            encoding="utf-8",
+        )
+        carriers_meta = {
+            "kind": "MOS carriers vs VG",
+            "prefix": prefix + "_carriers",
+            "gate": measurement.get("gate", "gate"), "body": measurement.get("body", "body"),
+            "x": "Vgate [V]", "y": "n_surf [cm-3]",
+            "curves": [
+                {"name": "n_surf (electrons)", "file": carriers_csv.name, "y": "n_surf [cm-3]"},
+                {"name": "p_surf (holes)", "file": carriers_csv.name, "y": "p_surf [cm-3]"},
+            ],
+            "result": {k: v for k, v in out.items() if k in {"V_mg_V", "V_inv_V", "Vg_min_V", "Vg_max_V"}},
+            "expected_curves": 2,
+        }
+        carriers_path = directory / f"{prefix}_carriers.measurement.json"
+        carriers_path.write_text(json.dumps(carriers_meta, indent=2) + "\n", encoding="utf-8")
+        measurement["carriers_report"] = carriers_path.name
+    return out
 
 
 def current_crossing(volts, currents, criterion, *, low_drive_first=False):
@@ -760,6 +1001,12 @@ def collect_measurements(directory, deck, simulation_status):
                     try:
                         measurement["result"] = (extract(directory, {**measurement, "curves": curves}) if curves
                                                  else {"status": "no_curve"})
+                    except (OSError, ValueError, KeyError) as error:
+                        measurement["result"] = {"status": "unavailable", "detail": str(error)}
+                elif measurement["kind"] == DIODE:
+                    try:
+                        measurement["result"] = (diode_result(directory, {**measurement, "curves": curves})
+                                                 if curves else {"status": "no_curve"})
                     except (OSError, ValueError, KeyError) as error:
                         measurement["result"] = {"status": "unavailable", "detail": str(error)}
                 elif "criterion_A" in measurement and measurement["kind"] == "BVDSS":

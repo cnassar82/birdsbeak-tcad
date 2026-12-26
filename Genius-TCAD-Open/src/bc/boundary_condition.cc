@@ -618,6 +618,7 @@ OhmicContactBC::OhmicContactBC(SimulationSystem  & system, const std::string & l
   MESSAGE<<"  Initializing \""<< label <<"\" as Ohmic Contact BC..."<<std::endl; RECORD();
   scalar("heat.transfer") = 1e3*J/s/pow(cm,2)/K;
   flag("reflection") = false;
+  flag("majority.only") = false;
 }
 
 

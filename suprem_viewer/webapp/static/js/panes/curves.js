@@ -51,7 +51,7 @@ export class CurvesPane extends Pane {
       if (st.width === null) st.width = main.width_um || 1;
       if (st.criterion === null) st.criterion = main.measurement && main.measurement.criterion_A ? main.measurement.criterion_A : 1e-7;
       if (main.measurement && main.measurement.kind === "BVDSS") st.method = "BVDSS";
-      if (st.logY === null) st.logY = !!(main.y && /^I\(/.test(main.y) && main.measurement);   // unset: log for a measured current
+      if (st.logY === null) st.logY = !!(main.y && (/^I\(/.test(main.y) || /cm-3|cm-2/i.test(main.y)) && main.measurement);   // unset: log for measured current or carrier density
       this.setTitle(`${main.label}${main.summary || ""}`, "I-V");
       this.loading(false);
       this.draw();

@@ -8,7 +8,7 @@ import { section, row, toggle, number, button, buttons, select, note, slider } f
 import { pickFile } from "../files.js";
 
 // net doping fields: signed, shown as n- and p-type parts on a log axis
-const NET = new Set(["NetDoping", "NetActive"]);
+const NET = new Set(["NetDoping", "NetActive", "Carriers_eq (SRP)"]);
 
 export class ProfilePane extends Pane {
   constructor(ws, spec) {
@@ -17,9 +17,15 @@ export class ProfilePane extends Pane {
     this.source = spec.source || null;
     this.line = spec.line;
     this.fields = spec.fields;
-    this.opts = { log: true, abs: false, samples: 500, xaxis: "distance", depth: false, bands: true, ...(spec.opts || {}) };
+    this.opts = { log: true, abs: false, samples: 500, xaxis: "distance", depth: false, bands: true, carriers: false, ...(spec.opts || {}) };
     this.overlays = spec.overlays || [];   // {label, x, y} reference data
     this.shift = spec.shift || 0;
+    this.refList = null;                   // discovered project SRP / profile CSVs
+    // optional bias sweep series: [{vg, path}] (e.g. MOS CAP C-V bias VTUs)
+    this.biasSeries = Array.isArray(spec.biasSeries) && spec.biasSeries.length ? spec.biasSeries : null;
+    this.biasIndex = this.biasSeries ? Math.max(0, this.biasSeries.findIndex((b) => b.path === this.doc.path)) : 0;
+    this._biasDocs = new Map();
+    if (this.biasSeries) this._biasDocs.set(this.doc.path, this.doc);
     // other structures drawn along the same line (wafers of a DOE): {path, label, doc, data, regions, error}
     this.label = spec.label || null;
     this.compare = (spec.compare || []).filter((c) => c && typeof c.path === "string" && c.path).map((c) => ({ path: c.path, label: c.label || basename(c.path), doc: null, data: null }));
@@ -28,15 +34,51 @@ export class ProfilePane extends Pane {
     this.chartEl = h("div", { class: "chart-host" });
     this.body.append(h("div", { class: "curves" }, this.strip, this.chartEl));
     this.chart = new Chart(this.chartEl);
+    this._loadRefList();
     this.fetch();
   }
 
   spec() {
     return { kind: "profile", doc: this.doc, line: this.line, fields: this.fields, opts: this.opts, overlays: this.overlays, shift: this.shift,
-      label: this.label, compare: this.compare.map((c) => ({ path: c.path, label: c.label })) };
+      label: this.label, compare: this.compare.map((c) => ({ path: c.path, label: c.label })),
+      biasSeries: this.biasSeries };
   }
 
-  extraDocs() { return this.compare.map((c) => c.doc).filter(Boolean); }
+  extraDocs() {
+    return [...this.compare.map((c) => c.doc), ...[...this._biasDocs.values()].filter((d) => d !== this.doc)].filter(Boolean);
+  }
+
+  async _loadRefList() {
+    try {
+      const r = await api.get("reflist", { path: this.doc.path });
+      if (this._destroyed) return;
+      this.refList = r.items || [];
+      this._buildStrip();
+      this.refreshInspector();
+    } catch (e) { this.refList = []; }
+  }
+
+  async _setBiasIndex(idx) {
+    if (!this.biasSeries) return;
+    idx = Math.max(0, Math.min(this.biasSeries.length - 1, Math.round(idx)));
+    this.biasIndex = idx;
+    const item = this.biasSeries[idx];
+    const token = (this._biasToken = (this._biasToken || 0) + 1);
+    try {
+      let doc = this._biasDocs.get(item.path);
+      if (!doc) {
+        doc = await api.post("open", { path: item.path });
+        if (this._destroyed) return;
+        this._biasDocs.set(item.path, doc);
+        this.ws.updateDocs();
+      }
+      if (token !== this._biasToken || this._destroyed) return;
+      this.doc = doc;
+      await this.fetch({ keepInspector: true });
+      const lbl = this.strip.querySelector(".bias-readout");
+      if (lbl) lbl.textContent = `VG = ${fmt(item.vg, 4)} V`;
+    } catch (e) { toast(e.message, "error"); }
+  }
 
   // add structures to compare (the same line through each); paths already shown are skipped
   async addCompare(items) {
@@ -65,7 +107,7 @@ export class ProfilePane extends Pane {
         c.doc = info;
         this.ws.updateDocs();
       }
-      c.data = await api.post("profile", { id: c.doc.id, fields: this.fields, ...L, samples: this.opts.samples });
+      c.data = await api.post("profile", { id: c.doc.id, fields: this.fields, ...L, samples: this.opts.samples, carriers: !!this.opts.carriers });
       c.error = null;
     } catch (e) {
       c.data = null;
@@ -83,7 +125,7 @@ export class ProfilePane extends Pane {
     try {
       const L = { ...this.line };
       const [data] = await Promise.all([
-        api.post("profile", { id: this.doc.id, fields: this.fields, ...L, samples: this.opts.samples }),
+        api.post("profile", { id: this.doc.id, fields: this.fields, ...L, samples: this.opts.samples, carriers: !!this.opts.carriers }),
         ...this.compare.map((c) => this._compareProfile(c, L)),
       ]);
       if (token !== this._fetchToken || this._destroyed) return;   // a newer position is on its way (slider)
@@ -96,8 +138,9 @@ export class ProfilePane extends Pane {
       this.data = data;
       const tag = this.short ? `${this.short} · ` : "";
       const vs = this.compare.length ? ` vs ${this.compare.length} more` : "";
-      this.setTitle(`${tag}${this.label || this.doc.title}${vs}  (${fmt(L.x0, 4)}, ${fmt(L.y0, 4)}) → (${fmt(L.x1, 4)}, ${fmt(L.y1, 4)})`,
-        this.compare.length ? "compare" : "profile");
+      const biasTag = this.biasSeries ? ` · VG = ${fmt(this.biasSeries[this.biasIndex].vg, 4)} V` : "";
+      this.setTitle(`${tag}${this.label || this.doc.title}${vs}${biasTag}  (${fmt(L.x0, 4)}, ${fmt(L.y0, 4)}) → (${fmt(L.x1, 4)}, ${fmt(L.y1, 4)})`,
+        this.biasSeries ? "bias" : this.compare.length ? "compare" : "profile");
       this.draw();
       if (!keepInspector) { this.refreshInspector(); this._buildStrip(); }
       else this._syncStrip();
@@ -146,14 +189,43 @@ export class ProfilePane extends Pane {
 
   _buildStrip() {
     if (this._stripDragging) return;
-    const { name, control, what } = this._positionSlider();
-    control.addEventListener("pointerdown", () => { this._stripDragging = true; });
-    if (!this._stripDone) {                       // one window listener per pane (removed in destroy)
-      this._stripDone = () => { if (this._stripDragging) { this._stripDragging = false; this.refreshInspector(); } };
-      window.addEventListener("pointerup", this._stripDone);
+    const parts = [];
+    if (this.biasSeries) {
+      const cur = this.biasSeries[this.biasIndex];
+      const rng = h("input", {
+        type: "range", min: "0", max: String(this.biasSeries.length - 1), step: "1",
+        value: String(this.biasIndex), style: { width: "160px" },
+        title: "Drag to sweep gate-to-body bias VG",
+      });
+      rng.addEventListener("input", () => this._setBiasIndex(Number(rng.value)));
+      parts.push(
+        h("span", { class: "bias-readout small", style: { fontWeight: "600", minWidth: "78px" } }, `VG = ${fmt(cur.vg, 4)} V`),
+        rng,
+        h("span", { class: "muted small" }, `(${fmt(this.biasSeries[0].vg, 3)}…${fmt(this.biasSeries[this.biasSeries.length - 1].vg, 3)} V)`),
+      );
+    } else {
+      const { name, control, what } = this._positionSlider();
+      control.addEventListener("pointerdown", () => { this._stripDragging = true; });
+      if (!this._stripDone) {                       // one window listener per pane (removed in destroy)
+        this._stripDone = () => { if (this._stripDragging) { this._stripDragging = false; this.refreshInspector(); } };
+        window.addEventListener("pointerup", this._stripDone);
+      }
+      control.addEventListener("change", this._stripDone);
+      parts.push(h("span", { class: "muted small" }, `${what}, ${name} (µm)`), control);
     }
-    control.addEventListener("change", this._stripDone);
-    this.strip.replaceChildren(h("span", { class: "muted small" }, `${what}, ${name} (µm)`), control);
+    if (this.refList?.length) {
+      const sel = h("select", { title: "Overlay a project SRP / reference profile CSV", style: { maxWidth: "200px" },
+        onchange: async (e) => {
+          const item = this.refList.find((x) => x.path === e.target.value);
+          e.target.value = "";
+          if (item) await this.addOverlayPath(item.path, item);
+        } },
+        h("option", { value: "" }, "+ SRP / Ref…"),
+        ...this.refList.map((it) => h("option", { value: it.path }, it.label)));
+      parts.push(sel);
+    }
+    parts.push(button("Compare SRP…", () => this.addOverlay(), { small: true, title: "Overlay a measured SRP or reference profile CSV" }));
+    this.strip.replaceChildren(...parts);
   }
 
   _source() { return this.source && this.ws.panes.includes(this.source) && this.source.meta ? this.source : null; }
@@ -206,6 +278,14 @@ export class ProfilePane extends Pane {
     return this.opts.abs ? Math.abs(v) : v;
   }
 
+  _activeFields(d = this.data) {
+    const out = this.fields.filter((f) => d.series[f]);
+    if (this.opts.carriers && d.series["Carriers_eq (SRP)"] && !out.includes("Carriers_eq (SRP)")) {
+      out.push("Carriers_eq (SRP)");
+    }
+    return out;
+  }
+
   // several structures: one colour per structure, one dash per field (NetDoping: p-type dotted)
   _compareSeries() {
     const DASH = [null, [7, 4], [2, 3], [10, 3, 2, 3]];
@@ -213,8 +293,8 @@ export class ProfilePane extends Pane {
     const series = [];
     sets.forEach((set, si) => {
       const xs = this._x(set.data), colour = SERIES_COLOURS[si % SERIES_COLOURS.length];
-      this.fields.filter((f) => set.data.series[f]).forEach((f, fi) => {
-        const name = this.fields.length > 1 ? `${set.label} · ${f}` : set.label;
+      this._activeFields(set.data).forEach((f, fi) => {
+        const name = this._activeFields(set.data).length > 1 ? `${set.label} · ${f}` : set.label;
         const raw = set.data.series[f];
         if (this.opts.log && NET.has(f)) {
           series.push({ label: name + " (n)", colour, dash: DASH[fi % DASH.length], x: xs, y: raw.map((v) => (v !== null && v > 0 ? v : NaN)), format: (v) => fmt(v, 5) });
@@ -232,7 +312,7 @@ export class ProfilePane extends Pane {
     if (!d || !this.regions) return;
     const xs = this._x();
     if (this.compare.length) return this._drawCompare(keepView);
-    const shown = this.fields.filter((f) => d.series[f]);     // a field just added arrives with the next fetch
+    const shown = this._activeFields(d);
     const series = shown.map((f, i) => ({
       label: f, colour: SERIES_COLOURS[i % SERIES_COLOURS.length], x: xs, y: d.series[f].map((v) => this._y(v)),
       format: (v) => fmt(v, 5),
@@ -307,9 +387,84 @@ export class ProfilePane extends Pane {
     ]);
   }
 
+  _srpFitSummary() {
+    if (!this.data || !this.overlays.length) return null;
+    const xs = this._x();
+    const field = this.opts.carriers && this.data.series["Carriers_eq (SRP)"]
+      ? "Carriers_eq (SRP)"
+      : this.fields.find((f) => this.data.series[f]);
+    if (!field) return null;
+    const raw = this.data.series[field];
+    // Monotonic sample arrays for linear interpolation in x
+    const pts = [];
+    for (let i = 0; i < xs.length; i++) {
+      const v = raw[i];
+      if (Number.isFinite(xs[i]) && v !== null && Number.isFinite(v) && Math.abs(v) > 0) {
+        pts.push([xs[i], Math.abs(v)]);
+      }
+    }
+    if (pts.length < 2) return null;
+    pts.sort((a, b) => a[0] - b[0]);
+    const interp = (xq) => {
+      if (xq < pts[0][0] || xq > pts[pts.length - 1][0]) return NaN;
+      let lo = 0, hi = pts.length - 1;
+      while (hi - lo > 1) {
+        const mid = (lo + hi) >> 1;
+        if (pts[mid][0] <= xq) lo = mid; else hi = mid;
+      }
+      const [x0, y0] = pts[lo], [x1, y1] = pts[hi];
+      if (x1 === x0) return y0;
+      const t = (xq - x0) / (x1 - x0);
+      return Math.pow(10, Math.log10(y0) + t * (Math.log10(y1) - Math.log10(y0)));
+    };
+    const rows = [];
+    for (const o of this.overlays) {
+      let sq = 0, sumDiff = 0, n = 0, refPeak = 0, simPeak = 0;
+      for (let i = 0; i < o.x.length; i++) {
+        const rx = o.x[i], ry = o.y[i];
+        if (rx === null || ry === null || !Number.isFinite(rx) || !Number.isFinite(ry) || Math.abs(ry) <= 0) continue;
+        const xq = rx + this.shift;
+        const sv = interp(xq);
+        if (!Number.isFinite(sv) || sv <= 0) continue;
+        const d = Math.log10(sv) - Math.log10(Math.abs(ry));
+        sq += d * d; sumDiff += d; n += 1;
+        if (Math.abs(ry) > refPeak) refPeak = Math.abs(ry);
+        if (sv > simPeak) simPeak = sv;
+      }
+      if (!n) continue;
+      const rms = Math.sqrt(sq / n);
+      const ratio = Math.pow(10, sumDiff / n);
+      rows.push(h("div", { class: "muted small", style: { marginTop: "4px" } },
+        h("b", {}, `${o.label}`), ` vs ${field} (${n} pts): `,
+        `RMS ${rms.toFixed(3)} dec · mean sim/SRP ${ratio.toFixed(2)}× · peak ${fmt(simPeak, 3)} vs ${fmt(refPeak, 3)}`));
+    }
+    return rows.length ? h("div", { class: "srp-fit" }, ...rows) : null;
+  }
+
   inspector() {
     const fields = (this.allFields || []).map((f) => f.name);
     const out = [];
+    out.push(section("SRP / Reference profile", [
+      this.refList?.length ? row("Project SRP", select(
+        [{ value: "", label: "Choose a reference profile…" }, ...this.refList.map((it) => ({ value: it.path, label: it.label }))],
+        "", async (p) => {
+          const item = this.refList.find((x) => x.path === p);
+          if (item) await this.addOverlayPath(item.path, item);
+        })) : null,
+      buttons(button("Add SRP / CSV…", () => this.addOverlay(), { small: true }), button("Clear", () => { this.overlays = []; this.draw(); this.refreshInspector(); }, { small: true })),
+      row("", toggle("depth from the silicon surface", this.opts.depth, (v) => { this.opts.depth = v; this.draw(); }, "A vertical line: distance 0 at the first silicon")),
+      row("", toggle("equilibrium carriers (1D Poisson / SRP)", this.opts.carriers, (v) => { this.opts.carriers = v; this.fetch(); }, "Overlay zero-bias majority carrier profile |n-p| including carrier spilling")),
+      row("x shift (µm)", number(this.shift, (v) => { this.shift = v || 0; this.draw(); this.refreshInspector(); })),
+      ...this.overlays.map((o, i) => {
+        const colour = o.colour || (o.colour = OVERLAY_COLOURS[i % OVERLAY_COLOURS.length]);
+        return h("div", { class: "compare-item", title: o.label },
+          h("input", { type: "color", class: "swatch-in", value: colour, title: "Overlay colour",
+            oninput: (e) => { o.colour = e.target.value; this.draw(true); } }),
+          h("span", { class: "compare-label muted small" }, o.label),
+          h("button", { class: "icon", title: "Remove overlay", onclick: () => { this.overlays.splice(i, 1); this.draw(); this.refreshInspector(); } }, "✕"));
+      }),
+      this._srpFitSummary(),
+    ]));
     out.push(section("Fields", [
       h("div", { class: "checklist" }, fields.map((f) => toggle(f, this.fields.includes(f), (on) => {
         this.fields = on ? [...this.fields, f] : this.fields.filter((q) => q !== f);
@@ -322,7 +477,6 @@ export class ProfilePane extends Pane {
       row("X axis", select([{ value: "distance", label: "distance along the line" },
         ...(this._axis() !== "v" ? [{ value: "x", label: `${this._names().h} (horizontal position)` }] : []),
         ...(this._axis() !== "h" ? [{ value: "y", label: `${this._names().v} (vertical position)` }] : [])], this.opts.xaxis, (v) => { this.opts.xaxis = v; this.draw(); })),
-      row("", toggle("depth from the silicon surface", this.opts.depth, (v) => { this.opts.depth = v; this.draw(); }, "A vertical line: distance 0 at the first silicon")),
       row("", toggle("material bands", this.opts.bands, (v) => { this.opts.bands = v; this.draw(); })),
       row("Samples", number(this.opts.samples, (v) => { this.opts.samples = Math.max(2, Math.min(20000, v | 0)); this.fetch(); }, { step: 1, width: "80px" })),
       buttons(button("Reset zoom", () => this.chart.resetView(), { small: true })),
@@ -335,42 +489,38 @@ export class ProfilePane extends Pane {
       row("to", number(L.x1, (v) => { L.x1 = v; this.fetch(); this._redrawSource(); }), number(L.y1, (v) => { L.y1 = v; this.fetch(); this._redrawSource(); })),
       note(this.source ? "To move it, click with │ or ─ (or drag with ╱) in the structure pane, or type the ends above." : "The structure pane of this profile is closed or in another window."),
     ]));
-    out.push(section("Reference data", [
-      buttons(button("Add CSV…", () => this.addOverlay(), { small: true }), button("Clear", () => { this.overlays = []; this.draw(); this.refreshInspector(); }, { small: true })),
-      row("x shift (µm)", number(this.shift, (v) => { this.shift = v || 0; this.draw(); })),
-      ...this.overlays.map((o, i) => {
-        const colour = o.colour || (o.colour = OVERLAY_COLOURS[i % OVERLAY_COLOURS.length]);
-        return h("div", { class: "compare-item", title: o.label },
-          h("input", { type: "color", class: "swatch-in", value: colour, title: "Overlay colour",
-            oninput: (e) => { o.colour = e.target.value; this.draw(true); } }),
-          h("span", { class: "compare-label muted small" }, o.label),
-          h("button", { class: "icon", title: "Remove overlay", onclick: () => { this.overlays.splice(i, 1); this.draw(); this.refreshInspector(); } }, "✕"));
-      }),
-    ]));
     out.push(section("Export", [buttons(button("Save PNG", () => this.savePng(), { small: true }), button("Save CSV", () => this.saveCsv(), { small: true }))]));
     return h("div", {}, out);
   }
 
   _redrawSource() { if (this.source && this.ws.panes.includes(this.source)) this.source.apply(); }
 
+  async addOverlayPath(path, meta = null) {
+    try {
+      const { series } = await api.get("overlay", { path });
+      let origin = meta?.depth_origin || null;
+      for (const s of series) {
+        const colour = OVERLAY_COLOURS[this.overlays.length % OVERLAY_COLOURS.length];
+        this.overlays.push({ label: meta?.label && series.length === 1 ? meta.label : s.label, x: s.x, y: s.y, colour });
+        if (!origin && s.depth_origin) origin = s.depth_origin;
+      }
+      if (origin === "silicon") this.opts.depth = true;
+      else if (origin === "top") this.opts.depth = false;
+      this.draw();
+      this.refreshInspector();
+    } catch (e) { toast(e.message, "error"); }
+  }
+
   async addOverlay() {
     let start = this.doc.path;
     try { start = (await api.get("refdir", { path: this.doc.path })).dir || start; } catch (e) { /* the file's folder */ }
     const path = await pickFile({
-      title: "Reference profile (CSV / TSV / TXT)",
+      title: "Reference / SRP profile (CSV / TSV / TXT)",
       start,
       filter: (e) => e.type === "curve" || /\.(txt|tab)$/i.test(e.name),
     });
     if (!path) return;
-    try {
-      const { series } = await api.get("overlay", { path });
-      for (const s of series) {
-        const colour = OVERLAY_COLOURS[this.overlays.length % OVERLAY_COLOURS.length];
-        this.overlays.push({ label: s.label, x: s.x, y: s.y, colour });
-      }
-      this.draw();
-      this.refreshInspector();
-    } catch (e) { toast(e.message, "error"); }
+    await this.addOverlayPath(path);
   }
 
   savePng() { this.chart.toCanvas().toBlob((b) => download("profile.png", b)); }

@@ -70,8 +70,81 @@ def mask_names(pairs, names=None) -> dict[tuple[int, int], str]:
     return result
 
 
-def starter_deck(title: str, masks: dict[tuple[int, int], str] | None = None, gds_name: str = "") -> str:
-    """A small runnable process deck; with masks, a mask deck for the project's layout."""
+def starter_deck(title: str, masks: dict[tuple[int, int], str] | None = None, gds_name: str = "",
+                 *, template: str = "2d") -> str:
+    """A small runnable process deck; with masks, a mask deck for the project's layout.
+
+    Without masks, `template` chooses between '2d' (default), '1d_moscap', '1d_diode', and '1d_bjt'.
+    """
+    if not masks and template == "1d_moscap":
+        return "\n".join([
+            f"#| # {title}",
+            "#| 1D MOS capacitor flow (gate stack + channel doping calibration, C-V and carriers vs VG).",
+            "", "option quiet",
+            "method two.dim oxide.rel=1e-2 grid.oxide=0.02 max.points=3000", "",
+            "line x loc=0.0 spac=0.5 tag=left",
+            "line x loc=1.0 spac=0.5 tag=right",
+            "line y loc=0.0 spac=0.005 tag=top",
+            "line y loc=0.5 spac=0.02",
+            "line y loc=2.0 spac=0.1",
+            "line y loc=5.0 spac=0.5 tag=bottom",
+            "region silicon xlo=left xhi=right ylo=top yhi=bottom",
+            "boundary exposed xlo=left xhi=right ylo=top yhi=top",
+            "boundary backside xlo=left xhi=right ylo=bottom yhi=bottom",
+            "initialize boron conc=1e16 orient=100", "",
+            "# Channel / Vt adjust implant",
+            "implant boron dose={{vt_dose=1e12}} energy=25 pearson",
+            "diffuse time=15 temp=950", "",
+            "# Gate oxide and polysilicon gate",
+            "diffuse time={{gox_min=20}} temp=950 dryo2",
+            "deposit poly thick=0.25 divisions=6",
+            "implant phosphorus dose=5e15 energy=40 pearson",
+            "diffuse time=20 temp=900",
+            "structure outfile=final.str",
+        ]) + "\n"
+    if not masks and template == "1d_diode":
+        return "\n".join([
+            f"#| # {title}",
+            "#| 1D P-N junction diode flow (doping calibration + forward/reverse diode I-V).",
+            "", "option quiet", "",
+            "line x loc=0.0 spac=0.5 tag=left",
+            "line x loc=1.0 spac=0.5 tag=right",
+            "line y loc=0.0 spac=0.01 tag=top",
+            "line y loc=0.5 spac=0.02",
+            "line y loc=2.0 spac=0.1",
+            "line y loc=5.0 spac=0.5 tag=bottom",
+            "region silicon xlo=left xhi=right ylo=top yhi=bottom",
+            "boundary exposed xlo=left xhi=right ylo=top yhi=top",
+            "boundary backside xlo=left xhi=right ylo=bottom yhi=bottom",
+            "initialize phosphorus conc=1e16 orient=100", "",
+            "# P+ anode implant and drive-in",
+            "implant boron dose={{dose=3e15}} energy=25 pearson",
+            "diffuse time={{anneal_min=30}} temp=950",
+            "structure outfile=final.str",
+        ]) + "\n"
+    if not masks and template == "1d_bjt":
+        return "\n".join([
+            f"#| # {title}",
+            "#| 1D vertical NPN BJT flow (emitter at top, internal base, collector at backside).",
+            "", "option quiet", "",
+            "line x loc=0.0 spac=0.25 tag=left",
+            "line x loc=1.0 spac=0.25 tag=right",
+            "line y loc=0.0 spac=0.01 tag=top",
+            "line y loc=0.6 spac=0.02",
+            "line y loc=2.0 spac=0.1",
+            "line y loc=5.0 spac=0.5 tag=bottom",
+            "region silicon xlo=left xhi=right ylo=top yhi=bottom",
+            "boundary exposed xlo=left xhi=right ylo=top yhi=top",
+            "boundary backside xlo=left xhi=right ylo=bottom yhi=bottom",
+            "initialize phosphorus conc=1e16 orient=100", "",
+            "# Base implant and drive-in",
+            "implant boron dose={{base_dose=3e13}} energy=40 pearson",
+            "diffuse time=30 temp=1000", "",
+            "# Emitter implant and activation anneal",
+            "implant arsenic dose={{emit_dose=5e15}} energy=40 pearson",
+            "diffuse time=15 temp=950",
+            "structure outfile=final.str",
+        ]) + "\n"
     lines = [f"#| # {title}", f"#| Process flow of the {title} project."]
     if masks:
         lines += [f"#| Masks come from `layout/{gds_name}`; each device in `layout/devices.json` is a GDS cell "
@@ -115,7 +188,7 @@ def starter_deck(title: str, masks: dict[tuple[int, int], str] | None = None, gd
     return "\n".join(lines) + "\n"
 
 
-def create_project(folder: Path, gds: Path | None = None) -> Path:
+def create_project(folder: Path, gds: Path | None = None, *, template: str = "2d") -> Path:
     """Create the project folder and return its process deck. Refuses an existing, non-empty folder."""
     folder = Path(folder)
     if not NAME.fullmatch(folder.name):
@@ -142,7 +215,13 @@ def create_project(folder: Path, gds: Path | None = None) -> Path:
         (layout / DEVICES).write_text(json.dumps({"gds": gds.name, "devices": {}}, indent=2) + "\n",
                                       encoding="utf-8")
     deck = folder / DECK
-    deck.write_text(starter_deck(folder.name, masks, gds.name if gds else ""), encoding="utf-8")
+    deck.write_text(starter_deck(folder.name, masks, gds.name if gds else "", template=template), encoding="utf-8")
+    if gds is None and template in {"1d_moscap", "1d_diode", "1d_bjt"}:
+        import genius_specs
+        kind_map = {"1d_moscap": "cap", "1d_diode": "diode", "1d_bjt": "npn"}
+        (folder / device_deck.FOLDER / "device.inp").write_text(
+            genius_specs.starter(folder.name, kind_map[template], [], dim=1), encoding="utf-8"
+        )
     return deck
 
 

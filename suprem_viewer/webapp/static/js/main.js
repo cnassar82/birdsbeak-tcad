@@ -126,6 +126,10 @@ async function showCompare(spec) {
   const items = (spec.items || []).filter((it) => it && typeof it.path === "string");
   if (!items.length) return;
   const [first, ...rest] = items;
+  if (spec.depth) {
+    await showProfile1d({ path: first.path, label: first.label, depth: true, fields: spec.fields, compare: rest });
+    return;
+  }
   const pane = await ws.openPath(first.path);
   if (!pane || !(pane instanceof Structure2DPane) || !(await pane.ready)) return;
   if (first.label) pane.customTitle = `${first.label} · ${pane.doc.title}`;
@@ -139,19 +143,62 @@ async function showCompare(spec) {
   prof.refreshInspector();
 }
 
+// Open a 1D vertical profile directly (without first opening a skinny 2D structure view),
+// optionally with a V_G biasSeries slider (for MOS CAP n/p vs bias) or comparison wafers.
+async function showProfile1d(spec) {
+  if (!spec || typeof spec.path !== "string") return null;
+  const info = await api.post("open", { path: spec.path });
+  if (info.kind !== "2d") return ws.openPath(spec.path);
+  const { header } = await api.bin("scene", { id: info.id });
+  const b = header.bounds;
+  const xm = (b[0][0] + b[0][1]) / 2;
+  const line = { x0: xm, y0: b[1][0], x1: xm, y1: b[1][1] };
+  const avail = (header.fields || []).map((f) => f.name);
+  const aliasMap = {
+    Electron: ["elec_density[cm-3]", "Electron", "electron[cm-3]", "electron"],
+    Hole: ["hole_density[cm-3]", "Hole", "hole[cm-3]", "hole"],
+    NetDoping: ["NetDoping", "net_doping[cm-3]", "NetActive"],
+    NetActive: ["NetActive", "NetDoping", "net_doping[cm-3]"],
+  };
+  let fields = [];
+  if (Array.isArray(spec.fields) && spec.fields.length) {
+    for (const f of spec.fields) {
+      const hit = avail.includes(f) ? f : (aliasMap[f] || []).find((a) => avail.includes(a));
+      if (hit && !fields.includes(hit)) fields.push(hit);
+    }
+  }
+  if (!fields.length) {
+    const pref = ["NetActive", "NetDoping", "elec_density[cm-3]", "Electron", "hole_density[cm-3]", "Hole"];
+    const hit = pref.find((f) => avail.includes(f)) || avail[0];
+    if (hit) fields = [hit];
+  }
+  if (!fields.length) return toast("This structure has no fields to profile", "error");
+  const pane = ws.create("profile", {
+    doc: info, line, fields, label: spec.label || info.title,
+    opts: { log: true, depth: spec.depth !== false, bands: !spec.compare?.length },
+    compare: spec.compare || [],
+    biasSeries: spec.biasSeries || null,
+  });
+  ws.updateDocs();
+  return pane;
+}
+
 // Embedded in another page of this server (the Wafer Fab's docked viewer): no file list, not the
 // main window, and commands by postMessage from the same origin:
 //   {type: "open", items|paths: [...], replace}   {type: "compare", items: [...], fields, replace}
+//   {type: "profile1d", path, label, fields, depth, biasSeries, replace}
 const embedded = params.get("embed") === "1";
 if (embedded) document.body.classList.add("no-side", "embedded");
 window.addEventListener("message", async (e) => {
   if (e.origin !== location.origin || !e.data || typeof e.data !== "object") return;
   const m = e.data;
-  if (m.replace && ["open", "compare"].includes(m.type)) for (const p of [...ws.panes]) ws.close(p);
+  if (m.replace && ["open", "compare", "profile1d"].includes(m.type)) for (const p of [...ws.panes]) ws.close(p);
   if (m.type === "open" && (Array.isArray(m.items) || Array.isArray(m.paths))) {
     for (const it of (m.items || m.paths)) await openItem(it, null, { overlayCurves: !!m.overlayCurves });
   } else if (m.type === "compare") {
     await showCompare(m);
+  } else if (m.type === "profile1d") {
+    await showProfile1d(m);
   } else if (m.type === "theme" && ["dark", "light"].includes(m.theme)) {
     setTheme(m.theme);
   } else if (m.type === "inspector") {
@@ -181,6 +228,9 @@ window.addEventListener("message", async (e) => {
   }
   if (params.get("compare")) {
     try { await showCompare(JSON.parse(params.get("compare"))); } catch (e) { toast("Could not compare: " + e.message, "error"); }
+  }
+  if (params.get("profile1d")) {
+    try { await showProfile1d(JSON.parse(params.get("profile1d"))); } catch (e) { toast("Could not open 1D profile: " + e.message, "error"); }
   }
 })();
 

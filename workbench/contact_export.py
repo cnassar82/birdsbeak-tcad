@@ -186,14 +186,18 @@ def contact_mesh(triangles, regions, contacts, conductors=CONDUCTORS):
                 raise ValueError(f"{other} and {contact.name} are on the same connected conductor.")
             assigned_groups[group] = contact.name
             continue
-        if contact.target != "boundary" or contact.kind == "gate":
-            raise ValueError(f"Assign a gate to a metal or polysilicon region for {contact.name}.")
+        if contact.target != "boundary":
+            raise ValueError(f"Unsupported contact target for {contact.name}.")
         if not contact.edges:
-            raise ValueError(f"Select at least one exposed semiconductor edge for {contact.name}.")
+            raise ValueError(f"Select at least one exposed boundary edge for {contact.name}.")
+        allowed_mats = ({1, 2, 5} | ({4} if 4 not in conductors else set())) if contact.kind == "gate" else (
+            {3} | ({4} if 4 not in conductors else set())
+        )
         for number in contact.edges:
             adjoining = owners.get(by_number.get(number), ())
-            if len(adjoining) != 1 or regions[next(iter(adjoining))].mat_id != 3:
-                raise ValueError(f"{contact.name} includes an edge that is not exposed silicon.")
+            if len(adjoining) != 1 or regions[next(iter(adjoining))].mat_id not in allowed_mats:
+                what = "insulator or PolySi" if contact.kind == "gate" else "exposed silicon"
+                raise ValueError(f"{contact.name} includes an edge that is not {what}.")
             if number in selected_edges:
                 raise ValueError(f"An edge for {contact.name} is already assigned to another contact.")
             selected_edges.add(number)
@@ -276,9 +280,27 @@ def write_model_deck(deck, tif, triangles, contacts, models, regions=None):
                              f"WorkFunction={contact.work_function:g} Res=0 Cap=0 Ind=0")
             else:   # a source / drain (or other ohmic) electrode: the lumped contact resistance
                 lines.append(f"CONTACT  Type=OhmicContact ID={contact.name} Res={models.contact_res:g} Cap=0 Ind=0")
+    boundary_mats = {}
+    if regions:
+        _, edge_numbers, edge_owners = build_edges(triangles)
+        by_num = {num: edge for edge, num in edge_numbers.items()}
+        for contact in contacts:
+            if contact.target == "boundary" and contact.edges:
+                mats = {regions[next(iter(edge_owners[by_num[e]]))].mat_id
+                        for e in contact.edges if e in by_num and by_num[e] in edge_owners}
+                boundary_mats[contact.name] = mats
     for contact in contacts:
         if contact.target == "boundary":
-            lines.append(f"BOUNDARY Type={contact.genius_type} ID={contact.name} Res=0 Cap=0 Ind=0")
+            mats = boundary_mats.get(contact.name, set())
+            if contact.kind == "gate" and models.poly_depletion and mats == {4}:
+                lines.append(f"BOUNDARY Type=OhmicContact ID={contact.name} Res=0 Cap=0 Ind=0")
+            elif contact.kind == "gate":
+                lines.append(f"BOUNDARY Type=GateContact ID={contact.name} "
+                             f"WorkFunction={contact.work_function:g} Res=0 Cap=0 Ind=0")
+            elif contact.majority_only:
+                lines.append(f"BOUNDARY Type=OhmicContact ID={contact.name} Majority.Only=true Res=0 Cap=0 Ind=0")
+            else:
+                lines.append(f"BOUNDARY Type={contact.genius_type} ID={contact.name} Res=0 Cap=0 Ind=0")
     # unconditional, QF=0 included (Genius would otherwise apply +1e10) (2026-12-02, audit G5)
     lines += [f"BOUNDARY Type=InsulatorInterface ID={name} QF={models.qf:g}" for name in interfaces]
     for region in oxynitrides:

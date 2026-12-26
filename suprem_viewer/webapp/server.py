@@ -328,7 +328,7 @@ class App(FabAPI):
     def h_profile(self, q, b):
         doc = self._doc(b["id"], model.Doc2D)
         out = doc.profile(list(b["fields"]), float(b["x0"]), float(b["y0"]), float(b["x1"]), float(b["y1"]),
-                          int(b.get("samples", 400)))
+                          int(b.get("samples", 400)), carriers=bool(b.get("carriers")))
         return _clean(out)
 
     def h_thickness(self, q, b):
@@ -351,6 +351,11 @@ class App(FabAPI):
         except Exception:      # noqa: BLE001 - a guess only
             d = None
         return {"dir": str(d or (p.parent if p.is_file() else p))}
+
+    def h_reflist(self, q, b):
+        """Reference SRP / doping profile CSVs found near this structure or deck."""
+        p = Path(q["path"]).expanduser().resolve()
+        return model.reference_profiles(p)
 
     def h_overlay(self, q, b):
         return {"series": model.overlay_series(Path(q["path"]).expanduser())}

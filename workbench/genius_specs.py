@@ -26,11 +26,15 @@ import device_specs
 
 SHORT = {short: kind for short, kind in device_deck.KINDS.items()}
 TITLES = {"transfer": "ID–VGS transfer (VT, gm, SS, DIBL, Idlin, Idsat, Ioff)",
-          "output": "ID–VDS output family", "bvdss": "BVDSS (drain breakdown)", "cv": "C–V (quasi-static)",
+          "output": "ID–VDS output family", "bvdss": "BVDSS (drain breakdown)",
+          "cv": "C–V & carriers vs VGB (MOS CAP)",
+          "diode": "Diode I–V (forward & reverse)",
           "gummel": "Gummel plot (IC, IB–VBE)", "icvce": "IC–VCE family (gain, Early voltage)",
           "custom": "Generic solve (Equilibrium / DC sweep → .vtu / .dat)"}
 PMOS_LIKE = {"pmos", "pnp", "pfet"}
 BIPOLAR = {"npn", "pnp"}
+CAP_LIKE = {"cap", "moscap", "capacitor"}
+DIODE_LIKE = {"diode", "pn"}
 
 
 def _f(name, label, hint="", default="", choices=None):
@@ -75,6 +79,15 @@ TEST_FORMS = {
         _f("x_center", "Charge window centre x (µm)", "Optional. Default: the middle of the gate oxide.", ""),
         _f("half_width", "Charge window half-width (µm)", "", "0.2"),
     ],
+    "diode": [
+        _f("v_forward", "Forward stop (V)", "Anode bias for forward sweep (empty or 0 to skip). For N+ top on P-sub, put cathode on top and anode on backside, or negate biases.", "1.2"),
+        _f("v_reverse", "Reverse stop (V)", "Anode bias for reverse sweep (empty or 0 to skip).", "-5"),
+        _f("sweep_step", "Forward step (V)", "", "0.05"),
+        _f("reverse_step", "Reverse step (V)", "", "0.2"),
+        _f("criterion", "Forward Vf current criterion (A/µm)", "Optional. Current at which turn-on voltage Vf is extracted.", "1e-5"),
+        _f("rev_criterion", "Reverse breakdown criterion (A/µm)", "Optional. Current at which breakdown Vbr is extracted.", "2.5e-4"),
+        _f("impact", "Reverse impact ionization", "Optional. Enables avalanche on the reverse leg only.", "Existing model", ["Existing model", "Local", "Nonlocal"]),
+    ],
     "gummel": [
         _f("collector_bias", "Fixed VCE (V)", "", "2"),
         _f("start", "VBE start (V)", "", "0"),
@@ -104,13 +117,16 @@ TEST_FORMS = {
 }
 TERMINALS = {"transfer": ("drain", "gate", "source", "body"), "output": ("drain", "gate", "source"),
              "bvdss": ("drain", "gate", "source"), "cv": ("gate", "body"),
+             "diode": ("anode", "cathode"),
              "gummel": ("emitter", "base", "collector"), "icvce": ("emitter", "base", "collector"),
              "custom": ()}
 VOLTAGES = {"drain_bias", "drain_bias_high", "start", "stop", "levels", "body_biases", "collector_bias", "bias_voltage"}
 KINDS_FOR = {
-    "mos": ("transfer", "output", "bvdss", "cv", "custom"),
-    "bipolar": ("gummel", "icvce", "custom"),
-    "generic": ("custom", "transfer", "output", "bvdss", "cv", "gummel", "icvce"),
+    "mos": ("transfer", "output", "bvdss", "cv", "diode", "custom"),
+    "cap": ("cv", "diode", "custom"),
+    "diode": ("diode", "cv", "custom"),
+    "bipolar": ("gummel", "icvce", "diode", "custom"),
+    "generic": ("custom", "cv", "diode", "gummel", "icvce", "transfer", "output", "bvdss"),
 }
 
 
@@ -250,12 +266,13 @@ def test_card(kind: str, values: dict) -> str:
 # ---- CONTACT and physics cards
 
 CONTACT_FORM = [
-    _f("id", "Electrode name (ID)", "What the tests call it: drain, gate, source, body, ...", ""),
+    _f("id", "Electrode name (ID)", "What the tests call it: drain, gate, source, body, anode, cathode, emitter, base, collector...", ""),
     _f("type", "Type", "", "OhmicContact", ["OhmicContact", "GateContact"]),
-    _f("label", "On the GDS label", "The conductor under this label of the device's cut; backside: the wafer "
-       "backside; a+b wires several labels to one electrode.", ""),
+    _f("label", "Placement / GDS label", "A GDS label of the cut; top: top conductor/silicon/oxide (1D); "
+       "backside: wafer backside; internal: buried majority-only base contact (1D BJT); a+b: Kelvin pair.", ""),
+    _f("depth", "Internal depth (µm)", "Only for Label=internal: depth below silicon surface. Leave empty to auto-detect the buried base layer.", ""),
     _f("workfunction", "Gate work function (eV)", "Gate contacts: n+ poly 4.17, p+ poly 5.29, Al 4.1, Mo 4.6.", "4.17"),
-    _f("material", "Conductor", "Optional: the conductor under the label to contact.", "",
+    _f("material", "Conductor", "Optional: the conductor under the label (or top) to contact.", "",
        ["", "poly", "aluminum", "titanium", "tisi2", "molybdenum"]),
 ]
 
@@ -271,6 +288,9 @@ def contact_card(values: dict) -> str:
     label = (values.get("label") or "").strip()
     if label and label != name:
         words.append(f"Label={label}")
+    depth = (values.get("depth") or "").strip()
+    if depth:
+        words.append(f"Depth={depth}")
     if (values.get("material") or "").strip():
         words.append(f"Material={values['material'].strip()}")
     card = " ".join(words)
@@ -379,27 +399,56 @@ def cut_labels(deck_text: str, layout: Path, device: str) -> list[str]:
     return sorted(cut.labels)
 
 
-def device_files(deck: Path, deck_text: str, layout: Path, devices: list[str]) -> dict:
-    """{devices: [{device, type, file, exists, labels}], files: {file: {text, users, problems}}}."""
-    data = json.loads(Path(layout).read_text(encoding="utf-8"))
+def looks_1d_deck(deck_text: str) -> bool:
+    """True when an unmasked SUPREM-IV deck has a uniform 1D-style X grid (only two `line x` cards
+    and no polygon/left/right/x= patterned etches)."""
+    x_lines = re.findall(r"^\s*line\s+x\b", deck_text, re.I | re.M)
+    patterned = re.search(r"^\s*etch\b[^\n#]*(?:\bleft\b|\bright\b|\bstart\b|\bp1\.x\b)", deck_text, re.I | re.M)
+    return 1 <= len(x_lines) <= 2 and not patterned
+
+
+def device_files(deck: Path, deck_text: str, layout: Path | None, devices: list[str]) -> dict:
+    """{devices: [{device, type, file, exists, labels, dim}], files: {file: {text, users, problems}}}."""
     folder = Path(deck).parent / device_deck.FOLDER
     out, files = [], {}
-    for device in devices:
-        entry = data.get("devices", {}).get(device) or {}
-        named = entry.get("genius") if isinstance(entry.get("genius"), str) else None
-        name = named or f"{device}.inp"
-        path = folder / name
-        window = isinstance(entry, dict) and "window" in entry and "cut" not in entry
-        joined = isinstance(entry, dict) and isinstance(entry.get("join"), dict) and "cut" not in entry and not window
-        point = isinstance(entry, dict) and "point" in entry and "cut" not in entry and not window and not joined
-        out.append({"device": device, "type": device_type(entry), "file": name, "named": bool(named),
-                    "exists": path.is_file(), "labels": cut_labels(deck_text, layout, device),
-                    "dim": 3 if window else 2.5 if joined else 1 if point else 2, "mesh3d": entry.get("mesh3d") or {} if window else None,
-                    "extrude": entry.get("extrude") or {} if joined else None,
-                    "width_um": entry.get("width_um") if window or joined else None})
+    if layout is None:
+        found = device_deck.device_file(Path(deck), None, None)
+        name = found.name if found is not None else "device.inp"
+        path = found if found is not None else folder / name
+        dim = 1 if looks_1d_deck(deck_text) else 2
+        inferred = "cap" if dim == 1 else "generic"
         if path.is_file():
-            item = files.setdefault(name, {"text": path.read_text(encoding="utf-8"), "users": [], "problems": []})
-            item["users"].append(device)
+            txt = path.read_text(encoding="utf-8")
+            if re.search(r"^\s*test\s+(?:gummel|icvce)\b", txt, re.I | re.M):
+                inferred = "npn"
+            elif re.search(r"^\s*test\s+diode\b", txt, re.I | re.M):
+                inferred = "diode"
+            elif re.search(r"^\s*test\s+cv\b", txt, re.I | re.M):
+                inferred = "cap"
+            elif re.search(r"^\s*test\s+transfer\b", txt, re.I | re.M):
+                inferred = "nmos"
+            files[name] = {"text": txt, "users": ["device"], "problems": []}
+        out.append({"device": "device", "type": inferred, "file": name, "named": False,
+                    "exists": path.is_file(), "labels": [], "dim": dim,
+                    "mesh3d": None, "extrude": None, "width_um": None, "unmasked": True})
+    else:
+        data = json.loads(Path(layout).read_text(encoding="utf-8"))
+        for device in devices:
+            entry = data.get("devices", {}).get(device) or {}
+            named = entry.get("genius") if isinstance(entry.get("genius"), str) else None
+            name = named or f"{device}.inp"
+            path = folder / name
+            window = isinstance(entry, dict) and "window" in entry and "cut" not in entry
+            joined = isinstance(entry, dict) and isinstance(entry.get("join"), dict) and "cut" not in entry and not window
+            point = isinstance(entry, dict) and "point" in entry and "cut" not in entry and not window and not joined
+            out.append({"device": device, "type": device_type(entry), "file": name, "named": bool(named),
+                        "exists": path.is_file(), "labels": cut_labels(deck_text, layout, device),
+                        "dim": 3 if window else 2.5 if joined else 1 if point else 2, "mesh3d": entry.get("mesh3d") or {} if window else None,
+                        "extrude": entry.get("extrude") or {} if joined else None,
+                        "width_um": entry.get("width_um") if window or joined else None})
+            if path.is_file():
+                item = files.setdefault(name, {"text": path.read_text(encoding="utf-8"), "users": [], "problems": []})
+                item["users"].append(device)
     for name, item in files.items():
         item["problems"] = check(item["text"], name)
         item["contacts"] = file_contacts(item["text"])
@@ -417,15 +466,52 @@ def check(text: str, name: str = "") -> list[str]:
     return []
 
 
-def starter(device: str, kind: str, labels: list[str]) -> str:
-    """A starter Genius file for a device of type `kind` with contacts on its cut's labels."""
+def starter(device: str, kind: str, labels: list[str], *, dim: int = 2) -> str:
+    """A starter Genius file for a device of type `kind` with contacts on its cut's labels (or
+    geometry-based top/backside/internal contacts for 1D devices)."""
     kind = kind.casefold()
     p_type = kind in PMOS_LIKE
     lower = {label.casefold(): label for label in labels}
 
-    def on(name):
+    def on(name, fallback=""):
         label = lower.get(name) or next((v for k, v in lower.items() if name in k), None)
-        return f" Label={label}" if label and label != name else ("" if label else "  # no label named " + name)
+        if label:
+            return f" Label={label}" if label != name else ""
+        if fallback:
+            return f" Label={fallback}"
+        return "  # no label named " + name
+
+    # 1D MOS CAP (explicit cap/moscap, or a 1D point typed nmos/pmos without source/drain labels)
+    if kind in CAP_LIKE or (dim == 1 and kind in {"nmos", "pmos", "nfet", "pfet"}
+                            and "source" not in lower and "drain" not in lower):
+        work = "5.29" if p_type else "4.17"
+        gate_lbl = on("gate", "top")
+        return "\n".join([
+            f"# Genius MOS CAP / carrier vs VG tests of {device} (1D): run on its final process structure.",
+            "# Label=top contacts the top gate conductor (or bare gate oxide); Label=backside contacts the silicon bottom.",
+            "physics mobility=IALM qf=1e10 vandort=on",
+            "",
+            f"CONTACT Type=GateContact  ID=gate WorkFunction={work}" + gate_lbl,
+            "CONTACT Type=OhmicContact ID=body Label=backside",
+            "",
+            "# Quasi-static C-V and electron/hole concentrations vs gate-to-body bias",
+            "test cv gate=gate body=body vg.start=-3 vg.stop=3 vg.step=0.1",
+            ""])
+
+    if kind in DIODE_LIKE:
+        anode_lbl = on("anode", "top")
+        cathode_lbl = on("cathode", "backside")
+        return "\n".join([
+            f"# Genius P-N diode I-V tests of {device}: forward and reverse characteristics.",
+            "# Label=top contacts the top silicon or metal; Label=backside contacts the silicon bottom.",
+            "# For an N+ top on P-substrate, swap anode/cathode (cathode on top, anode on backside) or negate biases.",
+            "physics mobility=IALM",
+            "",
+            "CONTACT Type=OhmicContact ID=anode" + anode_lbl,
+            "CONTACT Type=OhmicContact ID=cathode" + cathode_lbl,
+            "",
+            "test diode anode=anode cathode=cathode v.forward=1.2 v.reverse=-5 v.step=0.05 reverse.step=0.2",
+            ""])
 
     if kind not in {"nmos", "pmos", "nfet", "pfet", "npn", "pnp"}:
         contacts = []
@@ -434,14 +520,13 @@ def starter(device: str, kind: str, labels: list[str]) -> str:
                 contacts.append(f"CONTACT Type=GateContact  ID={label} WorkFunction=4.17")
             else:
                 contacts.append(f"CONTACT Type=OhmicContact ID={label}")
+        if not contacts:
+            contacts.append("CONTACT Type=OhmicContact ID=top Label=top")
         if not any(k in lower for k in ("backside", "collector", "cathode", "body", "substrate")):
             contacts.append("CONTACT Type=OhmicContact ID=backside Label=backside")
-        if not contacts:
-            contacts.append("CONTACT Type=OhmicContact ID=anode  # add GDS labels or Label=backside")
         return "\n".join([
             f"# Genius tests of {device} ({kind.upper()}): run on its final process structure.",
-            "# CONTACT ID=<name> sits on the conductor under the GDS label of that name in the device's cut",
-            "# (Label=backside: the wafer backside). Use '+ Add test...' to add a Generic solve or sweep.",
+            "# CONTACT ID=<name> sits on a GDS label, Label=top, Label=backside, or Label=internal.",
             "physics mobility=IALM",
             "",
             *contacts,
@@ -451,6 +536,20 @@ def starter(device: str, kind: str, labels: list[str]) -> str:
             ""])
     if kind in BIPOLAR:
         sign = "-" if kind == "pnp" else ""
+        if dim == 1:
+            return "\n".join([
+                f"# Genius 1D {kind.upper()} BJT tests of {device}: emitter at top, collector at backside, internal base.",
+                "# Label=internal places a majority-carrier-only base contact automatically at the buried base peak",
+                "# (or add Depth=<um> to set its depth below the silicon surface).",
+                "physics mobility=default",
+                "",
+                "CONTACT Type=OhmicContact ID=emitter" + on("emitter", "top"),
+                "CONTACT Type=OhmicContact ID=base Label=internal",
+                "CONTACT Type=OhmicContact ID=collector" + on("collector", "backside"),
+                "",
+                f"test gummel vce={sign}2 vbe.stop={sign}0.9",
+                f"test icvce ib={sign}1e-6,{sign}2e-6,{sign}3e-6 vce.stop={sign}10",
+                ""])
         return "\n".join([
             f"# Genius tests of {device} ({kind.upper()}): run on its final process structure.",
             "# CONTACT ID=<name> sits on the conductor under the GDS label of that name in the device's cut.",
@@ -490,16 +589,26 @@ def safe_name(name: str) -> str:
     return name
 
 
-def create_file(deck: Path, layout: Path, device: str, *, name: str | None = None, share: str | None = None,
-                deck_text: str = "") -> str:
+def create_file(deck: Path, layout: Path | None, device: str, *, name: str | None = None, share: str | None = None,
+                deck_text: str = "", kind: str | None = None) -> str:
     """Give a device a Genius file: a new starter file (name, default <device>.inp) or an existing file
-    of the genius folder to share (share). devices.json names the file when it is not <device>.inp.
-    Returns the file name."""
+    of the genius folder to share (share). When layout is None (unmasked deck), writes genius/device.inp
+    (or the chosen name) with a starter for `kind`. Returns the file name."""
+    folder = Path(deck).parent / device_deck.FOLDER
+    if layout is None:
+        name = safe_name(name or "device.inp")
+        path = folder / name
+        if path.exists():
+            raise ValueError(f"{device_deck.FOLDER}/{name} exists already.")
+        folder.mkdir(parents=True, exist_ok=True)
+        dim = 1 if looks_1d_deck(deck_text) else 2
+        dev_kind = (kind or ("cap" if dim == 1 else "generic")).strip()
+        path.write_text(starter(Path(deck).stem, dev_kind, [], dim=dim), encoding="utf-8")
+        return name
     data = json.loads(Path(layout).read_text(encoding="utf-8"))
     entry = data.get("devices", {}).get(device)
     if entry is None:
         raise ValueError(f"{Path(layout).name} has no device {device}.")
-    folder = Path(deck).parent / device_deck.FOLDER
     if share:
         name = safe_name(share)
         if not (folder / name).is_file():
@@ -510,7 +619,9 @@ def create_file(deck: Path, layout: Path, device: str, *, name: str | None = Non
         if path.exists():
             raise ValueError(f"{device_deck.FOLDER}/{name} exists already: share it instead, or choose another name.")
         folder.mkdir(parents=True, exist_ok=True)
-        path.write_text(starter(device, device_type(entry), cut_labels(deck_text, layout, device)), encoding="utf-8")
+        is_1d = isinstance(entry, dict) and "point" in entry and "cut" not in entry and "window" not in entry and "join" not in entry
+        dev_kind = (kind or device_type(entry)).strip()
+        path.write_text(starter(device, dev_kind, cut_labels(deck_text, layout, device), dim=1 if is_1d else 2), encoding="utf-8")
     if name == f"{device}.inp":            # found by its name: devices.json need not name it
         if "genius" not in entry:
             return name
@@ -533,7 +644,9 @@ def vocabulary() -> dict:
     return {
         "physics": [{"name": item.name, "detail": ""} for item in fields(DeviceModels)],
         "contact": [{"name": n, "detail": d} for n, d in (("Type", "GateContact | OhmicContact"), ("ID", "electrode"),
-                    ("WorkFunction", "eV"), ("Label", "GDS label | backside | a+b"), ("Material", "conductor"))],
+                    ("WorkFunction", "eV"), ("Label", "GDS label | top | backside | internal | a+b"),
+                    ("Depth", "µm below Si surface (internal)"), ("Y", "absolute Y µm (internal)"),
+                    ("Side", "both | left | right (internal)"), ("Material", "conductor"))],
         "test": tests,
         "method": [{"name": n, "detail": ""} for n in ("Type", "NS", "LS", "MaxIteration")],
     }

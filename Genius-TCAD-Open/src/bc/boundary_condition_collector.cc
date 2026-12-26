@@ -703,6 +703,7 @@ int BoundaryConditionCollector::Set_BC_OhmicContact ( const Parser::Card &c )
 
   // optical parameter
   _bcs[bc_index]->flag("reflection")    = c.get_bool ( "reflection", true ); // for reflection boundary
+  _bcs[bc_index]->flag("majority.only") = c.get_bool ( "majority.only", false );
   if ( c.is_parameter_exist ( "coatings" ) )// for anti-reflection coatings
   {
     _bcs[bc_index]->flag("reflection") = false;

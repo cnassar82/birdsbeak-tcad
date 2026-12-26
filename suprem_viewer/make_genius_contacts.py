@@ -91,6 +91,7 @@ class ContactSpec:
     edges: list[int] | None = None
     work_function: float = 5.25
     tied: list[int] | None = None   # further conductor regions wired to this electrode (Kelvin pairs)
+    majority_only: bool = False     # majority-carrier-only ohmic contact (1D internal base)
 
     @property
     def genius_type(self) -> str:
@@ -245,6 +246,133 @@ def find_body_edges(
             body.append(edge_number[edge])
     body.sort()
     return body
+
+
+def find_top_edges(
+    nodes: dict[int, Node],
+    regions: dict[int, Region],
+    edge_regions: dict[tuple[int, int], set[int]],
+    edge_number: dict[tuple[int, int], int],
+    mat_ids: set[int],
+    tol: float = 1e-6,
+) -> list[int]:
+    """Exposed outer boundary edges along the top (minimum y) of regions whose mat_id is in mat_ids."""
+    matching = {idx for idx, region in regions.items() if region.mat_id in mat_ids}
+    exposed = [
+        edge for edge, owners in edge_regions.items()
+        if len(owners) == 1 and next(iter(owners)) in matching
+    ]
+    if not exposed:
+        return []
+    ymin = min(min(nodes[e[0]].y, nodes[e[1]].y) for e in exposed)
+    top = [
+        edge_number[e] for e in exposed
+        if abs(nodes[e[0]].y - ymin) <= tol and abs(nodes[e[1]].y - ymin) <= tol
+    ]
+    top.sort()
+    return top
+
+
+def find_internal_edges(
+    nodes: dict[int, Node],
+    regions: dict[int, Region],
+    edge_regions: dict[tuple[int, int], set[int]],
+    edge_number: dict[tuple[int, int], int],
+    sol_codes: list[int] | None = None,
+    sol_rows: list[SolutionRow] | None = None,
+    *,
+    depth: float | None = None,
+    y: float | None = None,
+    side: str = "both",
+    tol: float = 1e-6,
+) -> list[int]:
+    """Exposed silicon sidewall edge(s) for a 1D internal (majority-only) contact such as a BJT base.
+
+    When neither `y` nor `depth` (below the silicon surface) is given, auto-detects the first buried
+    layer of opposite polarity beneath the top silicon layer (the emitter -> base transition) and
+    places the contact at the peak net doping inside the central portion of that buried layer.
+    """
+    si_regions = {idx for idx, region in regions.items() if region.tif_material == "Si"}
+    si_edges = [edge for edge, owners in edge_regions.items() if owners & si_regions]
+    if not si_edges:
+        raise ValueError("No silicon region found for internal contact.")
+    si_nodes = {n for edge in si_edges for n in edge}
+    xmin = min(nodes[n].x for n in si_nodes)
+    xmax = max(nodes[n].x for n in si_nodes)
+    ymin = min(nodes[n].y for n in si_nodes)
+    ymax = max(nodes[n].y for n in si_nodes)
+
+    left_edges = [
+        (edge, 0.5 * (nodes[edge[0]].y + nodes[edge[1]].y))
+        for edge, owners in edge_regions.items()
+        if len(owners) == 1 and next(iter(owners)) in si_regions
+        and abs(nodes[edge[0]].x - xmin) <= tol and abs(nodes[edge[1]].x - xmin) <= tol
+    ]
+    right_edges = [
+        (edge, 0.5 * (nodes[edge[0]].y + nodes[edge[1]].y))
+        for edge, owners in edge_regions.items()
+        if len(owners) == 1 and next(iter(owners)) in si_regions
+        and abs(nodes[edge[0]].x - xmax) <= tol and abs(nodes[edge[1]].x - xmax) <= tol
+    ]
+    if not left_edges and not right_edges:
+        raise ValueError("No exposed silicon sidewall edges found for internal contact.")
+
+    target_y = y
+    if target_y is None and depth is not None:
+        target_y = ymin + depth
+    if target_y is None:
+        if not sol_codes or not sol_rows:
+            raise ValueError("Specify Depth= or Y= for the internal contact (no doping table to auto-detect base).")
+        name_to_idx = solution_name_to_index(sol_codes)
+        net_by_node: dict[int, float] = {}
+        for row in sol_rows:
+            if row.material_id == 3:
+                acc, don = acceptor_donor(row, name_to_idx)
+                net_by_node[row.node_index_zero_based + 1] = don - acc
+        ref_x = xmax if right_edges else xmin
+        profile = sorted(
+            (nodes[n].y, net_by_node[n])
+            for n in si_nodes
+            if abs(nodes[n].x - ref_x) <= tol and n in net_by_node and net_by_node[n] != 0.0
+        )
+        if not profile:
+            raise ValueError("No nonzero silicon doping found to auto-detect the buried base layer.")
+        top_sign = 1 if profile[0][1] > 0 else -1
+        buried: list[tuple[float, float]] = []
+        in_buried = False
+        for py, net in profile:
+            sign = 1 if net > 0 else -1
+            if not in_buried:
+                if sign != top_sign:
+                    in_buried = True
+                    buried.append((py, net))
+            else:
+                if sign == top_sign:
+                    break
+                buried.append((py, net))
+        if not buried:
+            raise ValueError(
+                "Could not auto-detect a buried opposite-polarity base layer below the top silicon layer; "
+                "specify Depth=<um> (below silicon surface) or Y=<um> on the CONTACT card."
+            )
+        y_lo, y_hi = buried[0][0], buried[-1][0]
+        margin = 0.15 * (y_hi - y_lo)
+        core = [(py, net) for py, net in buried if y_lo + margin <= py <= y_hi - margin] or buried
+        target_y = max(core, key=lambda item: abs(item[1]))[0]
+    if not (ymin - tol <= target_y <= ymax + tol):
+        raise ValueError(f"Internal contact depth Y={target_y:g} um lies outside silicon [{ymin:g}, {ymax:g}] um.")
+
+    chosen: list[int] = []
+    side_lc = (side or "both").casefold()
+    if side_lc in {"both", "left"} and left_edges:
+        best = min(left_edges, key=lambda item: abs(item[1] - target_y))
+        chosen.append(edge_number[best[0]])
+    if side_lc in {"both", "right"} and right_edges:
+        best = min(right_edges, key=lambda item: abs(item[1] - target_y))
+        chosen.append(edge_number[best[0]])
+    if not chosen:
+        raise ValueError(f"No exposed silicon edges on side={side!r} near Y={target_y:g} um.")
+    return sorted(set(chosen))
 
 
 def region_boundary_map(
@@ -425,7 +553,7 @@ def write_tif(
         if contacts is not None:
             contacts = [ContactSpec(c.name, c.kind, c.target,
                                     region_id[c.region] if c.region is not None else None,
-                                    c.edges, c.work_function) for c in contacts]
+                                    c.edges, c.work_function, c.tied, c.majority_only) for c in contacts]
         # edge numbers of boundary contacts refer to the caller's build_edges; renumbering keeps the
         # node order, so the sorted edge list and its numbers are unchanged
     sol_rows = list(sol_rows)

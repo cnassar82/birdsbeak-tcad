@@ -34,7 +34,7 @@ FOLDER = "genius"
 COMMENT = re.compile(r"""("[^"]*"|'[^']*')|#.*$""")
 TOKEN = re.compile(r"""[^\s=]+\s*=\s*(?:"[^"]*"|'[^']*'|\S+)|\S+""")
 KINDS = {"transfer": MEASUREMENTS[1], "output": MEASUREMENTS[0], "bvdss": MEASUREMENTS[2], "cv": MEASUREMENTS[3],
-         "gummel": MEASUREMENTS[4], "icvce": MEASUREMENTS[5], "custom": "custom"}
+         "gummel": MEASUREMENTS[4], "icvce": MEASUREMENTS[5], "diode": MEASUREMENTS[6], "custom": "custom"}
 CUSTOM = "custom"
 # test card keyword -> measurement_cards field, per test
 KEYS = {
@@ -53,6 +53,9 @@ KEYS = {
                "ramp": "ramp_step"},
     "icvce": {"emitter": "emitter", "base": "base", "collector": "collector", "prefix": "prefix", "ib": "levels",
               "vce.stop": "stop", "vce.step": "sweep_step"},
+    "diode": {"anode": "anode", "cathode": "cathode", "prefix": "prefix", "v.forward": "v_forward",
+              "v.reverse": "v_reverse", "v.step": "sweep_step", "reverse.step": "reverse_step",
+              "criterion": "criterion", "rev.criterion": "rev_criterion", "impact": "impact", "region": "region"},
     "custom": {"prefix": "prefix"},
 }
 DEFAULTS = {
@@ -67,11 +70,14 @@ DEFAULTS = {
     "gummel": {"emitter": "emitter", "base": "base", "collector": "collector", "prefix": "gummel", "start": "0",
                "sweep_step": "0.02", "ramp_step": "0.1"},
     "icvce": {"emitter": "emitter", "base": "base", "collector": "collector", "prefix": "icvce", "sweep_step": "0.1"},
+    "diode": {"anode": "anode", "cathode": "cathode", "prefix": "diode", "v_forward": "1.2", "v_reverse": "-5",
+              "sweep_step": "0.05", "reverse_step": "0.2", "criterion": "1e-5", "rev_criterion": "2.5e-4",
+              "impact": "Existing model", "region": "Silicon"},
     "custom": {"prefix": "custom"},
 }
 REQUIRED = {"transfer": ("vds", "vgs.stop"), "output": ("vgs", "vds.stop"), "bvdss": ("vds.stop",),
             "cv": ("vg.start", "vg.stop"), "gummel": ("vce", "vbe.stop"), "icvce": ("ib", "vce.stop"),
-            "custom": ("prefix",)}
+            "diode": (), "custom": ("prefix",)}
 IMPACT = {"local": "Local", "nonlocal": "Nonlocal", "existing": "Existing model"}
 MATERIALS = {"poly": 4, "polysilicon": 4, "aluminum": 6, "aluminium": 6, "al": 6, "titanium": 9, "ti": 9,
              "tisi2": 10, "silicide": 10, "molybdenum": 11, "mo": 11}
@@ -95,16 +101,24 @@ class DeviceDeck:
         return {"version": 1, "contacts": self.contacts}
 
 
-def device_file(process: Path, layout: Path | None, device: str) -> Path | None:
-    """The Genius file a device runs, or None (process only)."""
+def device_file(process: Path, layout: Path | None, device: str | None) -> Path | None:
+    """The Genius file a device runs, or None (process only).
+
+    For an unmasked deck (layout is None, or device is None), looks for genius/device.inp (or
+    genius/<deck stem>.inp if present)."""
+    folder = Path(process).parent / FOLDER
+    if layout is None or not device:
+        for candidate in (folder / "device.inp", folder / f"{Path(process).stem}.inp"):
+            if candidate.is_file():
+                return candidate
+        return None
     entry = {}
-    if layout is not None:
-        try:
-            entry = json.loads(Path(layout).read_text(encoding="utf-8"))["devices"].get(device) or {}
-        except (OSError, ValueError, KeyError, AttributeError):
-            entry = {}
+    try:
+        entry = json.loads(Path(layout).read_text(encoding="utf-8"))["devices"].get(device) or {}
+    except (OSError, ValueError, KeyError, AttributeError):
+        entry = {}
     named = entry.get("genius") if isinstance(entry.get("genius"), str) else None
-    path = Path(process).parent / FOLDER / (named or f"{device}.inp")
+    path = folder / (named or f"{device}.inp")
     if named and not path.is_file():
         raise ValueError(f"Device {device}: its Genius file {path} does not exist.")
     return path if path.is_file() else None
@@ -182,9 +196,9 @@ def physics(params: dict[str, str], line: int) -> DeviceModels:
 
 def contact(params: dict[str, str], line: int) -> dict:
     known = {key.casefold(): value for key, value in params.items()}
-    unknown = set(known) - {"type", "id", "workfunction", "label", "material"}
+    unknown = set(known) - {"type", "id", "workfunction", "label", "material", "depth", "y", "side"}
     if unknown:
-        raise ValueError(f"Line {line}: CONTACT here takes Type, ID, WorkFunction, Label and Material "
+        raise ValueError(f"Line {line}: CONTACT here takes Type, ID, WorkFunction, Label, Material, Depth, Y and Side "
                          f"(not {', '.join(sorted(unknown))}); contact resistance is physics contact_res=.")
     kind = CONTACT_TYPES.get(known.get("type", "").casefold())
     if kind is None:
@@ -200,11 +214,48 @@ def contact(params: dict[str, str], line: int) -> dict:
     if kind == "gate" and not 2.0 <= item["work_function"] <= 7.0:
         raise ValueError(f"Line {line}: a GateContact needs WorkFunction= in eV (2-7).")
     label = known.get("label", name)
-    if label.casefold() == "backside":
+    label_lc = label.casefold()
+    if label_lc == "backside":
         item["target"] = "backside"
         return item
+    if label_lc in {"top", "topside"}:
+        item["target"] = "top"
+        item["material"] = None
+        if "material" in known:
+            material = known["material"].casefold()
+            number = MATERIALS.get(material) or (int(material) if material.isdigit() else None)
+            if number not in CONDUCTORS:
+                raise ValueError(f"Line {line}: Material= is poly, aluminum, titanium, tisi2 or molybdenum.")
+            item["material"] = number
+        return item
+    if label_lc == "internal":
+        if kind != "ohmic":
+            raise ValueError(f"Line {line}: Label=internal requires Type=OhmicContact.")
+        item["target"] = "internal"
+        if "depth" in known and "y" in known:
+            raise ValueError(f"Line {line}: use either Depth= (below silicon surface) or Y=, not both.")
+        if "depth" in known:
+            try:
+                val = float(known["depth"])
+            except ValueError:
+                raise ValueError(f"Line {line}: Depth= needs a number in µm.") from None
+            if val < 0:
+                raise ValueError(f"Line {line}: Depth= must be non-negative (µm below silicon surface).")
+            item["depth"] = val
+        if "y" in known:
+            try:
+                item["y"] = float(known["y"])
+            except ValueError:
+                raise ValueError(f"Line {line}: Y= needs a number in µm.") from None
+        side = known.get("side", "both").casefold()
+        if side not in {"both", "left", "right"}:
+            raise ValueError(f"Line {line}: Side= is both, left or right.")
+        item["side"] = side
+        return item
+    if any(k in known for k in ("depth", "y", "side")):
+        raise ValueError(f"Line {line}: Depth=, Y= and Side= are used with Label=internal.")
     if any(not part for part in label.split("+")):
-        raise ValueError(f"Line {line}: Label= is a GDS label, or labels joined by + (Label=source+source_k).")
+        raise ValueError(f"Line {line}: Label= is a GDS label, top, backside, internal, or labels joined by +.")
     item.update(target="region", label=label, material=None)   # None: any conductor under the label
     if "material" in known:
         material = known["material"].casefold()
@@ -217,10 +268,10 @@ def contact(params: dict[str, str], line: int) -> dict:
 
 def test(params: dict[str, str], line: int) -> dict:
     if not params:
-        raise ValueError(f"Line {line}: write `test transfer|output|bvdss|cv|gummel|icvce|custom key=value ...`.")
+        raise ValueError(f"Line {line}: write `test transfer|output|bvdss|cv|gummel|icvce|diode|custom key=value ...`.")
     name = next(iter(params))
     if params[name] != "" or name.casefold() not in KINDS:
-        raise ValueError(f"Line {line}: the test kind is transfer, output, bvdss, cv, gummel, icvce or custom.")
+        raise ValueError(f"Line {line}: the test kind is transfer, output, bvdss, cv, gummel, icvce, diode or custom.")
     name = name.casefold()
     keys = KEYS[name]
     given = {key.casefold(): value for key, value in list(params.items())[1:]}

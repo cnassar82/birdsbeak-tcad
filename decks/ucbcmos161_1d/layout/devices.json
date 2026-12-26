@@ -1,0 +1,47 @@
+{
+  "gds": "ucbcmos161.gds",
+  "devices": {
+    "nmos_cap": {
+      "cell": "NMOS_CAP",
+      "point": [
+        0.5,
+        0.0
+      ],
+      "description": "NMOS gate capacitor & channel (1D column; Fig. 9 SRP & Fig. 10 C-V)",
+      "type": "nmos"
+    },
+    "pmos_channel": {
+      "cell": "PMOS_L04",
+      "point": [
+        4.25,
+        0.0
+      ],
+      "description": "PMOS channel under gate (1D column; Fig. 8 SRP)",
+      "type": "pmos"
+    },
+    "nmos_sd": {
+      "cell": "NMOS_SD",
+      "point": [
+        0.5,
+        0.0
+      ],
+      "description": "NMOS source/drain diffusion (1D column; Fig. 7 SRP)",
+      "type": "nmos"
+    },
+    "pmos_sd": {
+      "cell": "PMOS_SD",
+      "point": [
+        0.5,
+        0.0
+      ],
+      "description": "PMOS source/drain diffusion (1D column; Fig. 6 SRP)",
+      "type": "pmos"
+    }
+  },
+  "default_devices": [
+    "nmos_cap",
+    "pmos_channel",
+    "nmos_sd",
+    "pmos_sd"
+  ]
+}

@@ -239,8 +239,11 @@ class FabAPI:
         location = str(b.get("location") or "").strip()
         root = Path(location).expanduser() if location else tcad_paths.projects_dir()
         gds = str(b.get("gds") or "").strip()
+        template = str(b.get("template") or "2d").strip()
         try:
-            deck = new_project.create_project(root.absolute() / name, Path(gds).expanduser().absolute() if gds else None)
+            deck = new_project.create_project(
+                root.absolute() / name, Path(gds).expanduser().absolute() if gds else None, template=template,
+            )
         except ImportError:
             raise ValueError("Reading a GDS layout needs the gdstk package (see workbench/README.md).") from None
         return {"deck": str(deck), "masks": bool(gds)}
@@ -446,7 +449,7 @@ class FabAPI:
         deck = _deck(b.get("path"))
         layout, devices, defaults = fab_doe.available_devices(deck)
         if layout is None:
-            raise ValueError("This deck has no layout/devices.json: electrical tests belong to its devices.")
+            return genius_specs, deck, None, ["device"], ["device"]
         return genius_specs, deck, layout, devices, defaults
 
     def h_fab_genius(self, q, b):
@@ -492,14 +495,15 @@ class FabAPI:
     def h_fab_genius_create(self, q, b):
         """Give a device a Genius file: a starter file for its type (name) or an existing one (share)."""
         genius_specs, deck, layout, devices, _ = self._genius_context(b)
-        device = str(b.get("device") or "")
-        if device not in devices:
-            raise ValueError(f"{device or 'That device'} is not a 2D device of {layout.name}.")
+        device = str(b.get("device") or ("device" if layout is None else ""))
+        if layout is not None and device not in devices:
+            raise ValueError(f"{device or 'That device'} is not a device of {layout.name}.")
         with _SAVE_LOCK:
             if self._runner().busy_deck(deck):
                 raise ValueError("The wafers of this deck are running. Stop them first.")
             name = genius_specs.create_file(deck, layout, device, name=b.get("name") or None,
-                                            share=b.get("share") or None, deck_text=_read(deck))
+                                            share=b.get("share") or None, deck_text=_read(deck),
+                                            kind=b.get("kind") or None)
         return {"file": name}
 
     def h_fab_genius_form(self, q, b):
@@ -515,7 +519,7 @@ class FabAPI:
             labels = [str(x) for x in (b.get("labels") or []) if isinstance(x, str)]
             for field in fields:
                 if field["name"] == "label":
-                    field["choices"] = [{"value": x, "label": x} for x in [*labels, "backside"]]
+                    field["choices"] = [{"value": x, "label": x} for x in [*labels, "top", "backside", "internal"]]
                     field["free"] = True
             return {"title": "Contact", "fields": fields}
         if what == "physics":

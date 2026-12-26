@@ -84,7 +84,7 @@ function render(root) {
     h("div", { class: "el-head" },
       h("b", {}, "Electrical tests"),
       h("span", { class: "muted" }, " · run on each wafer's final structure after the last cell (⚡ row of the wafer flow). "
-        + "CONTACT ID=<name> sits on the conductor under the GDS label of that name in the device's cut.")),
+        + "CONTACT ID=<name> sits on a GDS label, Label=top (1D top conductor/Si/oxide), Label=backside, or Label=internal (1D BJT base).")),
     state.ctx.design?.electrical === false ? h("div", { class: "wz-notice" },
       "The tests are off in this DOE design (DOE panel → Design → Electrical tests): you can edit them, but the wafers end after the process.") : null,
     h("table", { class: "el-devices" },
@@ -133,8 +133,14 @@ function toolbar(root, problems) {
   const file = state.tab;
   const device = deviceOf(file);
   const type = (device?.type || "nmos").toLowerCase();
-  const group = ["npn", "pnp"].includes(type) ? "bipolar" : ["nmos", "pmos", "nfet", "pfet"].includes(type) ? "mos" : "generic";
-  const kinds = state.info.kinds[group] || state.info.kinds.mos;
+  const group = ["npn", "pnp"].includes(type) ? "bipolar"
+    : ["cap", "moscap", "capacitor"].includes(type) ? "cap"
+    : ["diode", "pn"].includes(type) ? "diode"
+    : ["nmos", "pmos", "nfet", "pfet"].includes(type) ? (device?.dim === 1 ? "cap" : "mos")
+    : "generic";
+  const kinds = device?.dim === 1 && group === "cap"
+    ? ["cv", "diode", "gummel", "icvce", "custom"]
+    : (state.info.kinds[group] || state.info.kinds.mos);
   const users = state.info.files[file]?.users || [];
   return h("div", { class: "el-bar" },
     h("span", { class: "muted" }, `genius/${file}` + (users.length ? ` · ${users.join(", ")}` : "")),
@@ -254,23 +260,34 @@ async function save(root) {
 function createFor(device, root) {
   const files = Object.keys(state.info.files);
   const m = modal(`Test file for ${device.device}`, "el-box");
-  const choice = { mode: "new", name: device.file || `${device.device}.inp`, share: files[0] || "" };
+  const is1d = device.dim === 1;
+  const defaultKind = is1d && ["nmos", "pmos", "nfet", "pfet"].includes((device.type || "").toLowerCase())
+    ? "cap" : (device.type || (is1d ? "cap" : "nmos")).toLowerCase();
+  const choice = { mode: "new", name: device.file || `${device.device}.inp`, share: files[0] || "", kind: defaultKind };
   const name = h("input", { type: "text", value: choice.name, spellcheck: "false", oninput: (e) => { choice.name = e.target.value; } });
   const share = h("select", { onchange: (e) => { choice.share = e.target.value; } }, files.map((f) => h("option", { value: f }, f)));
+  const kindSel = h("select", { onchange: (e) => { choice.kind = e.target.value; } },
+    [["cap", is1d ? "MOS CAP (1D C–V & carriers vs VG)" : "MOS CAP (C–V & carriers vs VG)"],
+      ["diode", "P-N Diode (forward & reverse I–V)"],
+      ["npn", is1d ? "NPN BJT (1D internal base: Gummel & IC–VCE)" : "NPN BJT (Gummel & IC–VCE)"],
+      ["pnp", is1d ? "PNP BJT (1D internal base: Gummel & IC–VCE)" : "PNP BJT (Gummel & IC–VCE)"],
+      ["nmos", "NMOS (transfer & output)"],
+      ["pmos", "PMOS (transfer & output)"],
+      ["generic", "Generic (custom solve)"]].map(([v, l]) => h("option", { value: v }, l)));
+  kindSel.value = choice.kind;
   const radio = (mode, label) => h("label", { class: "el-radio" },
     h("input", { type: "radio", name: "el-mode", checked: choice.mode === mode, onchange: () => { choice.mode = mode; } }), label);
   m.body.append(...[
-    h("p", {}, `A starter ${device.type.toUpperCase()} file: physics (IALM, Qf, van Dort), contacts on the labels of its cut (`
-      + (device.labels.join(", ") || "none") + "; body on the backside unless the cut has a body label) and "
-      + (["npn", "pnp"].includes(device.type) ? "Gummel and IC–VCE tests." : "transfer (VT, Idlin, Idsat, …) and output tests at 3.3 V.")
-      + " Edit it after."),
+    h("p", {}, `Creates a starter Genius file for ${device.device}` + (is1d ? " (1D column: uses Label=top, Label=backside, or Label=internal for a BJT base)."
+      : ` (labels in its cut: ${device.labels.join(", ") || "none"}; Label=top, backside, or internal also work).`)),
+    h("div", { class: "el-create" }, h("span", {}, "Test template "), kindSel),
     h("div", { class: "el-create" }, radio("new", "New file "), name),
-    files.length ? h("div", { class: "el-create" }, radio("share", "Share the file of another device "), share) : null,
-    h("p", { class: "muted" }, "A file not named <device>.inp is named in layout/devices.json (\"genius\").")].filter(Boolean));
+    files.length && !device.unmasked ? h("div", { class: "el-create" }, radio("share", "Share the file of another device "), share) : null,
+    !device.unmasked ? h("p", { class: "muted" }, "A file not named <device>.inp is named in layout/devices.json (\"genius\").") : null].filter(Boolean));
   m.foot.append(h("button", { onclick: () => m.forceClose() }, "Cancel"), h("button", { class: "primary", onclick: async () => {
     try {
       const r = await api.post("fab/genius-create", { path: state.ctx.path, device: device.device,
-        ...(choice.mode === "share" ? { share: choice.share } : { name: choice.name }) });
+        ...(choice.mode === "share" ? { share: choice.share } : { name: choice.name, kind: choice.kind }) });
       m.forceClose();
       await load();
       state.tab = r.file;

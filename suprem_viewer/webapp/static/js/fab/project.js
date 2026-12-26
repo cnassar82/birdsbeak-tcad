@@ -29,12 +29,20 @@ export function openNewProject({ projectsDir, onCreated }) {
   const name = h("input", { type: "text", placeholder: "e.g. my_cmos", spellcheck: "false" });
   const where = h("input", { type: "text", value: projectsDir || "", spellcheck: "false" });
   const gds = h("input", { type: "text", placeholder: "none: a plain process deck", spellcheck: "false" });
+  const tpl = h("select", { title: "Starter process flow (used when no GDS layout is chosen)" },
+    h("option", { value: "2d" }, "2D cross-section"),
+    h("option", { value: "1d_moscap" }, "1D MOS capacitor (C–V & carriers vs VG)"),
+    h("option", { value: "1d_diode" }, "1D P-N diode (forward & reverse I–V)"),
+    h("option", { value: "1d_bjt" }, "1D NPN BJT (internal base: Gummel & IC–VCE)"));
+  const syncTpl = () => { tpl.disabled = !!gds.value.trim(); };
+  gds.addEventListener("input", syncTpl);
   const err = h("div", { class: "wz-notice err" });
   const browse = h("button", {}, "Browse…");
   browse.addEventListener("click", async () => {
     const path = await pickFile({ title: "GDS layout", start: gds.value || where.value, filter: GDS });
     if (!path) return;
     gds.value = path;
+    syncTpl();
     if (!name.value.trim()) name.value = basename(path).replace(/\.[^.]+$/, "").replace(/[^A-Za-z0-9_.-]/g, "_");
   });
   const create = h("button", { class: "primary" }, "Create");
@@ -42,7 +50,9 @@ export function openNewProject({ projectsDir, onCreated }) {
     if (!name.value.trim()) { err.textContent = "Enter a project name."; name.focus(); return; }
     create.disabled = true;
     try {
-      const r = await api.post("fab/project-new", { name: name.value.trim(), location: where.value.trim(), gds: gds.value.trim() });
+      const r = await api.post("fab/project-new", {
+        name: name.value.trim(), location: where.value.trim(), gds: gds.value.trim(), template: tpl.value,
+      });
       m.forceClose();
       onCreated(r);
     } catch (e) {
@@ -54,12 +64,14 @@ export function openNewProject({ projectsDir, onCreated }) {
   create.addEventListener("click", go);
   name.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
   m.body.append(
-    h("p", { class: "muted pj-intro" }, "Creates <name>/process.in and <name>/genius/. With a GDS layout it also copies the GDS "
-      + "(and its .lyp) to <name>/layout/, writes layout/devices.json, and starts the deck with a mask card for every layer drawn in the GDS."),
+    h("p", { class: "muted pj-intro" }, "Creates <name>/process.in and <name>/genius/. Without a GDS layout, pick a 1D calibration template "
+      + "(MOS CAP, P-N diode, or 1D BJT with internal base) or a 2D cross-section. With a GDS layout it also copies the GDS "
+      + "(and its .lyp) to <name>/layout/, writes layout/devices.json, and adds mask cards."),
     h("div", { class: "pj-form" },
       h("label", {}, "Project name"), name, h("span"),
       h("label", {}, "Create in"), where, h("span"),
-      h("label", {}, "GDS layout (optional)"), gds, browse),
+      h("label", {}, "GDS layout (optional)"), gds, browse,
+      h("label", {}, "Template (no GDS)"), tpl, h("span")),
     err);
   m.foot.append(h("button", { onclick: () => m.close() }, "Cancel"), create);
   name.focus();

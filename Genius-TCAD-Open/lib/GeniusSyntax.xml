@@ -91,6 +91,9 @@
     <parameter name="surface.recombination" type="bool" default="false">
       <description></description>
     </parameter>
+    <parameter name="majority.only" type="bool" default="false">
+      <description>majority-carrier-only ohmic contact (fixes majority quasi-Fermi level, leaves Poisson and minority continuity untouched, for 1D internal base contacts)</description>
+    </parameter>
     <parameter name="coatings" type="num[]" default="">
       <description>anti-reflection coatings, each layer has [n, k, thick], from out surface to inside</description>
     </parameter>
