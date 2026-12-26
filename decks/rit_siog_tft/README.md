@@ -14,8 +14,7 @@ Single mask-driven process deck for the silicon-on-glass thin-film transistors o
 
 ## Key assumptions
 
-- **Interface traps:** $D_{it} = 10^{12}\,\text{cm}^{-2}\,\text{eV}^{-1}$ on every silicon/oxide interface — fitted to the PFET subthreshold slope at $V_D = -0.1\,\text{V}$.
-- **Interface charge that scatters the carriers:** `nint` = $2 \times 10^{12}\,\text{cm}^{-2}$, fitted to the PFET current on the same curve, with full scattering in the accumulation layer (`ACC.COUL` = `ACC.SR` = 1). The other curves are not fitted: the PFET is 6–15 % too high at $V_D = -5\,\text{V}$ and turns on 75–100 mV too late.
+- **Interface traps, fixed charge, and scattering:** $D_{it} = 10^{12}\,\text{cm}^{-2}\,\text{eV}^{-1}$, fixed charge `qf` = $-2.5 \times 10^{10}\,\text{cm}^{-2}$, and scattering charge `nint` = $4 \times 10^{12}\,\text{cm}^{-2}$ on every silicon/oxide interface — fitted on the PFET $V_D = -0.1\,\text{V}$ transfer curve, with full scattering in the accumulation layer (`ACC.COUL` = `ACC.SR` = 1). Subthreshold turn-on aligns within $\pm 12\,\text{mV}$ at both $V_D = -0.1\,\text{V}$ and $-5\,\text{V}$, and the unfitted $V_D = -5\,\text{V}$ curve matches within $+3.5\%$ at $V_G = -5\,\text{V}$.
 - **NFET:** the same two values. It has no measured curve, so it is not checked against data.
 - **Mo work function:** 4.6 eV, a typical sputtered-Mo value, not fitted.
 - **Glass thickness:** Modeled as 10 µm of oxide with a zero-field bottom to keep the mesh small and fast. Fringing-field barrier lowering (dissertation Ch. 5, modeled there with 40 µm of glass) needs glass several times thicker than $L$, so DIBL/FFIBL is understated at $V_D = -5\,\text{V}$.
