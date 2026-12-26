@@ -128,7 +128,7 @@ def segment_deck(flow: fab_flow.Flow, rendered: str, rows: list[int], restart: b
         if restart and cell < first and (_word(card) in MASK_CARDS or card.kind == "state"):
             replay.extend(lines[card.start:card.end])
     title = flow.cells[first].title if first == last else f"{flow.cells[first].title} … {flow.cells[last].title}"
-    out = [f"# Open TCAD wafer fab, 3D (process3d): cells {first + 1}–{last + 1} ({title})"]
+    out = [f"# Bird's Beak TCAD wafer fab, 3D (process3d): cells {first + 1}–{last + 1} ({title})"]
     if restart:
         out += ["# The deck's mask and model cards above the restart, then the saved 3D state:", *replay,
                 f"structure infile={PARENT}"]

@@ -8,7 +8,7 @@ A bulk n-FinFET simulated in 3D from process to $I_D$–$V_G$, after A. M. Walke
 
 ## How to run
 
-1. Launch **Open TCAD Wafer Fab** (`tcad-fab`) and choose **Examples… → rit_finfet10nm**. `process.in` opens with `fin_t6` selected.
+1. Launch **Bird's Beak TCAD Wafer Fab** (`tcad-fab`) and choose **Examples… → rit_finfet10nm**. `process.in` opens with `fin_t6` selected.
 2. Click **▶ Run wafers**. The 3D process takes under a minute. The $I_D$–$V_G$ test (two drain voltages, −0.4 to 0.75 V) took 38 minutes on a GitHub runner and 52 minutes on one core of a busy desktop. Genius used about 0.7 GB.
 3. Click **📄 Report** for the HTML report with the thesis curves overlaid.
 

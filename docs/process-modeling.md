@@ -1,6 +1,6 @@
 # Process Modeling (SUPREM-IV)
 
-Open TCAD's process wizards generate standard SUPREM-IV cards. This chapter summarizes the physical models and numerical controls behind those cards. For the exhaustive card-by-card parameter table, see the [SUPREM-IV Command Reference](reference/commands.md); every card also has a `help/` man page (**Card Help** in the editor).
+Bird's Beak TCAD's process wizards generate standard SUPREM-IV cards. This chapter summarizes the physical models and numerical controls behind those cards. For the exhaustive card-by-card parameter table, see the [SUPREM-IV Command Reference](reference/commands.md); every card also has a `help/` man page (**Card Help** in the editor).
 
 ## Deck Syntax and Shell Built-ins
 
@@ -28,7 +28,7 @@ SUPREM-IV decks are plain text files executed line by line:
 
 ## Initial Structure and Mesh
 
-For practical guidance on sizing grids, node budgets, `regrid` vs. `keep.grid`, and how Open TCAD's meshing differs from classic SUPREM-IV.GS, see [Meshing Strategy & Best Practices](meshing.md).
+For practical guidance on sizing grids, node budgets, `regrid` vs. `keep.grid`, and how Bird's Beak TCAD's meshing differs from classic SUPREM-IV.GS, see [Meshing Strategy & Best Practices](meshing.md).
 
 - **Initial grid:** `line x loc=... spac=... tag=...`, `line y ...`, `region <material> xlo=... xhi=... ylo=... yhi=...` and `boundary exposed|backside ...` create the initial 2D tensor grid. Several `region` cards build a stacked starting substrate, such as a silicon film on glass (`decks/rit_siog_tft`). If a deck names no `boundary exposed`, the top line is exposed.
 - **Geometry core:** Always on. Deposition, etching, planarization, oxidation and silicidation update an exact boundary model of the material polygons and rebuild or adapt the solver triangulation with **CDT** and **Mmg2d**. One sizing rule covers small and large devices: a domain-wide largest element size from the structure's size, interface spacing owned by the semiconductor side, and an automatic aspect-ratio guard for thin, wide films.

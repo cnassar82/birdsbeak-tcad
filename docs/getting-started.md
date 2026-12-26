@@ -1,10 +1,10 @@
 # Getting Started
 
-This walkthrough takes you through your first session in **Open TCAD Wafer Fab** (`tcad-fab`): running a 1D implant and anneal, trying a 2D LOCOS oxidation, and running a full mask-driven CMOS example project.
+This walkthrough takes you through your first session in **Bird's Beak TCAD Wafer Fab** (`tcad-fab`): running a 1D implant and anneal, trying a 2D LOCOS oxidation, and running a full mask-driven CMOS example project.
 
 ## 1. Launch Wafer Fab
 
-Start **Open TCAD Wafer Fab** from your application menu, run `~/open-tcad/bin/tcad-fab`, or start the Docker container (`docker compose up` or `packaging/windows/run-docker.bat`) and open the `http://localhost:8765/fab.html#t=...` URL in your browser.
+Start **Bird's Beak TCAD Wafer Fab** from your application menu, run `~/birdsbeak/bin/tcad-fab`, or start the Docker container (`docker compose up` or `packaging/windows/run-docker.bat`) and open the `http://localhost:8765/fab.html#t=...` URL in your browser.
 
 ## 2. Build a 1D Implant and Anneal
 

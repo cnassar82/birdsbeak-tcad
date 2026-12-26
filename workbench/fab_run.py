@@ -333,7 +333,7 @@ def segment_deck(flow: fab_flow.Flow, rendered: str, rows: list[int], restart: b
             raise ValueError(f"Line {following.first} continues the diffusion of the cell above "
                              "(diffuse ... continue): the wafers cannot split there.")
     title = flow.cells[first].title if first == last else f"{flow.cells[first].title} … {flow.cells[last].title}"
-    out = [f"# Open TCAD wafer fab: cells {first + 1}–{last + 1} ({title})"]
+    out = [f"# Bird's Beak TCAD wafer fab: cells {first + 1}–{last + 1} ({title})"]
     if restart and not wafer:
         out += ["# The cells above only set up the run (no wafer yet): their cards again.", *replay]
     elif restart:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate supported decks/*/reference/<flow>.json files against the Open TCAD reference schema.
+"""Validate supported decks/*/reference/<flow>.json files against the Bird's Beak TCAD reference schema.
 
 Pass --all to also validate unsupported example flows."""
 

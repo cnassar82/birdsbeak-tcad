@@ -1,8 +1,8 @@
-site_name: Open TCAD Manual
+site_name: Bird's Beak TCAD Manual
 site_description: Open-Source Semiconductor Process and Device Simulation Suite (Wafer Fab, SUPREM-IV, and Genius)
-site_url: https://cnassar82.github.io/Open_TCAD/manual/
-repo_url: https://github.com/cnassar82/Open_TCAD
-repo_name: cnassar82/Open_TCAD
+site_url: https://cnassar82.github.io/birdsbeak-tcad/manual/
+repo_url: https://github.com/cnassar82/birdsbeak-tcad
+repo_name: cnassar82/birdsbeak-tcad
 docs_dir: docs
 site_dir: site
 strict: true

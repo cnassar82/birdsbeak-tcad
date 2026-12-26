@@ -1,6 +1,6 @@
 # UCB CMOS161 1D / 2D / 2.5D / 3D — 2 µm × 2 µm NMOS (Poly over LOCOS)
 
-One process deck (`process.in`, identical process flow to `ucbcmos161` with finer `ACTIVE`-edge meshing) and one GDS cell (`NMOS_2X2`) demonstrating all four simulation dimensions in **Open TCAD Wafer Fab** (`tcad-fab`):
+One process deck (`process.in`, identical process flow to `ucbcmos161` with finer `ACTIVE`-edge meshing) and one GDS cell (`NMOS_2X2`) demonstrating all four simulation dimensions in **Bird's Beak TCAD Wafer Fab** (`tcad-fab`):
 
 - **1D (`nmos_2x2_1d`, `nmos_2x2_sd_1d`):** Vertical 1D columns at a single `(x, y)` point of `NMOS_2X2` (mid-channel MOS C–V with `genius/nmos_2x2_1d.inp`, and S/D diffusion monitor — off by default).
 - **2D (`nmos_2x2_xy`, `nmos_2x2_zy`, `nmos_2x2_sd_zy`):** Cross-section cuts along the channel (`xy`) and across the width (`zy` at mid-channel, `sd_zy` through S/D — capturing the LOCOS bird's beak, `PFIELD` channel stop, and poly over field oxide).

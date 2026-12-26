@@ -1,11 +1,11 @@
 # Wafer Fab (`tcad-fab`)
 
-**Open TCAD Wafer Fab** (`tcad-fab`) is the browser GUI of Open TCAD. It shows a process deck as a list of cells (the process recipe) beside the wafers of a design of experiments (the wafer flow). Each row of the wafer flow lines up with its cell. It creates projects, edits decks (cell by cell, or the whole file) with process wizards, edits device layouts (1D points, 2D cuts, and **experimental 2.5D and 3D** devices) and the design, shows the split tree, runs wafers and electrical tests in **parallel across multiple CPU cores**, and compares them in a docked 2D/3D Viewer.
+**Bird's Beak TCAD Wafer Fab** (`tcad-fab`) is the browser GUI of Bird's Beak TCAD. It shows a process deck as a list of cells (the process recipe) beside the wafers of a design of experiments (the wafer flow). Each row of the wafer flow lines up with its cell. It creates projects, edits decks (cell by cell, or the whole file) with process wizards, edits device layouts (1D points, 2D cuts, and **experimental 2.5D and 3D** devices) and the design, shows the split tree, runs wafers and electrical tests in **parallel across multiple CPU cores**, and compares them in a docked 2D/3D Viewer.
 
-Start **Open TCAD Wafer Fab** from your application menu, or `tcad-fab` from a shell, optionally with a deck:
+Start **Bird's Beak TCAD Wafer Fab** from your application menu, or `tcad-fab` from a shell, optionally with a deck:
 
 ```sh
-~/open-tcad/bin/tcad-fab ~/tcad_projects/my_cmos/process.in
+~/birdsbeak/bin/tcad-fab ~/tcad_projects/my_cmos/process.in
 ```
 
 From a source checkout, use `python3 suprem_viewer/webapp/server.py --fab [DECK]` with a Python that has `gdstk`.
@@ -104,7 +104,7 @@ Drag or Shift+wheel to pan the wafer flow. Ctrl+wheel or the − / + buttons zoo
 
 **Clean up…** (in the bar at the top) lists the projects of your projects folder with the space they take, and deletes what you no longer need:
 
-- **Delete stale runs** deletes the results that no longer match: the deck, its layout or Genius files, the SUPREM-IV options or the programs changed since they ran, or their deck is gone. It also removes what stopped or repeated runs left behind. Results of devices and factor levels that are only switched off stay. After an update of Open TCAD all earlier results can be stale; the question before deleting says so. The decks count as they are saved, and undoing an edit no longer brings a deleted result back without a run.
+- **Delete stale runs** deletes the results that no longer match: the deck, its layout or Genius files, the SUPREM-IV options or the programs changed since they ran, or their deck is gone. It also removes what stopped or repeated runs left behind. Results of devices and factor levels that are only switched off stay. After an update of Bird's Beak TCAD all earlier results can be stale; the question before deleting says so. The decks count as they are saved, and undoing an edit no longer brings a deleted result back without a run.
 - **Delete all runs** deletes every result of the project (its `runs/fab/` folder). Decks, designs and layouts are kept, and every wafer runs from the start next time.
 - **Delete project…** deletes the project's folder with everything in it. A warning shows the folder, how many files it holds and its size, and you have to type the project's name. This cannot be undone. An example you deleted can be copied again from **Examples…**, without your changes.
 

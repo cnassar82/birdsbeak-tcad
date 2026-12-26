@@ -1,4 +1,4 @@
-"""3D structure loader, 2D planar slicer, and 3D cutaway surface builder for Open TCAD.
+"""3D structure loader, 2D planar slicer, and 3D cutaway surface builder for Bird's Beak TCAD.
 
 Supports:
 - 3D Genius VTU files (`VTK_WEDGE=13` prisms, `VTK_TETRA=10` tets, `VTK_HEXAHEDRON=12` hexes)

@@ -1,6 +1,6 @@
 # Device Simulation (Genius)
 
-After SUPREM-IV produces a device's final 2D structure (or after a 2.5D/3D mesh is assembled in Wafer Fab), Open TCAD converts the mesh and active doping to a Genius structure, places the electrodes, writes the physical models, runs the electrical tests in Genius (in parallel across **Workers** in **Wafer Fab**), and extracts standard MOSFET, capacitor, and bipolar parameters. In a mask deck, all of this lives in one Genius input file per device, `genius/<device>.inp`, editable in Wafer Fab's **Electrical** view (syntax in [Device Genius Files](#device-genius-files)).
+After SUPREM-IV produces a device's final 2D structure (or after a 2.5D/3D mesh is assembled in Wafer Fab), Bird's Beak TCAD converts the mesh and active doping to a Genius structure, places the electrodes, writes the physical models, runs the electrical tests in Genius (in parallel across **Workers** in **Wafer Fab**), and extracts standard MOSFET, capacitor, and bipolar parameters. In a mask deck, all of this lives in one Genius input file per device, `genius/<device>.inp`, editable in Wafer Fab's **Electrical** view (syntax in [Device Genius Files](#device-genius-files)).
 
 ## The device mesh
 
@@ -102,7 +102,7 @@ A mask deck's devices run their electrical tests from Genius input files beside 
 
 Running wafers in the Wafer Fab runs, for each device, the process and then that device's file on the final structure ([Electrical tests](wafer-fab.md#electrical-tests)). After an edit of a device file only the electrical row runs again. **Set up tests…** and the **Electrical** view write and edit these files with forms.
 
-A device file is Genius input. The Wafer Fab writes `IMPORT`, the electrodes, equilibrium and `END`, plus `GLOBAL` and `METHOD` unless the file has its own. Two cards of Open TCAD stand in for the parts that depend on the mesh the process makes, and `test` cards write the standard measurements:
+A device file is Genius input. The Wafer Fab writes `IMPORT`, the electrodes, equilibrium and `END`, plus `GLOBAL` and `METHOD` unless the file has its own. Two cards of Bird's Beak TCAD stand in for the parts that depend on the mesh the process makes, and `test` cards write the standard measurements:
 
 ```
 physics mobility=IALM qf=1e10 vandort=on            # BOUNDARY / PMI / MODEL for every interface and region

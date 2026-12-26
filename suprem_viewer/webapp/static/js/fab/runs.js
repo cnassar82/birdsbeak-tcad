@@ -51,7 +51,7 @@ export function watchAllRuns({ badge, select, currentPath, openDeck, onSettings 
       disabled: Boolean(geniusCores?.env),
       title: geniusCores?.env
         ? "Overridden by TCAD_GENIUS_CORES environment variable"
-        : "MPI processes per Genius run (saved in Open TCAD settings)",
+        : "MPI processes per Genius run (saved in Bird's Beak TCAD settings)",
     });
     cores.addEventListener("change", async () => {
       try {

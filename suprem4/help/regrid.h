@@ -1,5 +1,5 @@
 NAME
-    regrid  [NEW in Open TCAD]
+    regrid  [NEW in Bird's Beak TCAD]
 
 SYNOPSIS
     Adaptively refine or coarsen the mesh using solution gradients or geometry-core remeshing.

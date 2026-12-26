@@ -1,12 +1,12 @@
 # CI only: start the container on Windows with packaging/windows/run-docker.bat, projects folder on the C: drive, and
 # run an example through the page in Edge.
-param([string]$Image = "open-tcad:ci", [string]$Example = "ucbcmos161", [string]$Devices = "nmos_cap")
+param([string]$Image = "birdsbeak-tcad:ci", [string]$Example = "ucbcmos161", [string]$Devices = "nmos_cap")
 $ErrorActionPreference = "Stop"
 # Docker Desktop turns C:\Users\... into the engine's path; a plain engine wants that path itself
 New-Item -ItemType Directory -Force C:\tcad_projects | Out-Null
 $env:TCAD_PROJECTS = "/mnt/c/tcad_projects"
-$env:OPEN_TCAD_IMAGE = $Image
-$env:OPEN_TCAD_VIEWER_TOKEN = "wafer-fab-page-test"
+$env:BIRDSBEAK_IMAGE = $Image
+$env:BIRDSBEAK_VIEWER_TOKEN = "wafer-fab-page-test"
 Start-Process cmd.exe -ArgumentList "/c packaging\windows\run-docker.bat > launcher.log 2>&1" -WindowStyle Hidden
 foreach ($i in 1..120) {
     try { Invoke-WebRequest http://localhost:8765/fab.html -UseBasicParsing -TimeoutSec 2 | Out-Null; break } catch { Start-Sleep 1 }

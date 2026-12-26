@@ -1,17 +1,19 @@
 #!/usr/bin/env bash
-# Container entrypoint for Open TCAD (v0.4).
+# Container entrypoint for Bird's Beak TCAD.
 #
-# - Default (no args): launch Open TCAD Wafer Fab (tcad-fab) on port 8765 for use in your host browser.
-# - `fab [DECK]`: launch Open TCAD Wafer Fab (optionally opening DECK).
+# - Default (no args): launch Bird's Beak TCAD Wafer Fab (tcad-fab) on port 8765 for use in your host browser.
+# - `fab [DECK]`: launch Bird's Beak TCAD Wafer Fab (optionally opening DECK).
 # - Any other command (e.g. bash, suprem4, tcad-selftest): exec directly.
 #
 # The programs run as the owner of the mounted projects folder (/work), so on Linux the files they
-# write belong to you, not to root. Settings are kept in /work/.open-tcad and outlive the container.
+# write belong to you, not to root. Settings are kept in /work/.birdsbeak and outlive the container.
 set -euo pipefail
 
-PREFIX="${OPEN_TCAD_PREFIX:-/opt/open-tcad}"
+PREFIX="${BIRDSBEAK_PREFIX:-/opt/birdsbeak}"
 FAB="$PREFIX/bin/tcad-fab"
 WORK=/work
+# OPEN_TCAD_*: the names up to v0.46, which older launchers pass
+export BIRDSBEAK_WEBGL_PORT="${BIRDSBEAK_WEBGL_PORT:-${OPEN_TCAD_WEBGL_PORT:-8765}}"
 
 RUN_AS=()
 if [ "$(id -u)" = 0 ]; then
@@ -27,18 +29,22 @@ if [ "$(id -u)" = 0 ]; then
 fi
 
 # a home folder the user can write, whoever that is
-export HOME=/tmp/open-tcad-home
+export HOME=/tmp/birdsbeak-home
 mkdir -p "$HOME"
 [ ${#RUN_AS[@]} -eq 0 ] || chown "$owner" "$HOME"
 if [ -z "${XDG_CONFIG_HOME:-}" ] && "${RUN_AS[@]}" test -w "$WORK"; then
-    export XDG_CONFIG_HOME="$WORK/.open-tcad"
+    export XDG_CONFIG_HOME="$WORK/.birdsbeak"
+    # settings saved by an image from before the suite was renamed (up to v0.46): copied once
+    if [ -d "$WORK/.open-tcad" ] && [ ! -e "$XDG_CONFIG_HOME" ]; then
+        "${RUN_AS[@]}" cp -a "$WORK/.open-tcad" "$XDG_CONFIG_HOME" || true
+    fi
 fi
 export MPLCONFIGDIR="${MPLCONFIGDIR:-$HOME/matplotlib}"
 
 start_fab() {
-    local port="${OPEN_TCAD_WEBGL_PORT:-8765}"
+    local port="$BIRDSBEAK_WEBGL_PORT"
     echo "================================================================="
-    echo " Open TCAD Wafer Fab is starting on port ${port}."
+    echo " Bird's Beak TCAD Wafer Fab is starting on port ${port}."
     echo " Open the http://localhost:${port}/fab.html#t=... URL printed below."
     if ! mountpoint -q "$WORK"; then
         echo

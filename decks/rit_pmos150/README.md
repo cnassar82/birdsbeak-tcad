@@ -9,7 +9,7 @@ Single mask-driven process deck based on Lynn Fuller's RIT PMOS 150 course slide
 
 ## How to run
 
-1. Launch **Open TCAD Wafer Fab** (`tcad-fab`).
+1. Launch **Bird's Beak TCAD Wafer Fab** (`tcad-fab`).
 2. Choose **Examples → RIT PMOS150**: `process.in` opens with the layout's default devices selected.
 3. Click **Devices…** to inspect the GDS layout (`layout/rit_pmos150.gds`) and cut lines for each gate length.
 4. Click **▶ Run wafers** to execute the SUPREM-IV process flow and Genius electrical sweeps ($I_D$–$V_{GS}$, $I_D$–$V_{DS}$) for the selected devices.

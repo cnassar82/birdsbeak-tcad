@@ -10,7 +10,7 @@ Bulk n- and p-channel nanosheet FETs simulated in 3D from process to $I_D$–$V_
 
 ## How to run
 
-1. Launch **Open TCAD Wafer Fab** (`tcad-fab`) and open `process.in`.
+1. Launch **Bird's Beak TCAD Wafer Fab** (`tcad-fab`) and open `process.in`.
 2. Click **▶ Run wafers**. The whole run takes about 1 hour 40 minutes on a 4-core GitHub runner with both devices solved at once (Settings, 3D concurrency limit 2), and about twice that with the default limit of 1. Each device needs up to 2.6 GB.
 3. Click **📄 Report** for the HTML report.
 

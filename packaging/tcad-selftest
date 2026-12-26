@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check an Open TCAD installation: SUPREM-IV, mask rendering and Genius, as the Wafer Fab runs them.
+"""Check a Bird's Beak TCAD installation: SUPREM-IV, mask rendering and Genius, as the Wafer Fab runs them.
 
     tcad-selftest [--keep]
 
@@ -18,7 +18,8 @@ import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parent
-for candidate in (HERE.parent / "share/open-tcad/workbench", HERE.parent / "workbench"):
+for candidate in (HERE.parent / "share/birdsbeak/workbench", HERE.parent / "share/open-tcad/workbench",
+                  HERE.parent / "workbench"):     # open-tcad: an updated installation from before the renaming
     if candidate.is_dir():
         sys.path[:0] = [str(candidate), str(candidate.parent / "suprem_viewer")]
         break
@@ -106,8 +107,9 @@ def check_fab(folder):
     import urllib.parse
     import urllib.request
     server = Path(tcad_paths.ROOT) / "suprem_viewer/webapp/server.py"
-    env = {**os.environ, "XDG_CACHE_HOME": str(folder / "fab-cache"), "OPEN_TCAD_WEBGL_PORT": "0"}
-    env.pop("OPEN_TCAD_WEBGL_HOST", None)
+    env = {**os.environ, "XDG_CACHE_HOME": str(folder / "fab-cache"), "BIRDSBEAK_WEBGL_PORT": "0"}
+    for name in ("BIRDSBEAK_WEBGL_HOST", "OPEN_TCAD_WEBGL_HOST"):
+        env.pop(name, None)
     with open(folder / "fab.log", "w") as log:
         process = subprocess.Popen([sys.executable, str(server), "--no-browser", "--fab"], env=env,
                                    stdout=log, stderr=subprocess.STDOUT)
@@ -116,7 +118,7 @@ def check_fab(folder):
         for _ in range(150):
             time.sleep(0.2)
             for line in (folder / "fab.log").read_text().splitlines():
-                if line.startswith("Open TCAD viewer: "):
+                if line.startswith("Bird's Beak TCAD viewer: "):
                     url = line.split(": ", 1)[1]
             if url or process.poll() is not None:
                 break

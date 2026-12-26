@@ -147,7 +147,7 @@ def handoff_deck(rendered: str, row: int, mark: str) -> str:
         if card.kind == "state" or card.command in {"set", "unset"}:
             replay.extend(lines[card.start:card.end])
     return "\n".join([
-        "# Open TCAD wafer fab: electrical handoff (device mesh for Genius)",
+        "# Bird's Beak TCAD wafer fab: electrical handoff (device mesh for Genius)",
         *replay,
         f"structure infile={PARENT_FILE}",
         f"structure outfile={OUTPUT}",

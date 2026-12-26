@@ -1,6 +1,8 @@
-# Open TCAD Manual
+# Bird's Beak TCAD Manual
 
-**Open TCAD** is an open-source semiconductor process and device simulation suite. Its main interface is **Open TCAD Wafer Fab** (`tcad-fab`), a browser GUI that connects a 64-bit **SUPREM-IV** process simulator, the **Genius** finite-volume device simulator, and experimental **2.5D** extrusion and **3D** `process3d` flows.
+![Bird's Beak TCAD](images/birdsbeak-logo.svg)
+
+**Bird's Beak TCAD** is an open-source semiconductor process and device simulation suite. Its main interface is **Bird's Beak TCAD Wafer Fab** (`tcad-fab`), a browser GUI that connects a 64-bit **SUPREM-IV** process simulator, the **Genius** finite-volume device simulator, and experimental **2.5D** extrusion and **3D** `process3d` flows.
 
 ## What You Can Do
 
@@ -15,7 +17,7 @@
 
 ```text
 +-----------------------------------------------------------------------------+
-|                Open TCAD Wafer Fab (tcad-fab, Browser GUI)                  |
+|             Bird's Beak TCAD Wafer Fab (tcad-fab, Browser GUI)              |
 |   Cells & Wizards | DOE Split Tree | GDS Devices | Electrical | 2D/3D View  |
 +--------------+------------------------+------------------------+------------+
                |   (parallel / multiprocessor execution)         |
@@ -32,7 +34,7 @@
 
 ## Where to Start
 
-1. Install Open TCAD via Docker or `./install.sh` — see [Installation](installation.md).
+1. Install Bird's Beak TCAD via Docker or `./install.sh` — see [Installation](installation.md).
 2. Read the [Wafer Fab (`tcad-fab`) Guide](wafer-fab.md) for the new browser GUI, including multiprocessor runs and experimental 2.5D/3D workflows.
 3. Follow [Getting Started](getting-started.md) to run your first 1D process, 2D LOCOS step, and full CMOS mask-deck project.
 4. Explore the shipped technology projects and their reports in [Example Flows](examples.md).

@@ -1,8 +1,8 @@
-OPEN TCAD SUPREM-IV ONLINE HELP
+BIRD'S BEAK TCAD SUPREM-IV ONLINE HELP
 ================================
 
 Type `man <command>` for detailed parameters of any command below.
-Commands tagged [NEW] were added in the Open TCAD fork.
+Commands tagged [NEW] were added in the Bird's Beak TCAD fork.
 
   antimony         Configure antimony diffusivity, clustering, segregation, activation kinetics, and poly limits.
   arsenic          Configure arsenic diffusivity, clustering, segregation, activation kinetics, and poly limits.

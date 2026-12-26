@@ -3,7 +3,7 @@
 ## Troubleshooting in Wafer Fab
 
 ### Browser says "missing or wrong viewer token" (Wafer Fab / Docker)
-Every API call to `tcad-fab` requires the secret token in the URL fragment (`#t=...`). Always open the full `http://localhost:8765/fab.html#t=...` URL printed by `tcad-fab` or Docker (or use the OS Docker launcher script, which opens the tokenized URL automatically). If you restart the container with a new random token, reload using the newly printed URL or set `OPEN_TCAD_VIEWER_TOKEN` to a fixed 16+ character secret.
+Every API call to `tcad-fab` requires the secret token in the URL fragment (`#t=...`). Always open the full `http://localhost:8765/fab.html#t=...` URL printed by `tcad-fab` or Docker (or use the OS Docker launcher script, which opens the tokenized URL automatically). If you restart the container with a new random token, reload using the newly printed URL or set `BIRDSBEAK_VIEWER_TOKEN` to a fixed 16+ character secret.
 
 ### A case failed — where do I see why?
 In **Wafer Fab**, click the red failed node in the wafer tree to read the end of its run log and open the case folder.
@@ -34,7 +34,7 @@ Use the browser's zoom (Ctrl + / Ctrl −).
 
 1. **Silicide in RIT Adv-CMOS 2014:** The Adv-CMOS 2014 deck omits the optional $\text{TiSi}_2$ salicide step; extrinsic series resistance can instead be modeled via per-contact series resistance in Genius (see UCB CMOS 161 for an example with titanium silicide enabled).
 2. **$\text{N}_2\text{O}$ gate anneals:** SUPREM-IV has no $\text{N}_2\text{O}$ ambient model; $\text{N}_2\text{O}$ segments are run in $\text{N}_2$ with final $\text{O}_2$ soak calibrated to target $t_{\text{ox}}$.
-3. **Genius AC small-signal solver:** Upstream Genius's AC solver is unreliable on arbitrary unstructured process meshes; Open TCAD therefore implements gate $C$–$V$ via quasi-static DC sweeps and Gauss's-law oxide charge integration.
+3. **Genius AC small-signal solver:** Upstream Genius's AC solver is unreliable on arbitrary unstructured process meshes; Bird's Beak TCAD therefore implements gate $C$–$V$ via quasi-static DC sweeps and Gauss's-law oxide charge integration.
 4. **Reading `.vtu` into Genius (`IMPORT VTKFile`):** The default no-VTK build of Genius writes standard XML `.vtu` files natively (`vtk_native.h`) for the viewer, C–V extraction, and ParaView, but reading `.vtu` back into Genius requires building with `--with-vtk DIR`.
 5. **Polysilicon oxidation:** SUPREM-IV.GS does not oxidize poly by default; in a poly re-oxidation only the silicon grows oxide and the gate keeps its etched length (the RIT Advanced CMOS examples include the re-oxidized lengths as separate devices).
 6. **2.5D & 3D run time *(experimental)*:** While 2D devices run in parallel across **Workers** in Wafer Fab, experimental 3D `process3d` and 3D Genius runs are compute- and memory-intensive (minutes to hours) and default to one job at a time (`fab_slots_3d = 1`). Run a subset of devices (**Devices**) for quick iterations.

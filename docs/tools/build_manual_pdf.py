@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a single offline PDF (docs/open-tcad-manual.pdf) from the MkDocs chapters via headless Chrome.
+"""Build a single offline PDF (docs/birdsbeak-tcad-manual.pdf) from the MkDocs chapters via headless Chrome.
 
 Reads the chapter order from mkdocs.yml, renders the Markdown pages with the manual's own converter
 and extensions (Python-Markdown, `pip install mkdocs pymdown-extensions`) into one print-styled HTML
@@ -22,8 +22,8 @@ from urllib.parse import unquote, urlparse
 ROOT = Path(__file__).resolve().parents[2]
 MKDOCS = ROOT / "mkdocs.yml"
 DOCS = ROOT / "docs"
-OUT_PDF = DOCS / "open-tcad-manual.pdf"
-SITE = "https://cnassar82.github.io/Open_TCAD/manual/"
+OUT_PDF = DOCS / "birdsbeak-tcad-manual.pdf"
+SITE = "https://cnassar82.github.io/birdsbeak-tcad/manual/"
 MATHJAX = "https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"      # the online manual's, drawn as outlines
 
 PRINT_CSS = """
@@ -106,7 +106,7 @@ def pdf_problems(pdf: Path, titles: list[str]) -> list[str]:
 
 def version() -> str:
     """The newest release named in What's New."""
-    m = re.search(r"(?m)^## Open TCAD v(\S+)", (DOCS / "whats-new.md").read_text(encoding="utf-8"))
+    m = re.search(r"(?m)^## (?:Bird's Beak|Open) TCAD v(\S+)", (DOCS / "whats-new.md").read_text(encoding="utf-8"))
     return m.group(1) if m else ""
 
 
@@ -150,18 +150,18 @@ def main() -> int:
 
     html = (
         "<!doctype html><html><head><meta charset='utf-8'>"
-        f"<title>Open TCAD Manual (v{version()})</title>"
+        f"<title>Bird's Beak TCAD Manual (v{version()})</title>"
         f"<style>{PRINT_CSS}</style>"
         f"<script>{(DOCS / 'javascripts/mathjax.js').read_text(encoding='utf-8')}</script><script src='{MATHJAX}'></script>"
         "</head><body>"
-        "<div class='cover'><h1>Open TCAD User Manual</h1>"
+        "<div class='cover'><h1>Bird's Beak TCAD User Manual</h1>"
         f"<p>Version {version()} — Semiconductor Process &amp; Device Simulation Suite "
         "(Wafer Fab, SUPREM-IV, Genius)</p></div>"
         + "\n".join(sections)
         + "</body></html>"
     )
 
-    with tempfile.TemporaryDirectory(prefix="open-tcad-manual-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="birdsbeak-tcad-manual-") as tmp:
         html_path = Path(tmp) / "manual.html"
         html_path.write_text(html, encoding="utf-8")
         run = [chrome, "--headless=new", "--disable-gpu", "--no-sandbox"]

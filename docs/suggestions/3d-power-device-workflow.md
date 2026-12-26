@@ -51,7 +51,7 @@ Genius already includes cylindrical/axisymmetric 2D FVM elements (`Genius-TCAD-O
 ### 3. Optional Upgrade for Nonlinear 3D Diffusion: Fixed-Mesh 3D PETSc Post-Pass
 If concentration-dependent diffusion (e.g., very high-dose p+ isolation) causes noticeable error in linear convolution:
 - Keep 2D SUPREM-IV for oxidation, implants, and layer geometry.
-- Solve only the nonlinear 3D diffusion equation $\partial C/\partial t = \nabla \cdot (D(C)\nabla C)$ on the fixed 3D silicon mesh using **PETSc** (already built in Open TCAD for Genius), avoiding 3D moving boundaries and 3D oxidation mechanics.
+- Solve only the nonlinear 3D diffusion equation $\partial C/\partial t = \nabla \cdot (D(C)\nabla C)$ on the fixed 3D silicon mesh using **PETSc** (already built in Bird's Beak TCAD for Genius), avoiding 3D moving boundaries and 3D oxidation mechanics.
 
 ---
 

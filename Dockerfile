@@ -1,15 +1,15 @@
-# Open TCAD (v0.45) container image
+# Bird's Beak TCAD container image
 #
 # Multi-stage Ubuntu 24.04 build:
 #   - builder: compiles SUPREM-IV (with geometry core, AMD, UMFPACK, OpenBLAS) and Genius
-#              (PETSc, OpenMPI, CGNS, native .vtu writer) into /opt/open-tcad
-#   - runtime: lean runtime image serving Open TCAD Wafer Fab (tcad-fab, browser GUI on :8765)
+#              (PETSc, OpenMPI, CGNS, native .vtu writer) into /opt/birdsbeak
+#   - runtime: lean runtime image serving Bird's Beak TCAD Wafer Fab (tcad-fab, browser GUI on :8765)
 #
 # Build:
-#   docker build -t open-tcad:latest .
+#   docker build -t birdsbeak-tcad:latest .
 #
-# Run Open TCAD Wafer Fab (127.0.0.1: reachable from this computer only):
-#   docker run --rm -p 127.0.0.1:8765:8765 -v "$HOME/tcad_projects:/work" ghcr.io/cnassar82/open_tcad:latest
+# Run Bird's Beak TCAD Wafer Fab (127.0.0.1: reachable from this computer only):
+#   docker run --rm -p 127.0.0.1:8765:8765 -v "$HOME/tcad_projects:/work" ghcr.io/cnassar82/birdsbeak-tcad:latest
 #   # then open the http://localhost:8765/fab.html#t=... URL printed in the terminal
 
 FROM ubuntu:24.04 AS builder
@@ -28,7 +28,7 @@ COPY . /src
 
 ARG JOBS=4
 RUN ./install.sh \
-        --prefix /opt/open-tcad \
+        --prefix /opt/birdsbeak \
         --projects /work \
         --jobs "${JOBS}" \
         --deps skip \
@@ -46,22 +46,21 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         poppler-utils xdg-utils fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=builder /opt/open-tcad /opt/open-tcad
+COPY --from=builder /opt/birdsbeak /opt/birdsbeak
 COPY packaging/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod 755 /usr/local/bin/docker-entrypoint.sh
 
-ENV OPEN_TCAD_PREFIX=/opt/open-tcad \
-    PATH="/opt/open-tcad/bin:${PATH}" \
+ENV BIRDSBEAK_PREFIX=/opt/birdsbeak \
+    PATH="/opt/birdsbeak/bin:${PATH}" \
     OMPI_ALLOW_RUN_AS_ROOT=1 \
     OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1 \
     HWLOC_COMPONENTS=-gl \
     OMP_WAIT_POLICY=passive \
     OPENBLAS_NUM_THREADS=1 \
-    OPEN_TCAD_WEBGL_HOST=0.0.0.0 \
-    OPEN_TCAD_WEBGL_PORT=8765
+    BIRDSBEAK_WEBGL_HOST=0.0.0.0
 
 # Verify the installed toolchain during image build.
-RUN /opt/open-tcad/bin/tcad-selftest
+RUN /opt/birdsbeak/bin/tcad-selftest
 
 WORKDIR /work
 EXPOSE 8765

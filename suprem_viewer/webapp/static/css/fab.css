@@ -1,4 +1,4 @@
-/* Open TCAD Wafer Fab: the viewer's theme (app.css variables) with the recipe and wafer-flow panes. */
+/* Bird's Beak TCAD Wafer Fab: the viewer's theme (app.css variables) with the recipe and wafer-flow panes. */
 body.fab { grid-template-columns: 0 minmax(0, 1fr) 330px; }
 body.fab.no-insp { grid-template-columns: 0 minmax(0, 1fr) 0; }
 #top select#deck-select { max-width: 340px; }

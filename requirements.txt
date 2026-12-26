@@ -1,4 +1,4 @@
-# Python packages of the Open TCAD Wafer Fab (installed by install.sh into PREFIX/venv).
+# Python packages of the Bird's Beak TCAD Wafer Fab (installed by install.sh into PREFIX/venv).
 numpy>=1.24
 matplotlib>=3.7
 scipy>=1.10

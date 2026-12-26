@@ -242,7 +242,7 @@ def test_api_end_to_end(api):
     with pytest.raises(urllib.error.HTTPError) as e:
         api("ping", header=False)
     assert e.value.code == 403
-    assert b"Open TCAD Viewer" in urllib.request.urlopen(api.base, timeout=5).read()
+    assert b"Bird's Beak TCAD Viewer" in urllib.request.urlopen(api.base, timeout=5).read()
     scene = api("scene?id=t3")
     assert scene[:4] == b"OTV1"
     cut = api("cut", {"id": "t3", "axis": "x", "value": 0.5})

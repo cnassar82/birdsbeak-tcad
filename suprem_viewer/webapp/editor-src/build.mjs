@@ -7,7 +7,7 @@ const out = "../static/vendor/codemirror.js";
 const result = await build({
   entryPoints: ["entry.js"], bundle: true, format: "esm", minify: true, target: "es2020",
   legalComments: "none", metafile: true, outfile: out,
-  banner: { js: "/* CodeMirror 6 (MIT) and its dependencies, bundled for Open TCAD: see codemirror.LICENSE.txt; source: suprem_viewer/webapp/editor-src */" },
+  banner: { js: "/* CodeMirror 6 (MIT) and its dependencies, bundled for Bird's Beak TCAD: see codemirror.LICENSE.txt; source: suprem_viewer/webapp/editor-src */" },
 });
 
 const packages = new Map();

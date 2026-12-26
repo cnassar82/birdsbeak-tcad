@@ -18,7 +18,7 @@ def find_genius() -> tuple[Path, Path]:
     candidates = [
         ROOT / "Genius-TCAD-Open" / "build" / "install",
     ]
-    prefix_env = os.environ.get("OPEN_TCAD_PREFIX")
+    prefix_env = os.environ.get("BIRDSBEAK_PREFIX")
     if prefix_env:
         candidates.insert(0, Path(prefix_env) / "lib" / "genius")
     for gdir in candidates:

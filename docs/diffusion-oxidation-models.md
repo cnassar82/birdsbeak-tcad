@@ -106,7 +106,7 @@ Below that dose they are free from the start. Two optional models refine this:
     The default point-defect values were fitted to oxidation, not to implants, and they make TED far too strong. In a deck that needs TED, load the fitted settings after `initialize`:
 
     ```text
-    source <Open_TCAD>/suprem4/data/models/ted_boron.mod
+    source <birdsbeak-tcad>/suprem4/data/models/ted_boron.mod
     ```
 
     The file sets the equilibrium interstitial level (`Cstar`), a constant surface absorption (`Ksurf`) and boron clusters (`cl.ac`).
@@ -184,7 +184,7 @@ Each rate is a prefactor and an activation energy. `.l` applies below the break 
 
 - **Fit thickness, not energies.** One oxide thickness fixes one rate at one temperature. Fit `thinox.0` to oxides below 20 nm and `lin.h.0` to thicker ones.
 - **The energy depends on the temperature range.** Massoud et al. found a break near 950 °C: 2.2 eV below it and 1.0 eV above it for $B$, and 1.8 and 2.8 eV for $B/A$ on <100> silicon [4]. The defaults use one energy for the whole range.
-- **The default dry oxides are too thin.** Against Massoud's measured curves on <100> silicon (15 to 600 Å), the rms error is 22 % at 800 °C, 16 % at 850 °C and 5 to 8 % from 900 to 1000 °C. For thin dry oxides, add `source <Open_TCAD>/suprem4/data/models/oxidation_massoud1985.mod`, which brings it to about 3 % (5 % at 1000 °C). It expects a 15 Å starting oxide.
+- **The default dry oxides are too thin.** Against Massoud's measured curves on <100> silicon (15 to 600 Å), the rms error is 22 % at 800 °C, 16 % at 850 °C and 5 to 8 % from 900 to 1000 °C. For thin dry oxides, add `source <birdsbeak-tcad>/suprem4/data/models/oxidation_massoud1985.mod`, which brings it to about 3 % (5 % at 1000 °C). It expects a 15 Å starting oxide.
 - **Do not change** `henry.coef`, `theta` or `alpha` on the `oxide` card. They are physical constants or are cancelled inside the model. (This `theta` is not the interstitial `theta.0`.)
 
 Three effects change the rate further, and are on by default:

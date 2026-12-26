@@ -26,6 +26,11 @@ from typing import Any, Dict, List, Tuple
 
 import numpy as np
 
+
+def env(name: str, default: str = "") -> str:
+    """The environment variable BIRDSBEAK_<name>, or OPEN_TCAD_<name>, its name up to v0.46."""
+    return os.environ.get("BIRDSBEAK_" + name) or os.environ.get("OPEN_TCAD_" + name) or default
+
 _ACTIVE_SERVER: socketserver.TCPServer | None = None
 _ACTIVE_LOCK = threading.Lock()
 
@@ -344,7 +349,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Open TCAD 2.5D Viewer</title>
+<title>Bird's Beak TCAD 2.5D Viewer</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
   body { display: flex; height: 100vh; overflow: hidden; background: #12161f; color: #e6ecf5; }
@@ -384,7 +389,7 @@ _HTML_TEMPLATE = r"""<!DOCTYPE html>
 <body>
 <div id="sidebar">
   <div>
-    <h1 id="title">Open TCAD 2.5D Viewer</h1>
+    <h1 id="title">Bird's Beak TCAD 2.5D Viewer</h1>
     <div class="meta" id="meta">Loading 2.5D mesh…</div>
   </div>
 
@@ -1009,8 +1014,8 @@ def _loopback_host_ok(host_header, bound, port) -> bool:
 def launch_webgl_viewer(s3d, *, open_browser: bool = True, block: bool = False) -> Tuple[str, socketserver.TCPServer]:
     """Start a local WebGL2 server for `s3d` and open it in the default browser.
 
-    In Docker containers, set `OPEN_TCAD_WEBGL_HOST=0.0.0.0` and
-    `OPEN_TCAD_WEBGL_PORT=8765` (with `-p 8765:8765`) so the host browser on
+    In Docker containers, set `BIRDSBEAK_WEBGL_HOST=0.0.0.0` and
+    `BIRDSBEAK_WEBGL_PORT=8765` (with `-p 8765:8765`) so the host browser on
     Windows/macOS/Linux can open `http://localhost:8765/` with native GPU WebGL2.
     """
     global _ACTIVE_SERVER
@@ -1070,9 +1075,9 @@ def launch_webgl_viewer(s3d, *, open_browser: bool = True, block: bool = False) 
         allow_reuse_address = True
         daemon_threads = True
 
-    bind_host = os.environ.get("OPEN_TCAD_WEBGL_HOST", "127.0.0.1").strip() or "127.0.0.1"
+    bind_host = env("WEBGL_HOST", "127.0.0.1").strip() or "127.0.0.1"
     try:
-        bind_port = int(os.environ.get("OPEN_TCAD_WEBGL_PORT", "0"))
+        bind_port = int(env("WEBGL_PORT", "0"))
     except ValueError:
         bind_port = 0
 
@@ -1117,7 +1122,7 @@ if __name__ == "__main__":
         p, sv._read_vtu_array, sv._vtu_region_map, sv.Region
     )
     url, _ = launch_webgl_viewer(s3d, open_browser=True, block=False)
-    print(f"Open TCAD 2.5D WebGL Viewer running at {url} (Ctrl+C to stop)", flush=True)
+    print(f"Bird's Beak TCAD 2.5D WebGL Viewer running at {url} (Ctrl+C to stop)", flush=True)
     try:
         threading.Event().wait()
     except KeyboardInterrupt:

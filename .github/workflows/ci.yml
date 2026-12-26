@@ -1,6 +1,6 @@
 # Build the container image once, check it (every part of tests/run_all.sh side by side, an example
 # run through the Wafer Fab page on Linux and on Windows), and publish exactly the image that passed
-# to the GitHub Container Registry: ghcr.io/<owner>/open_tcad, tagged with the branch or release tag,
+# to the GitHub Container Registry: ghcr.io/<owner>/birdsbeak-tcad, tagged with the branch or release tag,
 # and "latest" from main.
 name: CI
 
@@ -35,12 +35,12 @@ jobs:
         with:
           context: .
           load: true
-          tags: open-tcad:ci
+          tags: birdsbeak-tcad:ci
           labels: ${{ steps.meta.outputs.labels }}
           build-args: JOBS=4
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - run: docker save open-tcad:ci | zstd -T0 -3 -o image.tar.zst
+      - run: docker save birdsbeak-tcad:ci | zstd -T0 -3 -o image.tar.zst
       - uses: actions/upload-artifact@v7
         with:
           name: image
@@ -66,13 +66,13 @@ jobs:
       - run: zstd -dc image.tar.zst | docker load && lscpu | grep -E "Model name|Flags" | sed -E "s/Flags.*(avx2).*/has avx2/"
       - name: tests/run_all.sh --part ${{ matrix.part }}
         run: |
-          docker run --rm --entrypoint bash -v "$PWD:/src" -e PART="${{ matrix.part }}" open-tcad:ci -lc '
+          docker run --rm --entrypoint bash -v "$PWD:/src" -e PART="${{ matrix.part }}" birdsbeak-tcad:ci -lc '
             git config --global --add safe.directory /src
             case $PART in
-              process3d) /opt/open-tcad/venv/bin/pip install -q pytest ;;
-              decks) /opt/open-tcad/venv/bin/pip install -q "mkdocs>=1.6,<2" "pymdown-extensions>=10,<11" ;;
+              process3d) /opt/birdsbeak/venv/bin/pip install -q pytest ;;
+              decks) /opt/birdsbeak/venv/bin/pip install -q "mkdocs>=1.6,<2" "pymdown-extensions>=10,<11" ;;
             esac
-            /src/tests/run_all.sh --quick --part "$PART" --prefix /opt/open-tcad
+            /src/tests/run_all.sh --quick --part "$PART" --prefix /opt/birdsbeak
           '
       - name: Checks that need a compiler (none in the image)
         if: matrix.part == 'mesh'
@@ -93,8 +93,8 @@ jobs:
       - run: zstd -dc image.tar.zst | docker load
       - name: Start it with the Linux launcher
         env:
-          OPEN_TCAD_IMAGE: open-tcad:ci
-          OPEN_TCAD_VIEWER_TOKEN: wafer-fab-page-test
+          BIRDSBEAK_IMAGE: birdsbeak-tcad:ci
+          BIRDSBEAK_VIEWER_TOKEN: wafer-fab-page-test
           TCAD_PROJECTS: ${{ github.workspace }}/projects
         run: |
           python3 -m venv /tmp/pw && /tmp/pw/bin/pip install -q playwright
@@ -160,7 +160,10 @@ jobs:
       - id: meta
         uses: docker/metadata-action@v6
         with:
-          images: ghcr.io/${{ github.repository }}
+          # open_tcad: the image's name up to v0.46, still published for the launchers from then (until v0.49)
+          images: |
+            ghcr.io/${{ github.repository }}
+            ghcr.io/${{ github.repository_owner }}/open_tcad
           tags: |
             type=ref,event=branch
             type=ref,event=tag
@@ -170,4 +173,4 @@ jobs:
           TAGS: ${{ steps.meta.outputs.tags }}
         run: |
           zstd -dc image.tar.zst | docker load
-          for tag in $TAGS; do docker tag open-tcad:ci "$tag" && docker push "$tag"; done
+          for tag in $TAGS; do docker tag birdsbeak-tcad:ci "$tag" && docker push "$tag"; done

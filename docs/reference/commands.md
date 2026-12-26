@@ -3,7 +3,7 @@
 Auto-generated from `suprem4/src/data/suprem.key` by `docs/tools/gen_command_ref.py`.
 Covers **47 commands** (2 new commands and 235 new parameters tagged `NEW` relative to upstream SUPREM-IV.GS).
 
-> **Tip:** In Open TCAD Wafer Fab, most common commands can be inserted and edited through the process wizards. This reference documents the underlying card syntax for users editing decks directly.
+> **Tip:** In Bird's Beak TCAD Wafer Fab, most common commands can be inserted and edited through the process wizards. This reference documents the underlying card syntax for users editing decks directly.
 
 ## Command Index
 
@@ -1499,7 +1499,7 @@ Define a rectangular material region bounded by tagged mesh lines.
 
 ## `regrid`
 
-`NEW` in Open TCAD.
+`NEW` in Bird's Beak TCAD.
 
 Adaptively refine or coarsen the mesh using solution gradients or geometry-core remeshing.
 
@@ -1518,7 +1518,7 @@ Adaptively refine or coarsen the mesh using solution gradients or geometry-core 
 
 ## `remesh`
 
-`NEW` in Open TCAD.
+`NEW` in Bird's Beak TCAD.
 
 Rebuild or adapt the 2D mesh through the geometry core.
 

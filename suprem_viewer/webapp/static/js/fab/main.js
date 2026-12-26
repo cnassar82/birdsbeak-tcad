@@ -1,4 +1,4 @@
-// Open TCAD Wafer Fab: the process deck as cells (left) and the DOE wafer flow (right), row by row.
+// Bird's Beak TCAD Wafer Fab: the process deck as cells (left) and the DOE wafer flow (right), row by row.
 // The flow says what can vary ({{factor=default}} values, cell variants); the DOE panel chooses the
 // levels, variants, devices and pruned wafers, saved beside the deck as <deck>.fab.json.
 
@@ -445,7 +445,7 @@ function doePanel() {
     disabled: Boolean(state.geniusCores?.env),
     title: state.geniusCores?.env
       ? "Overridden by TCAD_GENIUS_CORES environment variable"
-      : "MPI processes per Genius run (global setting saved in ~/.config/open-tcad/settings.json)",
+      : "MPI processes per Genius run (global setting saved in ~/.config/birdsbeak/settings.json)",
   });
   geniusCoresInput.value = state.geniusCores ? String(state.geniusCores.cores) : "";
   geniusCoresInput.addEventListener("change", async () => {
@@ -461,7 +461,7 @@ function doePanel() {
       allRuns?.refresh();
     } catch (e) { toast(e.message, "error"); }
   });
-  // a limit of this computer, for all decks: saved in Open TCAD's settings, used from the next run on
+  // a limit of this computer, for all decks: saved in Bird's Beak TCAD's settings, used from the next run on
   const limitInput = (name, max, title) => {
     const input = h("input", { type: "number", min: 1, max, step: 1, class: "num", style: { width: "70px" }, title,
       value: state[name] ? String(state[name].limit) : "" });

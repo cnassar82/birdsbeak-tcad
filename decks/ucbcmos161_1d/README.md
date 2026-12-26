@@ -11,7 +11,7 @@ All four 1D vertical columns run from a single mask-driven `process.in` and shar
 
 ## How to run in Wafer Fab
 
-1. Launch **Open TCAD Wafer Fab** (`tcad-fab`).
+1. Launch **Bird's Beak TCAD Wafer Fab** (`tcad-fab`).
 2. Click **Examples… → UCB CMOS161 — 1D Calibration (SRP Profiles & NMOS C–V)** → **Copy and open**.
 3. Click **▶ Run wafers** to run all four 1D columns and the 1D NMOS C–V sweep (`genius/nmos_cap.inp`).
 4. Inspect results interactively:

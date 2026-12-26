@@ -1,6 +1,13 @@
 # What's New
 
-## Open TCAD v0.46 (in development)
+## Bird's Beak TCAD v0.47 (in development)
+
+- **New name:** Open TCAD is now **Bird's Beak TCAD**, after the tapered edge of a LOCOS oxide. SUPREM-IV, Genius and the commands (`tcad-fab`, `suprem4`, `tcad-selftest`) keep their names.
+- **Existing installations:** `./install.sh --update` updates them where they are, and saved runs stay valid. A full installation goes to `~/birdsbeak`; after it, you can delete `~/open-tcad`.
+- **Your projects and settings are kept**, also with Docker. Environment variables now start with `BIRDSBEAK_`; the old `OPEN_TCAD_` names still work.
+- **New addresses:** the repository is `cnassar82/birdsbeak-tcad` (the old address leads there), the Docker image `ghcr.io/cnassar82/birdsbeak-tcad`, and this site `cnassar82.github.io/birdsbeak-tcad`. The old image name gets new versions until v0.49.
+
+## Open TCAD v0.46
 
 - **RIT 100 nm CMOS now reproduces RIT's own simulation** with the models and default parameters of Athena and Atlas, and compares with the thesis instead of the slides. The PMOS matches: 63 µA/µm at 1.2 V against 62, threshold −0.613 V against −0.586 V. The NMOS gives 216 µA/µm against 299; more than half of the difference comes from the coarse surface mesh of the thesis' NMOS deck.
 - **Correction to v0.45:** the 316 µA/µm of this example's NMOS did not mean a match. The transient enhanced diffusion of its extensions used a damage factor fitted at much smaller doses, which made the channel too short.
@@ -27,7 +34,7 @@
 
 ### Packaging and manual
 
-- **PDF manual:** attached to every [release](https://github.com/cnassar82/Open_TCAD/releases) on GitHub.
+- **PDF manual:** attached to every [release](https://github.com/cnassar82/birdsbeak-tcad/releases) on GitHub.
 - **macOS launcher:** tested for the first time, on an Intel Mac. Apple Silicon and Docker Desktop on a Mac are not tested.
 - **Meshing:** the manual explains when to [keep the grid](meshing.md#keep-the-grid-method-keepgrid), with measured examples.
 
@@ -47,7 +54,7 @@
 
 - **SUPREM-IV:** implants, deposits and mesh rebuilds keep their dose on every mesh; oxide at rest no longer swallows dopant and growing oxide takes up its full share; anneals written as temperature steps no longer flood the wafer with interstitials; a failed step stops the run.
 - **Genius:** impact ionization was too weak, so breakdown voltages came out too high; the curve tracer follows the current through breakdown; every channel gets the same device mesh.
-- The [changelog](https://github.com/cnassar82/Open_TCAD/blob/main/CHANGELOG.md) has the details and numbers.
+- The [changelog](https://github.com/cnassar82/birdsbeak-tcad/blob/main/CHANGELOG.md) has the details and numbers.
 
 ### Docker
 

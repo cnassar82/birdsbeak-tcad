@@ -1,5 +1,5 @@
 {
-  "name": "open-tcad-editor-bundle",
+  "name": "birdsbeak-editor-bundle",
   "private": true,
   "description": "Builds static/vendor/codemirror.js, the code editor of the Wafer Fab page (see README.md)",
   "scripts": {

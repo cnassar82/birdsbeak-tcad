@@ -1,6 +1,6 @@
 # GUI Walkthrough: Building UCB CMOS161 (NMOS $L = 0.4\,\mu\text{m}$) from Scratch
 
-This tutorial walks through building the **UCB CMOS161** 0.35 µm twin-well LOCOS CMOS process flow for the **$L = 0.4\,\mu\text{m}$ NMOS** device (`NMOS_L04`) completely from scratch inside the **Open TCAD Wafer Fab (`tcad-fab`)** GUI — using the built-in dialogs and wizards throughout, without leaving the GUI to edit files.
+This tutorial walks through building the **UCB CMOS161** 0.35 µm twin-well LOCOS CMOS process flow for the **$L = 0.4\,\mu\text{m}$ NMOS** device (`NMOS_L04`) completely from scratch inside the **Bird's Beak TCAD Wafer Fab (`tcad-fab`)** GUI — using the built-in dialogs and wizards throughout, without leaving the GUI to edit files.
 
 The values in the text are those of the shipped deck, `decks/ucbcmos161/process.in`, as recalibrated on 23 December 2026. The pictures are older and may show other numbers in the same dialogs.
 

@@ -1,6 +1,6 @@
 # Settings & Advanced Options
 
-**Settings…** in the Design section of the Wafer Fab's DOE panel sets the SUPREM-IV options and run limits, without shell environment variables. Settings are stored in `$XDG_CONFIG_HOME/open-tcad/settings.json` (typically `~/.config/open-tcad/settings.json`).
+**Settings…** in the Design section of the Wafer Fab's DOE panel sets the SUPREM-IV options and run limits, without shell environment variables. Settings are stored in `$XDG_CONFIG_HOME/birdsbeak/settings.json` (typically `~/.config/birdsbeak/settings.json`).
 
 ## Curated SUPREM-IV Options in Settings
 

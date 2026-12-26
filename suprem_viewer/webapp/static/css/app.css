@@ -1,4 +1,4 @@
-/* Open TCAD Viewer: dark and light themes through CSS variables. */
+/* Bird's Beak TCAD Viewer: dark and light themes through CSS variables. */
 :root, [data-theme="dark"] {
   --bg: #0f1218; --bg2: #151a22; --bg3: #1c222c; --line: #2a3240; --line2: #364052;
   --fg: #e5e9f0; --fg2: #aab3c2; --muted: #7d8799; --accent: #38bdf8; --accent2: #0ea5e9;
@@ -40,7 +40,7 @@ input[type=range] { padding: 0; border: none; background: none; accent-color: va
 .muted { color: var(--muted); } .small { font-size: 11.5px; } .pad { padding: 8px 10px; }
 
 #top { grid-area: top; display: flex; align-items: center; gap: 10px; padding: 0 10px; background: var(--bg2); border-bottom: 1px solid var(--line); }
-.brand { font-weight: 650; letter-spacing: 0.2px; } .logo { color: var(--accent); }
+.brand { font-weight: 650; letter-spacing: 0.2px; white-space: nowrap; } .logo { height: 1.5em; vertical-align: -0.4em; margin-right: 2px; }
 .spacer { flex: 1; }
 #offline { display: none; color: var(--danger); font-size: 12px; }
 body.offline #offline { display: inline; }

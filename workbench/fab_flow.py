@@ -696,7 +696,7 @@ def _stat_id(path: Path) -> str:
 def engine_identity() -> str:
     """What identifies the SUPREM4 build and runtime data a run would use: the launcher, and the
     executable and data files it starts, in a source tree (suprem4/build/latest or SUPREM4_BUILD,
-    see tools/launch_suprem4.sh) or an installation (PREFIX/share/open-tcad/suprem4, see install.sh).
+    see tools/launch_suprem4.sh) or an installation (PREFIX/share/birdsbeak/suprem4, see install.sh).
     A rebuild changes their size or time stamp, so cached nodes of the old build are not reused."""
     launcher = tcad_paths.suprem4()
     parts = [_stat_id(launcher)]
@@ -704,8 +704,10 @@ def engine_identity() -> str:
     build = Path(os.environ.get("SUPREM4_BUILD") or source / "build" / "latest")
     if not build.is_absolute():
         build = source / build
-    installed = Path(launcher).resolve().parent.parent / "share" / "open-tcad" / "suprem4"
-    for folder, program in ((build, "src/suprem4"), (installed, "bin/suprem4")):
+    share = Path(launcher).resolve().parent.parent / "share"
+    # an installation made under the suite's old name keeps its folder, and so its saved runs, on install.sh --update
+    installed = [(share / name / "suprem4", "bin/suprem4") for name in ("birdsbeak", tcad_paths.OLD_NAME)]
+    for folder, program in ((build, "src/suprem4"), *installed):
         if not (folder / program).exists():
             continue
         for relative in (program, "data/suprem.uk", "data/modelrc", "data/sup4gs.imp",

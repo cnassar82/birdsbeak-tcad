@@ -367,7 +367,7 @@ def load_card_note(card_name: str) -> str:
 def render_man_page(card: Card) -> str:
     lines = [
         f"NAME",
-        f"    {card.name}" + ("  [NEW in Open TCAD]" if card.is_new else ""),
+        f"    {card.name}" + ("  [NEW in Bird's Beak TCAD]" if card.is_new else ""),
         "",
         "SYNOPSIS",
         f"    {card.description}",
@@ -390,11 +390,11 @@ def render_man_page(card: Card) -> str:
 
 def render_index_man(cards: list[Card]) -> str:
     lines = [
-        "OPEN TCAD SUPREM-IV ONLINE HELP",
+        "BIRD'S BEAK TCAD SUPREM-IV ONLINE HELP",
         "================================",
         "",
         "Type `man <command>` for detailed parameters of any command below.",
-        "Commands tagged [NEW] were added in the Open TCAD fork.",
+        "Commands tagged [NEW] were added in the Bird's Beak TCAD fork.",
         "",
     ]
     for card in sorted(cards, key=lambda c: c.name.lower()):
@@ -413,7 +413,7 @@ def render_markdown(cards: list[Card]) -> str:
         "Auto-generated from `suprem4/src/data/suprem.key` by `docs/tools/gen_command_ref.py`.",
         f"Covers **{len(cards)} commands** ({new_cards} new commands and {new_params} new parameters tagged `NEW` relative to upstream SUPREM-IV.GS).",
         "",
-        "> **Tip:** In Open TCAD Wafer Fab, most common commands can be inserted and edited through the process wizards. This reference documents the underlying card syntax for users editing decks directly.",
+        "> **Tip:** In Bird's Beak TCAD Wafer Fab, most common commands can be inserted and edited through the process wizards. This reference documents the underlying card syntax for users editing decks directly.",
         "",
         "## Command Index",
         "",
@@ -431,7 +431,7 @@ def render_markdown(cards: list[Card]) -> str:
         lines.append(f"## `{card.name}`")
         lines.append("")
         if card.is_new:
-            lines.append("`NEW` in Open TCAD.")
+            lines.append("`NEW` in Bird's Beak TCAD.")
             lines.append("")
         lines.append(card.description)
         lines.append("")

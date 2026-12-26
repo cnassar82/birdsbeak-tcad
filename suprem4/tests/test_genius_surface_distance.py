@@ -9,7 +9,7 @@ it was never found, the nodes at it got the distance to another surface, and the
 
 Here a silicon block with a shallow oxide step in its lower face, whose upper face the mesh generator lists first.
 
-Uses PREFIX/lib/genius (OPEN_TCAD_PREFIX) or Genius-TCAD-Open/build/install.
+Uses PREFIX/lib/genius (BIRDSBEAK_PREFIX) or Genius-TCAD-Open/build/install.
 """
 from pathlib import Path
 import sys

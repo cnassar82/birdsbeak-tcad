@@ -10,7 +10,7 @@ Bulk n- and p-FinFETs simulated in 3D from process to $I_D$–$V_G$, after M. Pe
 
 ## How to run
 
-1. Launch **Open TCAD Wafer Fab** (`tcad-fab`) and open `process.in`.
+1. Launch **Bird's Beak TCAD Wafer Fab** (`tcad-fab`) and open `process.in`.
 2. Click **▶ Run wafers**. The 3D process takes one to two minutes per device. The whole run, with the $I_D$–$V_G$ curves of both devices in 0.05 V steps, took 41 minutes on a four-core GitHub runner. Genius uses about 0.9 GB per device.
 3. Click **📄 Report** for the HTML report with the thesis curves overlaid.
 

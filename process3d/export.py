@@ -1,4 +1,4 @@
-"""VTU output of 3D process structures (hexahedra), readable by the Open TCAD 3D viewer."""
+"""VTU output of 3D process structures (hexahedra), readable by the Bird's Beak TCAD 3D viewer."""
 from __future__ import annotations
 
 import base64

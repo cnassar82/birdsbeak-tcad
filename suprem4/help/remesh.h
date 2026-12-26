@@ -1,5 +1,5 @@
 NAME
-    remesh  [NEW in Open TCAD]
+    remesh  [NEW in Bird's Beak TCAD]
 
 SYNOPSIS
     Rebuild or adapt the 2D mesh through the geometry core.

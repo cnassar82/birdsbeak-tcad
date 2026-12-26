@@ -32,7 +32,7 @@ The thesis values are read from its curves. Its Table 2 gives swings of 108 and 
 
 The report shows all 17 line profiles of the thesis next to ours, and a section *What we learned* with the tests behind these statements.
 
-## How to run in Open TCAD Wafer Fab
+## How to run in Bird's Beak TCAD Wafer Fab
 
 1. Choose **Examples → RIT 100 nm Advanced CMOS**: `process.in` opens with `nmos` and `pmos` selected.
 2. Click **▶ Run wafers**: each device runs the SUPREM-IV process and the Genius tests of `genius/<nmos|pmos>.inp`.

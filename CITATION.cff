@@ -1,10 +1,10 @@
 cff-version: 1.2.0
-title: "Open TCAD: Modernized SUPREM-IV, Genius, and Wafer Fab Browser GUI"
-message: "If you use Open TCAD in your research or teaching, please cite it using this metadata."
+title: "Bird's Beak TCAD: Modernized SUPREM-IV, Genius, and Wafer Fab Browser GUI"
+message: "If you use Bird's Beak TCAD in your research or teaching, please cite it using this metadata."
 type: software
 version: "0.45.0"
 date-released: "2026-12-24"
-repository-code: "https://github.com/cnassar82/Open_TCAD"
+repository-code: "https://github.com/cnassar82/birdsbeak-tcad"
 license: GPL-3.0
 authors:
   - family-names: Nassar

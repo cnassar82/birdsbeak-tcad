@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Open TCAD release verification runner.
+# Bird's Beak TCAD release verification runner.
 #
 #   ./tests/run_all.sh --quick [--part NAME]... [--python PYTHON] [--prefix DIR]
 #
@@ -61,6 +61,7 @@ for t in \
     suprem4/tests/test_run_guard.py \
     suprem4/tests/test_run_status.py \
     suprem4/tests/test_transfer_metrics.py \
+    suprem4/tests/test_suite_name.py \
     suprem4/tests/test_fab.py
 do
     echo "  run  $t"
@@ -94,7 +95,8 @@ for t in run_macros run_deposit_dose run_device_mesh_rows run_deposition_spacing
         run_deposition_spacing|run_deposit_etch_identity|run_etch_buffer_regression|run_native_seed_loops)
             "$PY" "$ROOT/suprem4/tests/$t.py" --binary "$SUPREM_BIN" --output "$MESH_OUT/$t" ;;
         run_rit_locos_strip)   # reads the data files beside the executable; an installed suprem4 is a launcher
-            real="$(dirname "$SUPREM_BIN")/../share/open-tcad/suprem4/bin/suprem4"
+            real="$(dirname "$SUPREM_BIN")/../share/birdsbeak/suprem4/bin/suprem4"
+            [ -x "$real" ] || real="$(dirname "$SUPREM_BIN")/../share/open-tcad/suprem4/bin/suprem4"   # up to v0.46
             [ -x "$real" ] || real="$SUPREM_BIN"
             "$PY" "$ROOT/suprem4/tests/$t.py" --binary "$real" ;;
         *)  "$PY" "$ROOT/suprem4/tests/$t.py" --binary "$SUPREM_BIN" ;;
@@ -146,15 +148,15 @@ fi
 if part genius; then
 step "2e. Genius regressions"
 echo "  run  suprem4/tests/test_genius_3d_prism.py (3D PRISM6_FVM + TIF3D + STI extrusion)"
-OPEN_TCAD_PREFIX="$PREFIX" "$PY" "$ROOT/suprem4/tests/test_genius_3d_prism.py"
+BIRDSBEAK_PREFIX="$PREFIX" "$PY" "$ROOT/suprem4/tests/test_genius_3d_prism.py"
 echo "  run  suprem4/tests/test_genius_quantum.py (density gradient, HfO2, band-to-band tunneling)"
-OPEN_TCAD_PREFIX="$PREFIX" "$PY" "$ROOT/suprem4/tests/test_genius_quantum.py"
+BIRDSBEAK_PREFIX="$PREFIX" "$PY" "$ROOT/suprem4/tests/test_genius_quantum.py"
 echo "  run  suprem4/tests/test_genius_breakdown.py (impact ionization, curve tracer, breakdown voltage)"
-OPEN_TCAD_PREFIX="$PREFIX" "$PY" "$ROOT/suprem4/tests/test_genius_breakdown.py"
+BIRDSBEAK_PREFIX="$PREFIX" "$PY" "$ROOT/suprem4/tests/test_genius_breakdown.py"
 echo "  run  suprem4/tests/test_genius_surface_distance.py (distance to the silicon surface)"
-OPEN_TCAD_PREFIX="$PREFIX" "$PY" "$ROOT/suprem4/tests/test_genius_surface_distance.py"
+BIRDSBEAK_PREFIX="$PREFIX" "$PY" "$ROOT/suprem4/tests/test_genius_surface_distance.py"
 echo "  run  suprem4/tests/test_genius_stress.py (mechanical stress)"
-OPEN_TCAD_PREFIX="$PREFIX" "$PY" "$ROOT/suprem4/tests/test_genius_stress.py"
+BIRDSBEAK_PREFIX="$PREFIX" "$PY" "$ROOT/suprem4/tests/test_genius_stress.py"
 
 fi
 
@@ -195,11 +197,11 @@ step "4. Reference schema validation"
 step "5. Command reference, help pages, and MkDocs check"
 "$PY" "$ROOT/docs/tools/gen_command_ref.py" --check
 if command -v mkdocs >/dev/null 2>&1; then
-    (cd "$ROOT" && mkdocs build --strict -d /tmp/open-tcad-mkdocs-check)
-    rm -rf /tmp/open-tcad-mkdocs-check
+    (cd "$ROOT" && mkdocs build --strict -d /tmp/birdsbeak-mkdocs-check)
+    rm -rf /tmp/birdsbeak-mkdocs-check
 elif [ -n "$PREFIX" ] && [ -x "$PREFIX/venv/bin/mkdocs" ]; then
-    (cd "$ROOT" && "$PREFIX/venv/bin/mkdocs" build --strict -d /tmp/open-tcad-mkdocs-check)
-    rm -rf /tmp/open-tcad-mkdocs-check
+    (cd "$ROOT" && "$PREFIX/venv/bin/mkdocs" build --strict -d /tmp/birdsbeak-mkdocs-check)
+    rm -rf /tmp/birdsbeak-mkdocs-check
 else
     echo "  skip  mkdocs not installed in PATH"
 fi

@@ -62,7 +62,7 @@ suprem4/experiments/
 Genius-TCAD-Open/home/
 output/
 literature/
-docs/open-tcad-manual.pdf
+docs/*-manual.pdf
 site/
 
 # Local validation fit runs (removed from the repo in v0.1; outputs only)

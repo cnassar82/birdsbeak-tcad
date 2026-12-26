@@ -421,7 +421,7 @@ def check_one_run_per_deck(tmp: Path):
 def check_sigterm_stops_the_simulators(tmp: Path):
     """Ending the viewer's server with SIGTERM (a stopped service, a closed session) stops its SUPREM4 runs."""
     deck = project(tmp, "sigterm", DECK.replace("diffuse time=10 temp=950", "\n".join(["diffuse time=30 temp=1000 weto2"] * 25)))
-    env = dict(os.environ, OPEN_TCAD_WEBGL_HOST="127.0.0.1", XDG_CACHE_HOME=str(tmp / "cache"), XDG_CONFIG_HOME=str(tmp / "config"))
+    env = dict(os.environ, BIRDSBEAK_WEBGL_HOST="127.0.0.1", XDG_CACHE_HOME=str(tmp / "cache"), XDG_CONFIG_HOME=str(tmp / "config"))
     code = ("import sys, json; sys.path[:0] = [r'%s', r'%s']; import server\n"
             "app = server.App(); server.serve(app=app, ready=lambda url: print(url, app.token, flush=True))"
             % (ROOT / "suprem_viewer" / "webapp", ROOT / "workbench"))

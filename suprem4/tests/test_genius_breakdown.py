@@ -9,7 +9,7 @@ cm^-3) against the ionization integral of the same Valdinoci coefficients (deple
 3. A forward diode, from leakage to the stop current.
 4. BBT=hurkx is refused by the solvers that do not have it.
 
-Uses PREFIX/lib/genius (OPEN_TCAD_PREFIX) or Genius-TCAD-Open/build/install.
+Uses PREFIX/lib/genius (BIRDSBEAK_PREFIX) or Genius-TCAD-Open/build/install.
 """
 from concurrent.futures import ThreadPoolExecutor
 from math import exp, log, sqrt

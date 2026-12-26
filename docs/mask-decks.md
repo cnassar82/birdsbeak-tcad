@@ -1,6 +1,6 @@
 # Mask-Driven Process Decks
 
-Traditional 2D process simulation required maintaining separate hand-coded decks for NMOS, PMOS, every gate length, and every monitor structure. Open TCAD's **mask-driven deck** workflow lets you write the fabrication sequence **once** in `process.in` and derive every device — 1D points, 2D cuts, and experimental 2.5D/3D devices — automatically from a GDSII layout.
+Traditional 2D process simulation required maintaining separate hand-coded decks for NMOS, PMOS, every gate length, and every monitor structure. Bird's Beak TCAD's **mask-driven deck** workflow lets you write the fabrication sequence **once** in `process.in` and derive every device — 1D points, 2D cuts, and experimental 2.5D/3D devices — automatically from a GDSII layout.
 
 ## How It Works
 

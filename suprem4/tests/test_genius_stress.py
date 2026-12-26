@@ -7,7 +7,7 @@ stressed silicon bar along x of a (100) wafer (y down), whose answers are known 
 2. Band edges: Bir and Pikus' shifts, the split valence band with its square root and tensor shear strain.
 3. Velocity saturation: PI.SATN is the share of the mobility change that the saturated current keeps.
 
-Uses PREFIX/lib/genius (OPEN_TCAD_PREFIX) or Genius-TCAD-Open/build/install.
+Uses PREFIX/lib/genius (BIRDSBEAK_PREFIX) or Genius-TCAD-Open/build/install.
 """
 from pathlib import Path
 import sys

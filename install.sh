@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Open TCAD installer: builds SUPREM-IV and Genius from this source tree and installs the Wafer Fab.
+# Bird's Beak TCAD installer: builds SUPREM-IV and Genius from this source tree and installs the Wafer Fab.
 #
 #   ./install.sh [--prefix DIR] [--projects DIR] [--jobs N] [--deps print|install|skip] [--no-genius]
 #                [--no-gui] [--with-vtk DIR] [--python PYTHON] [--no-desktop] [--no-selftest]
@@ -11,7 +11,7 @@
 set -euo pipefail
 
 SRC=$(cd -- "$(dirname -- "$0")" && pwd)
-PREFIX="$HOME/open-tcad"
+PREFIX=""
 PROJECTS="$HOME/tcad_projects"
 JOBS=$(nproc 2>/dev/null || echo 2)
 DEPS=print
@@ -43,22 +43,33 @@ while [ $# -gt 0 ]; do
     esac
 done
 case $DEPS in print|install|skip) ;; *) echo "--deps must be print, install or skip" >&2; exit 1 ;; esac
+# Up to v0.46 the suite was called Open TCAD: PREFIX was ~/open-tcad, with its files in share/open-tcad.
+# --update keeps those folders: the saved runs of a project belong to the simulator at its path.
+OLD_PREFIX="$HOME/open-tcad"
+if [ -z "$PREFIX" ]; then
+    PREFIX="$HOME/birdsbeak"
+    if [ "$UPDATE" = 1 ] && [ ! -d "$PREFIX/share" ] && [ -d "$OLD_PREFIX/share" ]; then PREFIX=$OLD_PREFIX; fi
+fi
 PREFIX=$(mkdir -p "$PREFIX" && cd "$PREFIX" && pwd)
+SHARE_NAME=birdsbeak
+if [ "$UPDATE" = 1 ] && [ ! -d "$PREFIX/share/birdsbeak" ] && [ -d "$PREFIX/share/open-tcad" ]; then
+    SHARE_NAME=open-tcad
+fi
+SHARE="$PREFIX/share/$SHARE_NAME"
 # --update keeps the projects folder of the installation unless --projects is given
-if [ "$UPDATE" = 1 ] && [ "$PROJECTS_SET" = 0 ] && [ -f "$PREFIX/share/open-tcad/install.json" ]; then
+if [ "$UPDATE" = 1 ] && [ "$PROJECTS_SET" = 0 ] && [ -f "$SHARE/install.json" ]; then
     PROJECTS=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("projects") or "")' \
-                   "$PREFIX/share/open-tcad/install.json" 2>/dev/null || true)
+                   "$SHARE/install.json" 2>/dev/null || true)
     [ -n "$PROJECTS" ] || PROJECTS="$HOME/tcad_projects"
 fi
 # Create the persistent projects directory without touching any existing projects inside it.
 PROJECTS=$(mkdir -p "$PROJECTS" && cd "$PROJECTS" && pwd)
-SHARE="$PREFIX/share/open-tcad"
 step() { printf '\n==> %s\n' "$*"; }
 fail() { printf '\nInstallation stopped: %s\n' "$*" >&2; exit 1; }
 if [ "$UPDATE" = 1 ]; then
     # --update: keep the installed SUPREM-IV and Genius builds; install everything else again
     [ -x "$SHARE/suprem4/bin/suprem4" ] && [ -x "$PREFIX/bin/suprem4" ] ||
-        fail "there is no Open TCAD installation in $PREFIX to update: run ./install.sh without --update."
+        fail "there is no Bird's Beak TCAD installation in $PREFIX to update: run ./install.sh without --update."
     [ "$GUI" = 1 ] || fail "--update installs the Wafer Fab; it cannot be used with --no-gui."
     if [ -d "$PREFIX/lib/genius" ]; then GENIUS=1; else GENIUS=0; fi
 fi
@@ -135,7 +146,7 @@ mkdir -p "$SHARE/suprem4/help"
 cat > "$PREFIX/bin/suprem4" <<'EOF'
 #!/bin/sh
 # SUPREM-IV with the data files of this installation (the Wafer Fab runs it; see INSTALL.md).
-root=$(CDPATH= cd -- "$(dirname -- "$0")/../share/open-tcad/suprem4" && pwd)
+root=$(CDPATH= cd -- "$(dirname -- "$0")/../share/birdsbeak/suprem4" && pwd)
 SUPREM4_HOME=$root
 SUP4KEYFILE="$root/data/suprem.uk"; KEYFILE=$SUP4KEYFILE
 SUP4MODELRC="$root/data/modelrc"
@@ -222,10 +233,11 @@ fi
 rm -f "$PREFIX/bin/tcad-workbench"     # the Tk workbench of releases up to v0.4: the Wafer Fab replaced it
 cat > "$PREFIX/bin/tcad-fab" <<'EOF'
 #!/bin/sh
-# Start the Open TCAD Wafer Fab in the browser: tcad-fab [DECK]
+# Start the Bird's Beak TCAD Wafer Fab in the browser: tcad-fab [DECK]
 prefix=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-exec "$prefix/venv/bin/python" "$prefix/share/open-tcad/suprem_viewer/webapp/server.py" --fab "$@"
+exec "$prefix/venv/bin/python" "$prefix/share/@SHARE_NAME@/suprem_viewer/webapp/server.py" --fab "$@"
 EOF
+sed -i "s|@SHARE_NAME@|$SHARE_NAME|" "$PREFIX/bin/tcad-fab"
 chmod 755 "$PREFIX/bin/tcad-fab"
 install -m 755 "$SRC/packaging/tcad-selftest" "$PREFIX/bin/tcad-selftest"
 sed -i "1s|.*|#!$PREFIX/venv/bin/python|" "$PREFIX/bin/tcad-selftest"
@@ -233,9 +245,12 @@ sed -i "1s|.*|#!$PREFIX/venv/bin/python|" "$PREFIX/bin/tcad-selftest"
 if [ "$DESKTOP" = 1 ]; then
     apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
     mkdir -p "$apps" "$SHARE/icons"
-    cp "$SRC/packaging/open-tcad.svg" "$SHARE/icons/open-tcad.svg"
-    if grep -qsF "Exec=$PREFIX/bin/tcad-workbench" "$apps/open-tcad.desktop"; then rm -f "$apps/open-tcad.desktop"; fi
-    sed -e "s|@PREFIX@|$PREFIX|g" "$SRC/packaging/open-tcad-fab.desktop" > "$apps/open-tcad-fab.desktop"
+    cp "$SRC/packaging/birdsbeak.svg" "$SHARE/icons/birdsbeak.svg"
+    # this installation's menu entries under the old name: the Wafer Fab's, and the Tk workbench's (up to v0.4)
+    for entry in open-tcad-fab.desktop:tcad-fab open-tcad.desktop:tcad-workbench; do
+        if grep -qsxF "Exec=$PREFIX/bin/${entry#*:}" "$apps/${entry%%:*}"; then rm -f "$apps/${entry%%:*}"; fi
+    done
+    sed -e "s|@PREFIX@|$PREFIX|g; s|@SHARE@|$SHARE|g" "$SRC/packaging/birdsbeak-fab.desktop" > "$apps/birdsbeak-fab.desktop"
     command -v update-desktop-database >/dev/null && update-desktop-database "$apps" 2>/dev/null || true
 fi
 
@@ -245,10 +260,17 @@ if [ "$SELFTEST" = 1 ]; then
 fi
 fi
 
+# a full installation over one from before the renaming: everything in the old folder is now in $SHARE
+if [ "$UPDATE" = 0 ] && [ "$GUI" = 1 ]; then rm -rf "${PREFIX:?}/share/open-tcad"; fi
+
 step "Done"
+if [ "$PREFIX" != "$OLD_PREFIX" ] && [ -d "$OLD_PREFIX/share/open-tcad" ]; then
+    echo "$OLD_PREFIX still holds an installation from before the suite was renamed (it was Open TCAD)."
+    echo "Nothing here uses it any more; delete that folder when you no longer need it."
+fi
 echo "Projects directory: $PROJECTS"
 if [ "$GUI" = 1 ]; then
-    echo "Start Open TCAD Wafer Fab from your applications menu or with (it opens in your browser):"
+    echo "Start Bird's Beak TCAD Wafer Fab from your applications menu or with (it opens in your browser):"
     echo "  $PREFIX/bin/tcad-fab"
     echo "Then choose Examples to open one of the example projects."
 fi

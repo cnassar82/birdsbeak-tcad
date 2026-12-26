@@ -8,14 +8,14 @@ API; numpy arrays travel as one binary container per request:
 and the header lists every array's name, dtype, shape and byte offset.
 
 One server serves every browser window. `ensure_server()` reuses a running one (its port is kept in
-~/.cache/open_tcad/viewer.json), so opening a file from the workbench while the viewer is open
+~/.cache/birdsbeak/viewer.json), so opening a file from the workbench while the viewer is open
 shows it in a new window of the same viewer. The server stops by itself once no window has
 pinged it for IDLE_SECONDS (a window pings every 10 s).
 
-Docker: OPEN_TCAD_WEBGL_HOST=0.0.0.0 and OPEN_TCAD_WEBGL_PORT=8765 (published with -p) as before.
+Docker: BIRDSBEAK_WEBGL_HOST=0.0.0.0 and BIRDSBEAK_WEBGL_PORT=8765 (published with -p) as before.
 
 Access: the API reads and lists files, so every API call must carry the user's secret token
-(X-OTV header; kept in ~/.cache/open_tcad/viewer_token, mode 600). The page learns it from the
+(X-OTV header; kept in ~/.cache/birdsbeak/viewer_token, mode 600). The page learns it from the
 address the launcher opens (#t=..., a fragment) and keeps it in the browser's storage for this origin. On a
 loopback address the Host header must name the loopback host and port (no DNS rebinding), and an
 Origin header, when sent, must match the Host.
@@ -48,9 +48,15 @@ sys.path.insert(0, str(_HERE))
 import model  # noqa: E402
 from fabapi import FabAPI  # noqa: E402
 
+
+def _env(name: str, default: str = "") -> str:
+    """The environment variable BIRDSBEAK_<name>, or OPEN_TCAD_<name>, its name up to v0.46."""
+    return os.environ.get("BIRDSBEAK_" + name) or os.environ.get("OPEN_TCAD_" + name) or default
+
+
 STATIC = _HERE / "static"
-STATE_FILE = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache")) / "open_tcad" / "viewer.json"
-IDLE_SECONDS = float(os.environ.get("OPEN_TCAD_VIEWER_IDLE", "120"))
+STATE_FILE = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache")) / "birdsbeak" / "viewer.json"
+IDLE_SECONDS = float(_env("VIEWER_IDLE", "120"))
 TOKEN_FILE = STATE_FILE.parent / "viewer_token"
 API_HEADER = "X-OTV"          # every API call carries the token in it (a custom header: CORS preflight)
 MAX_BODY = 16 << 20
@@ -75,12 +81,12 @@ def user_token() -> str:
     global _TOKEN
     if _TOKEN:
         return _TOKEN
-    env_tok = os.environ.get("OPEN_TCAD_VIEWER_TOKEN", "").strip()
+    env_tok = _env("VIEWER_TOKEN").strip()
     if len(env_tok) >= 16:
         _TOKEN = env_tok
         return _TOKEN
     if env_tok:
-        print("OPEN_TCAD_VIEWER_TOKEN needs at least 16 characters: ignored, use the address printed below.",
+        print("BIRDSBEAK_VIEWER_TOKEN needs at least 16 characters: ignored, use the address printed below.",
               file=sys.stderr, flush=True)
     tok = _read_token()
     if tok is None:
@@ -390,7 +396,7 @@ def make_handler(app: App):
         protocol_version = "HTTP/1.1"
 
         def log_message(self, fmt, *args):
-            if os.environ.get("OPEN_TCAD_VIEWER_LOG"):
+            if _env("VIEWER_LOG"):
                 sys.stderr.write("viewer: " + fmt % args + "\n")
 
         def _send(self, status, ctype, data: bytes, extra=None):
@@ -424,7 +430,7 @@ def make_handler(app: App):
             if url.path.startswith("/api/"):
                 if not hmac.compare_digest(self.headers.get(API_HEADER) or "", app.token):
                     self.close_connection = True
-                    return self._json(403, {"error": "missing or wrong viewer token (reopen the viewer from Open TCAD)"})
+                    return self._json(403, {"error": "missing or wrong viewer token (reopen the viewer from Bird's Beak TCAD)"})
                 q = {k: v[-1] for k, v in urllib.parse.parse_qs(url.query).items()}
                 body = {}
                 try:
@@ -481,10 +487,10 @@ class _Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
 
 def serve(*, host=None, port=None, idle=True, ready=None, app=None):
     """Run the server (blocking). ready(url) is called once it listens."""
-    host = host or os.environ.get("OPEN_TCAD_WEBGL_HOST", "127.0.0.1").strip() or "127.0.0.1"
+    host = host or _env("WEBGL_HOST", "127.0.0.1").strip() or "127.0.0.1"
     if port is None:
         try:
-            port = int(os.environ.get("OPEN_TCAD_WEBGL_PORT", "0"))
+            port = int(_env("WEBGL_PORT", "0"))
         except ValueError:
             port = 0
     app = app or App()
@@ -595,7 +601,7 @@ def launch(path: str | None = None, initial_dir: str | None = None, *, open_brow
     view: first look of the structure (field, log, abs, mesh, junction, depletion, contours, vmin,
     vmax, y_stretch), as the command line options give it."""
     base = running_server()
-    host = os.environ.get("OPEN_TCAD_WEBGL_HOST", "127.0.0.1").strip()
+    host = _env("WEBGL_HOST", "127.0.0.1").strip()
     if base:
         target = page_url(base, path, initial_dir, view, fab=fab)
         shown = False
@@ -606,18 +612,18 @@ def launch(path: str | None = None, initial_dir: str | None = None, *, open_brow
             except OSError:
                 shown = False
         if shown:
-            print(f"Open TCAD viewer: shown in the open viewer window ({base})", flush=True)
+            print(f"Bird's Beak TCAD viewer: shown in the open viewer window ({base})", flush=True)
             return 0
         if open_browser and host not in ("0.0.0.0", "::"):
             _open_browser(target)               # a tab in the browser's window, not a new window
-        print(f"Open TCAD viewer: {target}", flush=True)
+        print(f"Bird's Beak TCAD viewer: {target}", flush=True)
         return 0
 
     app = App()
 
     def ready(url):
         target = page_url(url, path, initial_dir, view, token=app.token, fab=fab)
-        print(f"Open TCAD viewer: {target}", flush=True)
+        print(f"Bird's Beak TCAD viewer: {target}", flush=True)
         if open_browser and host not in ("0.0.0.0", "::"):
             threading.Thread(target=_open_browser, args=(target,), daemon=True).start()
 
@@ -627,7 +633,7 @@ def launch(path: str | None = None, initial_dir: str | None = None, *, open_brow
 
 def main(argv=None):
     import argparse
-    p = argparse.ArgumentParser(description="Open TCAD structure and curve viewer (browser)")
+    p = argparse.ArgumentParser(description="Bird's Beak TCAD structure and curve viewer (browser)")
     p.add_argument("path", nargs="?")
     p.add_argument("--initial-dir")
     p.add_argument("--no-browser", action="store_true")

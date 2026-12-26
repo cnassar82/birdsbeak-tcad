@@ -2809,7 +2809,7 @@ def launch_gui(
                 import webgl_3d
             url, _ = webgl_3d.launch_webgl_viewer(structure_3d, open_browser=True, block=False)
             status.set(f"Opened interactive 60 FPS WebGL 2.5D viewer at {url}")
-            if os.environ.get("OPEN_TCAD_WEBGL_HOST") == "0.0.0.0":
+            if webgl_3d.env("WEBGL_HOST") == "0.0.0.0":
                 try:
                     root.clipboard_clear()
                     root.clipboard_append(url)

@@ -4,9 +4,9 @@ Each item is looked up in this order:
 
 1. an environment variable (for tests and expert use; users never need one),
 2. the user's settings, written by the Wafer Fab's Settings dialog
-   (``$XDG_CONFIG_HOME/open-tcad/settings.json``),
-3. an installed tree: ``PREFIX/bin`` beside ``PREFIX/share/open-tcad`` (and
-   ``PREFIX/share/open-tcad/install.json`` written by ``install.sh``),
+   (``$XDG_CONFIG_HOME/birdsbeak/settings.json``),
+3. an installed tree: ``PREFIX/bin`` beside ``PREFIX/share/birdsbeak`` (and
+   ``PREFIX/share/birdsbeak/install.json`` written by ``install.sh``),
 4. this source checkout (``suprem4/build/latest``, ``Genius-TCAD-Open/build/install``).
 
 Nothing here hard-codes a user's home directory, so the same code works in a
@@ -21,7 +21,7 @@ import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-"""The source checkout, or ``PREFIX/share/open-tcad`` when installed."""
+"""The source checkout, or ``PREFIX/share/birdsbeak`` when installed."""
 
 INSTALLED = ROOT.parent.name == "share" and (ROOT.parent.parent / "bin").is_dir()
 PREFIX = ROOT.parent.parent if INSTALLED else None
@@ -32,9 +32,11 @@ def _xdg(variable: str, fallback: str) -> Path:
     return Path(value) if value else Path.home() / fallback
 
 
-CONFIG_DIR = _xdg("XDG_CONFIG_HOME", ".config") / "open-tcad"
+CONFIG_DIR = _xdg("XDG_CONFIG_HOME", ".config") / "birdsbeak"
 SETTINGS_FILE = CONFIG_DIR / "settings.json"
 INSTALL_CONFIG_FILE = ROOT / "install.json"
+OLD_NAME = "open-tcad"
+"""The suite's name up to v0.46, Open TCAD, in the folders of installations and settings made then."""
 
 
 def load_install_config() -> dict:
@@ -47,9 +49,12 @@ def load_install_config() -> dict:
 
 
 def load_settings() -> dict:
-    """The saved user settings, or {} when none are saved or the file is unreadable."""
+    """The saved user settings, or {} when none are saved or the file is unreadable. Settings saved
+    under the suite's old name count until the first save under the new one."""
+    old = SETTINGS_FILE.parent.parent / OLD_NAME / SETTINGS_FILE.name
+    file = old if not SETTINGS_FILE.exists() and old.exists() else SETTINGS_FILE
     try:
-        data = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+        data = json.loads(file.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}

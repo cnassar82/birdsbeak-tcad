@@ -148,7 +148,7 @@ def project_folder(name: str) -> Path:
         raise ValueError(f"There is no project {name} in {root}.")
     shipped = tcad_paths.examples_dir().resolve()
     if folder.resolve().is_relative_to(shipped) or shipped.is_relative_to(folder.resolve()):
-        raise ValueError(f"{folder} belongs to Open TCAD itself, not to your projects.")
+        raise ValueError(f"{folder} belongs to Bird's Beak TCAD itself, not to your projects.")
     return folder
 
 

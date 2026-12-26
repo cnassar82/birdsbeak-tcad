@@ -1,19 +1,19 @@
 # Meshing Strategy & Best Practices
 
-If you have used classic Stanford SUPREM-IV.GS (or commercial TSUPREM-4), meshing in Open TCAD will feel noticeably different—and much more forgiving. This guide explains how Open TCAD's meshing works, what you still need to control in your deck, and practical settings that work well across 1D, 2D, 2.5D, and 3D flows.
+If you have used classic Stanford SUPREM-IV.GS (or commercial TSUPREM-4), meshing in Bird's Beak TCAD will feel noticeably different—and much more forgiving. This guide explains how Bird's Beak TCAD's meshing works, what you still need to control in your deck, and practical settings that work well across 1D, 2D, 2.5D, and 3D flows.
 
 ---
 
-## How Open TCAD Differs from Classic SUPREM-IV
+## How Bird's Beak TCAD Differs from Classic SUPREM-IV
 
 In classic SUPREM-IV.GS, you had to carefully hand-craft the starting grid to anticipate every moving boundary (oxidation, etch, deposition) and every junction, because the original triangulation deformed directly and could easily tangle or collapse. You also had to over-refine the gate channel from line 1 if you planned to hand the mesh to a device simulator.
 
-Open TCAD changes four things:
+Bird's Beak TCAD changes four things:
 
 1. **Exact boundary geometry core (`CDT` + `Mmg2d`).** Every deposition, etch, CMP planarization, oxidation, and silicidation updates exact material polygons and rebuilds or adapts a conforming mesh automatically. You do not need to over-mesh the starting grid just to survive LOCOS or spacer etchback.
 2. **Automatic doping-driven regrid.** Before diffusion steps, SUPREM-IV automatically refines silicon (never coarsens it) where dopant gradients exceed what the current mesh resolves.
 3. **Automatic thin-film layering.** Before non-oxidizing diffusions, thin dielectrics like gate oxide are automatically refined to at least `SUPREM4_THIN_FILM_LAYERS` (default `4`) vertex-aligned layers so dopants cannot leak numerically across a thin gate oxide.
-4. **Separate device mesh (`regrid device`).** Before Genius runs, Open TCAD automatically builds a separate device copy (`study-device-mesh.str`) with a structured **1 nm** first silicon row under thin gate dielectrics. That means **you do not need a 1 nm surface Y-grid at the start of your process deck** just to get accurate MOSFET currents.
+4. **Separate device mesh (`regrid device`).** Before Genius runs, Bird's Beak TCAD automatically builds a separate device copy (`study-device-mesh.str`) with a structured **1 nm** first silicon row under thin gate dielectrics. That means **you do not need a 1 nm surface Y-grid at the start of your process deck** just to get accurate MOSFET currents.
 
 ---
 
@@ -67,7 +67,7 @@ method two.dim viscous oxide.rel=1e-2 grid.oxide=0.02 max.points=6000
 ```
 
 - **Typical values:** `6000–10000` for 2D CMOS flows (`9000–10000` for 100 nm CMOS or deep STI trenches).
-- **Safety checks:** When the budget triggers, Open TCAD coarsens flat regions with material-aware sizing while checking that dopant inventory stays conserved within `1e-3` and silicon area within `0.1%`.
+- **Safety checks:** When the budget triggers, Bird's Beak TCAD coarsens flat regions with material-aware sizing while checking that dopant inventory stays conserved within `1e-3` and silicon area within `0.1%`.
 - **Photoresist protection:** While photoresist is on the wafer, the budget is temporarily relaxed so masked implants do not trigger an unwanted remesh of the silicon.
 - **Too low a limit costs accuracy:** if the log shows `[point-budget]` at nearly every `diffuse` card, raise the limit (see [Keep the grid](#keep-the-grid-method-keepgrid)).
 - Set `max.points=0` to disable the cap.

@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Launch Open TCAD Wafer Fab via Docker on Linux (browser UI on http://localhost:8765).
+# Launch Bird's Beak TCAD Wafer Fab via Docker on Linux (browser UI on http://localhost:8765).
 # The port is published on this computer only (127.0.0.1).
+# OPEN_TCAD_*: the names of the BIRDSBEAK_* variables up to v0.46; images from then know only those.
 set -euo pipefail
 
-IMAGE="${OPEN_TCAD_IMAGE:-ghcr.io/cnassar82/open_tcad:latest}"
+IMAGE="${BIRDSBEAK_IMAGE:-${OPEN_TCAD_IMAGE:-ghcr.io/cnassar82/birdsbeak-tcad:latest}}"
 PROJECTS="${TCAD_PROJECTS:-$HOME/tcad_projects}"
-PORT="${OPEN_TCAD_WEBGL_PORT:-8765}"
+PORT="${BIRDSBEAK_WEBGL_PORT:-${OPEN_TCAD_WEBGL_PORT:-8765}}"
 mkdir -p "$PROJECTS"
 
 if ! command -v docker >/dev/null 2>&1; then
@@ -36,8 +37,9 @@ if ! "${DOCKER[@]}" pull "$IMAGE"; then
     fi
 fi
 
-if [ -n "${OPEN_TCAD_VIEWER_TOKEN:-}" ]; then
-    TOKEN="$OPEN_TCAD_VIEWER_TOKEN"
+TOKEN="${BIRDSBEAK_VIEWER_TOKEN:-${OPEN_TCAD_VIEWER_TOKEN:-}}"
+if [ -n "$TOKEN" ]; then
+    :   # given
 elif command -v openssl >/dev/null 2>&1; then
     TOKEN="$(openssl rand -hex 16)"
 elif [ -r /proc/sys/kernel/random/uuid ]; then
@@ -59,7 +61,7 @@ url_ready() {
     fi
 }
 
-echo "Starting Open TCAD container ($IMAGE)..."
+echo "Starting Bird's Beak TCAD container ($IMAGE)..."
 echo "Projects folder: $PROJECTS"
 echo "Open in browser: $OPEN_URL"
 
@@ -77,6 +79,8 @@ fi
 
 exec "${DOCKER[@]}" run --rm \
     -p "127.0.0.1:${PORT}:${PORT}" \
+    -e "BIRDSBEAK_WEBGL_PORT=${PORT}" \
+    -e "BIRDSBEAK_VIEWER_TOKEN=${TOKEN}" \
     -e "OPEN_TCAD_WEBGL_PORT=${PORT}" \
     -e "OPEN_TCAD_VIEWER_TOKEN=${TOKEN}" \
     -v "$PROJECTS:/work" \

@@ -64,7 +64,7 @@ export class Pane {
     this.titleEl.textContent = shown;
     this.titleEl.title = this.doc?.path ? `${shown}\n${this.doc.path}` : shown;
     if (badge !== null) this.badgeEl.textContent = badge;
-    if (this.ws.active === this) document.title = `${shown} — Open TCAD Viewer`;
+    if (this.ws.active === this) document.title = `${shown} — Bird's Beak TCAD Viewer`;
     this.ws.updateDocs();
   }
 
@@ -181,7 +181,7 @@ export class Workspace {
     this.active = pane;
     for (const p of this.panes) p.el.classList.toggle("active", p === pane);
     this.showInspector(pane);
-    document.title = pane ? `${pane.titleEl.textContent} — Open TCAD Viewer` : "Open TCAD Viewer";
+    document.title = pane ? `${pane.titleEl.textContent} — Bird's Beak TCAD Viewer` : "Bird's Beak TCAD Viewer";
     this.updateDocs();
   }
 

@@ -9,7 +9,7 @@ Single mask-driven process deck for the vertical NPN of RIT's first bipolar proc
   - The author's SUPREM-III junction depths and Gummel number.
   - The hand-calculated device parameters (Table 3.3).
 
-## How to run in Open TCAD Wafer Fab
+## How to run in Bird's Beak TCAD Wafer Fab
 
 1. Choose **Examples → RIT 1991 N-well bipolar NPN**: `process.in` opens with `npn` selected.
 2. Click **▶ Run wafers**: the SUPREM-IV process, then the Genius tests of `genius/npn.inp` (a Gummel plot and an IC–VCE family at fixed base currents).

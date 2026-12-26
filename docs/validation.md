@@ -1,6 +1,6 @@
 # Model Validation
 
-Open TCAD's physical model defaults (`suprem4/data/modelrc`, `suprem4/data/models/calibrated_2026.mod`, and Genius IALM / van Dort QM) are shared by all decks. They come from published values and were matched to one measured process, UCB CMOS161 (section 7). The mobility model has its published constants and one fitted interface charge per process (section 8). Some example decks add a few values of their own.
+Bird's Beak TCAD's physical model defaults (`suprem4/data/modelrc`, `suprem4/data/models/calibrated_2026.mod`, and Genius IALM / van Dort QM) are shared by all decks. They come from published values and were matched to one measured process, UCB CMOS161 (section 7). The mobility model has its published constants and one fitted interface charge per process (section 8). Some example decks add a few values of their own.
 
 ## 1. Thin-Oxide Growth Kinetics (Massoud Model)
 
@@ -8,7 +8,7 @@ SUPREM-IV's Deal–Grove model with the Massoud thin-oxide term was compared wit
 
 ## 2. Conserved Intrinsic Boron Diffusivity & Extrinsic Diffusion
 
-To reconcile high-temperature P-well drives (1100 °C, intrinsic) with heavily doped P+ source/drain junctions (extrinsic), Open TCAD uses:
+To reconcile high-temperature P-well drives (1100 °C, intrinsic) with heavily doped P+ source/drain junctions (extrinsic), Bird's Beak TCAD uses:
 
 - `boron silicon Dix.0=0.347 Dip.0=0.41 Dix.E=3.46 Dip.E=3.46`
 
@@ -16,7 +16,7 @@ This preserves the classic Fair / Haddara intrinsic diffusivity sum ($D_{\text{i
 
 ## 3. Phosphorus Diffusivity in $\text{SiO}_2$
 
-Upstream SUPREM-IV's 1991 oxide phosphorus diffusivity (`Dix.0=7.6e-3, Dix.E=3.5 eV`) was $5.5\times$ too high at 1000 °C, causing unrealistic phosphorus penetration through thin gate oxides during n+ polysilicon S/D anneals. Open TCAD promotes the Ghezzo–Brown / TSUPREM-4 parameters (`phosphorus oxide Dix.0=7.23 Dix.E=4.44`) to `modelrc` and `calibrated_2026.mod`.
+Upstream SUPREM-IV's 1991 oxide phosphorus diffusivity (`Dix.0=7.6e-3, Dix.E=3.5 eV`) was $5.5\times$ too high at 1000 °C, causing unrealistic phosphorus penetration through thin gate oxides during n+ polysilicon S/D anneals. Bird's Beak TCAD promotes the Ghezzo–Brown / TSUPREM-4 parameters (`phosphorus oxide Dix.0=7.23 Dix.E=4.44`) to `modelrc` and `calibrated_2026.mod`.
 
 ## 4. Transient Enhanced Diffusion (`{311}` Defects & BCL)
 

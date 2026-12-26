@@ -1498,7 +1498,7 @@ def test_fab_api():
                 else:
                     os.environ["TCAD_PROJECTS"] = saved
         page = urllib.request.urlopen(base + "fab.html", timeout=5).read()
-        assert b"Open TCAD Wafer Fab" in page
+        assert b"Bird's Beak TCAD Wafer Fab" in page
     finally:
         httpd.shutdown()
         httpd.server_close()

@@ -3,8 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Open TCAD: SUPREM is back</title>
-<meta name="description" content="Open TCAD revives Stanford's classic SUPREM-IV.GS process simulator as a modern 64-bit process and device simulation suite, driven by the Wafer Fab browser GUI and compared with measured wafer data.">
+<title>Bird's Beak TCAD: SUPREM is back</title>
+<link rel="icon" type="image/svg+xml" href="img/birdsbeak-icon-small.svg">
+<meta name="description" content="Bird's Beak TCAD revives Stanford's classic SUPREM-IV.GS process simulator as a modern 64-bit process and device simulation suite, driven by the Wafer Fab browser GUI and compared with measured wafer data.">
 <style>
   :root {
     --ink: #1c2230; --muted: #5a6478; --line: #dfe3ea; --paper: #ffffff; --wash: #f5f6f9;
@@ -25,6 +26,7 @@
   nav .wrap { display: flex; align-items: center; gap: 1.4rem; padding-top: 0.7rem; padding-bottom: 0.7rem; }
   nav .brand { color: #fff; font-weight: 700; text-decoration: none; letter-spacing: 0.02em; margin-right: auto; }
   nav .brand span { color: var(--ember); }
+  nav .brand img { display: inline-block; height: 1.6em; vertical-align: -0.45em; margin-right: 0.5rem; }
   nav a.link { color: #c8cfdd; text-decoration: none; font-size: 0.92rem; }
   nav a.link:hover { color: #fff; }
 
@@ -111,7 +113,7 @@
 
 <nav aria-label="Sections">
   <div class="wrap">
-    <a class="brand" href="#top">Open <span>TCAD</span></a>
+    <a class="brand" href="#top"><img src="img/birdsbeak-icon-small.svg" alt="">Bird's Beak <span>TCAD</span></a>
     <a class="link optional" href="#history">History</a>
     <a class="link" href="#wafer-fab">Wafer Fab</a>
     <a class="link optional" href="#today">What's inside</a>
@@ -119,7 +121,7 @@
     <a class="link" href="#process3d">2.5D / 3D</a>
     <a class="link optional" href="#start">Try it</a>
     <a class="link" href="manual/">Manual</a>
-    <a class="link" href="https://github.com/cnassar82/Open_TCAD">GitHub</a>
+    <a class="link" href="https://github.com/cnassar82/birdsbeak-tcad">GitHub</a>
   </div>
 </nav>
 
@@ -127,7 +129,7 @@
   <div class="wrap">
     <p class="kicker">Open-source process and device simulation</p>
     <h1>SUPREM is <span>back.</span></h1>
-    <p class="tag">Open TCAD revives Stanford's classic SUPREM-IV.GS process simulator as a modern 64-bit process and device simulation suite.</p>
+    <p class="tag">Bird's Beak TCAD revives Stanford's classic SUPREM-IV.GS process simulator as a modern 64-bit process and device simulation suite.</p>
     <p>Draw a transistor in a GDS layout and write the fab process once. The <b>Wafer Fab</b> (<code>tcad-fab</code>)
        browser GUI runs SUPREM across CPU cores to build each device's cross-section (with experimental <b>2.5D</b> and
        <b>3D</b> support), then solves its I–V and C–V curves in Genius. Every calibration is checked against public
@@ -140,7 +142,7 @@
     <div class="facts">
       <div><b>1977</b>first SUPREM, Stanford</div>
       <div><b>1993</b>SUPREM-IV.GS, the last major Stanford version</div>
-      <div><b>2026</b>Open TCAD v0.45</div>
+      <div><b>2026</b>Bird's Beak TCAD v0.47</div>
     </div>
   </div>
 </header>
@@ -168,7 +170,7 @@
       <li><span class="year">Mid-1990s–2025</span> · <span class="what">Asleep.</span> The open SUPREM-IV.GS stays as it was:
         32-bit C, fragile meshing, 1990s model parameters. It still builds, but long modern CMOS flows break down
         in its meshing.</li>
-      <li class="now"><span class="year">2026</span> · <span class="what">Open TCAD.</span> SUPREM-IV.GS rebuilt as a
+      <li class="now"><span class="year">2026</span> · <span class="what">Bird's Beak TCAD.</span> SUPREM-IV.GS rebuilt as a
         64-bit engine with a new geometry core and modernized models, paired with the open-source Genius device simulator,
         driven from the Wafer Fab browser GUI, and compared with measured silicon.</li>
     </ol>
@@ -179,11 +181,11 @@
   <div class="wrap">
     <p class="kicker">Wafer Fab · <code>tcad-fab</code></p>
     <h2>One browser workspace from GDS layout to I–V curves</h2>
-    <p class="lead"><code>tcad-fab</code> is Open TCAD's primary browser GUI. Instead of managing hand-edited decks and
+    <p class="lead"><code>tcad-fab</code> is Bird's Beak TCAD's primary browser GUI. Instead of managing hand-edited decks and
       directories by hand, you edit process steps as cells, define device cuts on a GDS layout, run split-lot DOEs with
       per-step caching, and inspect structures, doping profiles, and electrical results in one place.</p>
     <figure class="screenshot">
-      <img src="img/tcad_fab_wafer_flow.png" alt="Open TCAD Wafer Fab in the browser: process recipe, wafer flow of nine devices, a transistor cross-section and its transfer curves" loading="lazy">
+      <img src="img/tcad_fab_wafer_flow.png" alt="Bird's Beak TCAD Wafer Fab in the browser: process recipe, wafer flow of nine devices, a transistor cross-section and its transfer curves" loading="lazy">
       <figcaption><b>Berkeley's CMOS161 in the Wafer Fab:</b> the process recipe on the left, nine devices sharing their
         steps in the wafer flow, and one transistor's cross-section, transfer curves and extracted values.</figcaption>
     </figure>
@@ -414,7 +416,7 @@
   <div class="wrap">
     <p class="kicker">New in v0.4 · Experimental</p>
     <h2>2.5D and 3D: width effects and full-device simulation</h2>
-    <p class="lead">Open TCAD supports two ways to bring the third dimension into device simulation from the same
+    <p class="lead">Bird's Beak TCAD supports two ways to bring the third dimension into device simulation from the same
       process deck and GDS layout: <b>2.5D extrusion</b> (fast narrow-width modeling) and <b>full 3D process simulation</b>
       (<code>process3d</code>). Both are <b>experimental</b>.</p>
     <div class="callout">
@@ -510,20 +512,20 @@
   <div class="wrap">
     <p class="kicker">Get started</p>
     <h2>Try it</h2>
-    <p class="lead">Open TCAD runs on Linux, Windows 10/11 (native WSL2 installer or Docker), and macOS (Docker).
+    <p class="lead">Bird's Beak TCAD runs on Linux, Windows 10/11 (native WSL2 installer or Docker), and macOS (Docker).
       Launch <b>Wafer Fab</b> (<code>tcad-fab</code>) and open the shipped examples from its <b>Examples…</b> menu.</p>
 <pre># Linux (builds SUPREM-IV with OpenBLAS and Genius)
-git clone https://github.com/cnassar82/Open_TCAD.git
-cd Open_TCAD
-./install.sh --prefix "$HOME/open-tcad" --deps install
-~/open-tcad/bin/tcad-fab
+git clone https://github.com/cnassar82/birdsbeak-tcad.git
+cd birdsbeak-tcad
+./install.sh --prefix "$HOME/birdsbeak" --deps install
+~/birdsbeak/bin/tcad-fab
 
 # Windows 10/11 (PowerShell: installs into WSL2 with Start Menu shortcut for Wafer Fab)
-irm https://raw.githubusercontent.com/cnassar82/Open_TCAD/main/packaging/windows/install-wsl2.ps1 | iex
+irm https://raw.githubusercontent.com/cnassar82/birdsbeak-tcad/main/packaging/windows/install-wsl2.ps1 | iex
 
 # Docker (Windows PowerShell, macOS, Linux: pre-built image from GHCR)
 # On Linux, first: mkdir -p ~/tcad_projects
-docker run --rm -p 127.0.0.1:8765:8765 -v "$HOME/tcad_projects:/work" ghcr.io/cnassar82/open_tcad:latest</pre>
+docker run --rm -p 127.0.0.1:8765:8765 -v "$HOME/tcad_projects:/work" ghcr.io/cnassar82/birdsbeak-tcad:latest</pre>
     <p>See the <a href="manual/installation/">installation guide</a> for Docker and WSL2 launchers, then
       <a href="manual/getting-started/">Getting started</a> and the <a href="manual/examples/">example flows</a>.</p>
   </div>
@@ -531,14 +533,15 @@ docker run --rm -p 127.0.0.1:8765:8765 -v "$HOME/tcad_projects:/work" ghcr.io/cn
 
 <footer>
   <div class="wrap">
-    <p><b>Open TCAD</b>'s process simulator continues Stanford University's SUPREM-IV.GS. Open TCAD is an independent
+    <p><b>Bird's Beak TCAD</b> is named after the tapered edge of a LOCOS oxide; up to v0.46 it was called Open TCAD.
+      Its process simulator continues Stanford University's SUPREM-IV.GS. Bird's Beak TCAD is an independent
       project, not affiliated with or endorsed by Stanford University. Stanford's 1993 SUPREM-IV.GS manual lists SUPREM, SUPREM-III and SUPREM-IV as registered trademarks
       of Stanford University; TSUPREM-4, MEDICI and Sentaurus are products of Synopsys.</p>
     <p>New code is licensed under the GNU GPL v3.0. SUPREM-IV.GS keeps Stanford's terms and Genius keeps Cogenda's GPL;
-      see <a href="https://github.com/cnassar82/Open_TCAD/blob/main/NOTICE">NOTICE</a>. Process flows and measurements
+      see <a href="https://github.com/cnassar82/birdsbeak-tcad/blob/main/NOTICE">NOTICE</a>. Process flows and measurements
       are © their authors: UC Berkeley, Rochester Institute of Technology and Politecnico di Torino.</p>
-    <p><a href="https://github.com/cnassar82/Open_TCAD">GitHub</a> · <a href="manual/">Manual</a> ·
-      <a href="https://github.com/cnassar82/Open_TCAD/blob/main/CHANGELOG.md">Changelog</a></p>
+    <p><a href="https://github.com/cnassar82/birdsbeak-tcad">GitHub</a> · <a href="manual/">Manual</a> ·
+      <a href="https://github.com/cnassar82/birdsbeak-tcad/blob/main/CHANGELOG.md">Changelog</a></p>
   </div>
 </footer>
 

@@ -1,14 +1,19 @@
 @echo off
-REM Launch Open TCAD Wafer Fab via Docker Desktop on Windows (browser UI on http://localhost:8765)
+REM Launch Bird's Beak TCAD Wafer Fab via Docker Desktop on Windows (browser UI on http://localhost:8765)
 REM The port is published on this computer only (127.0.0.1).
 setlocal
 
-if not defined OPEN_TCAD_IMAGE set OPEN_TCAD_IMAGE=ghcr.io/cnassar82/open_tcad:latest
+REM the names of these variables up to v0.46, when the suite was called Open TCAD
+if not defined BIRDSBEAK_IMAGE if defined OPEN_TCAD_IMAGE set BIRDSBEAK_IMAGE=%OPEN_TCAD_IMAGE%
+if not defined BIRDSBEAK_WEBGL_PORT if defined OPEN_TCAD_WEBGL_PORT set BIRDSBEAK_WEBGL_PORT=%OPEN_TCAD_WEBGL_PORT%
+if not defined BIRDSBEAK_VIEWER_TOKEN if defined OPEN_TCAD_VIEWER_TOKEN set BIRDSBEAK_VIEWER_TOKEN=%OPEN_TCAD_VIEWER_TOKEN%
+
+if not defined BIRDSBEAK_IMAGE set BIRDSBEAK_IMAGE=ghcr.io/cnassar82/birdsbeak-tcad:latest
 if not defined TCAD_PROJECTS set TCAD_PROJECTS=%USERPROFILE%\tcad_projects
-if not defined OPEN_TCAD_WEBGL_PORT set OPEN_TCAD_WEBGL_PORT=8765
-set IMAGE=%OPEN_TCAD_IMAGE%
+if not defined BIRDSBEAK_WEBGL_PORT set BIRDSBEAK_WEBGL_PORT=8765
+set IMAGE=%BIRDSBEAK_IMAGE%
 set PROJECTS=%TCAD_PROJECTS%
-set PORT=%OPEN_TCAD_WEBGL_PORT%
+set PORT=%BIRDSBEAK_WEBGL_PORT%
 if not exist "%PROJECTS%" mkdir "%PROJECTS%"
 
 where docker >nul 2>&1
@@ -37,8 +42,8 @@ if errorlevel 1 (
     echo Could not check for a newer image: using the one on this computer.
 )
 
-if defined OPEN_TCAD_VIEWER_TOKEN (
-    set TOKEN=%OPEN_TCAD_VIEWER_TOKEN%
+if defined BIRDSBEAK_VIEWER_TOKEN (
+    set TOKEN=%BIRDSBEAK_VIEWER_TOKEN%
 ) else (
     for /f "usebackq delims=" %%T in (`powershell -NoProfile -Command "[guid]::NewGuid().ToString('N')"`) do set TOKEN=%%T
 )
@@ -46,10 +51,11 @@ if defined OPEN_TCAD_VIEWER_TOKEN (
 set CHECK_URL=http://localhost:%PORT%/fab.html
 set OPEN_URL=http://localhost:%PORT%/fab.html#t=%TOKEN%
 
-echo Starting Open TCAD container (%IMAGE%)...
+echo Starting Bird's Beak TCAD container (%IMAGE%)...
 echo Projects folder: %PROJECTS%
 echo Waiting for %CHECK_URL% to be ready...
 start "" /b powershell -NoProfile -WindowStyle Hidden -Command "for ($i = 0; $i -lt 120; $i++) { try { $r = Invoke-WebRequest -Uri '%CHECK_URL%' -UseBasicParsing -TimeoutSec 2; if ($r.StatusCode -ge 200 -and $r.StatusCode -lt 500) { Start-Process '%OPEN_URL%'; break } } catch {}; Start-Sleep -Milliseconds 500 }"
 
-docker run --rm -p 127.0.0.1:%PORT%:%PORT% -e OPEN_TCAD_WEBGL_PORT=%PORT% -e OPEN_TCAD_VIEWER_TOKEN=%TOKEN% -v "%PROJECTS%:/work" "%IMAGE%" %*
+REM images up to v0.46 know only the OPEN_TCAD_ names
+docker run --rm -p 127.0.0.1:%PORT%:%PORT% -e BIRDSBEAK_WEBGL_PORT=%PORT% -e BIRDSBEAK_VIEWER_TOKEN=%TOKEN% -e OPEN_TCAD_WEBGL_PORT=%PORT% -e OPEN_TCAD_VIEWER_TOKEN=%TOKEN% -v "%PROJECTS%:/work" "%IMAGE%" %*
 endlocal

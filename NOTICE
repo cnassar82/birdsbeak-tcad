@@ -1,11 +1,11 @@
-Open TCAD — Component Licenses and Third-Party Notices
+Bird's Beak TCAD — Component Licenses and Third-Party Notices
 ======================================================
 
-This repository combines new Open TCAD software with two upstream open-source
+This repository combines new Bird's Beak TCAD software with two upstream open-source
 TCAD simulators, bundled meshing libraries, and public educational process
 documents. Each component retains its own license and copyright terms.
 
-1. Open TCAD Workbench, Tools, Example Projects, and Manual
+1. Bird's Beak TCAD Workbench, Tools, Example Projects, and Manual
    - Directories: `workbench/`, `suprem_viewer/`, `decks/`, `docs/`, `packaging/`,
      `install.sh`, `Dockerfile`
    - License: GNU General Public License v3.0 (see top-level `LICENSE`)

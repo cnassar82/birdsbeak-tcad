@@ -11,7 +11,7 @@ HfO2 material and the two band-to-band tunneling forms (MODEL BBT=local, hurkx).
 4. The slab with abrupt 2e20 source/drain, n and p (quantum=on, holes), started as the test decks do
    (electrical.quantum_start): without the classical start both diverge at equilibrium.
 
-Uses PREFIX/lib/genius (OPEN_TCAD_PREFIX) or Genius-TCAD-Open/build/install.
+Uses PREFIX/lib/genius (BIRDSBEAK_PREFIX) or Genius-TCAD-Open/build/install.
 """
 from pathlib import Path
 import re
