@@ -72,10 +72,10 @@ Thirteen mask-driven process decks ship in `decks/examples.json` (`process.in` +
 
 ### Unsupported (experimental / not checked before release)
 
-| Example | Technology | Reason Unsupported |
+| Example | Technology | Note |
 |---|---|---|
-| **UCB CMOS 180** (`decks/ucbcmos180`) | 0.35 µm LOCOS CMOS (Baseline Report VI) | Uses the process settings of UCB CMOS161, not calibrated on its own |
-| **RIT Advanced CMOS 100** (`decks/rit_advcmos100`) | 100 nm retrograde-well oxynitride CMOS | Compared with RIT's own simulation, not with measurements |
+| **UCB CMOS 180** (`decks/ucbcmos180`) | 0.35 µm LOCOS CMOS (Baseline Report VI) | |
+| **RIT Advanced CMOS 100** (`decks/rit_advcmos100`) | 100 nm retrograde-well oxynitride CMOS | |
 | **RIT SiOG TFTs** (`decks/rit_siog_tft`) | Silicon-on-glass thin-film transistors, 600 °C max | Interface traps and charge are fitted to the measured PFET |
 | **RIT Advanced CMOS 2014** (`decks/rit_advcmos2014`) | 0.50 µm dual-poly CMOS | Lacks measured electrical data to compare with |
 | **UCB CMOS 180 STI** (`decks/ucbcmos180_sti`) | 0.35 µm STI CMOS split | Experimental STI split (no separate measured STI electrical curves) |

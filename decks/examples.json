@@ -1,5 +1,5 @@
 {
- "_note": "The example flows that ship, in the order of the Examples… menu: 'supported' flows are verified before each release (install, Wafer Fab Examples menu, tests/run_all.sh, tests/validate_references.py); 'unsupported' flows ship for exploration/reference and are not checked before release (the reasons are below). A folder of decks/ not listed here is a working deck and does not ship.",
+ "_note": "The example flows that ship, in the order of the Examples… menu: 'supported' flows are verified before each release (install, Wafer Fab Examples menu, tests/run_all.sh, tests/validate_references.py); 'unsupported' flows ship for exploration/reference and are not checked before release (some have a reason below). A folder of decks/ not listed here is a working deck and does not ship.",
  "supported": [
   "ucbcmos161_1d",
   "ucbcmos161",
@@ -18,8 +18,6 @@
   "polito_nanosheet14nm"
  ],
  "unsupported_reasons": {
-  "ucbcmos180": "Uses the process settings of UCB CMOS161, not calibrated on its own",
-  "rit_advcmos100": "Compared with RIT's own simulation, not with measurements",
   "rit_siog_tft": "Interface traps and charge are fitted to the measured PFET",
   "rit_advcmos2014": "Lacks measured electrical data to compare with",
   "ucbcmos180_sti": "Experimental STI split (no separate measured STI electrical curves)",

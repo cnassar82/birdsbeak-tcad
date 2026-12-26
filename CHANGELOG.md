@@ -2,6 +2,11 @@
 
 All notable changes in Bird's Beak TCAD (Open TCAD up to v0.46) relative to upstream **SUPREM-IV.GS (9433)** and **Genius Open-Source Edition (1.7.4)**.
 
+## [Unreleased]
+
+- **`decks/rit_npn1991` is deleted.** It was no longer an example since v0.47.0, where the deck can still be found.
+- **Examples… menu:** UCB CMOS180 and RIT 100 nm Advanced CMOS no longer give a reason for being unsupported.
+
 ## [0.47.0] — 2026-12-26
 
 The first version with a GitHub Release page. It includes v0.46, which was not released separately.

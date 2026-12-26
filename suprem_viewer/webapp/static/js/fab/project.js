@@ -123,7 +123,7 @@ export async function openExamples({ onOpen }) {
       list.append(
         h("div", { class: "ex-sec ex-sec-unsup" },
           h("span", { class: "ex-sec-title" }, "Unsupported"),
-          h("span", { class: "muted small" }, "Not checked before release, for the reason given with each example")),
+          h("span", { class: "muted small" }, "Not checked before release")),
         ...unsupported.map(renderRow));
     }
   }
