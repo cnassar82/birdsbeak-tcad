@@ -10,7 +10,8 @@ Released on 26 December 2026. It includes v0.46, which was not released separate
 - **New addresses:** the repository is `cnassar82/birdsbeak-tcad` (the old address leads there), the Docker image `ghcr.io/cnassar82/birdsbeak-tcad`, and this site `cnassar82.github.io/birdsbeak-tcad`. The old image name gets new versions until v0.49.
 
 - **1D devices:** **New project…** has templates for a MOS capacitor, a P-N diode and a bipolar transistor. There is a [diode test](device-simulation.md#electrical-tests), and **1D Profile / SRP** compares a doping profile with measured SRP files.
-- **New example:** [UCB CMOS161 in 1D](examples.md#4-ucb-cmos-161-035-m-measured-cmos-benchmark) runs only the SRP columns and the gate C–V, for calibration.
+- **New example:** [UCB CMOS161 in 1D](examples.md#1-ucb-cmos-161-035-m-measured-cmos-benchmark) runs only the SRP columns and the gate C–V, for calibration.
+- **Examples… menu:** the two UCB CMOS161 examples come first, then RIT Sub-CMOS and RIT PMOS150. UCB CMOS180, RIT 100 nm CMOS and RIT silicon-on-glass are now under **Unsupported**, and the RIT 1991 NPN is no longer an example. Copies in your projects folder stay.
 
 ## Open TCAD v0.46
 

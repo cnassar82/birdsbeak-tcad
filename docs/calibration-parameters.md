@@ -104,7 +104,7 @@ The neutral term is not in the card list because it keeps its default, `Dix.0=3.
 **Raising `Dvm.0` or `Dvmm.0`** deepens the N+ junction and flattens its top. Lightly doped regions such as the n-well barely change.
 
 - The sum is what a junction depth measures. The split between `i` and `v` is a modeling choice, and only OED or transient-enhanced diffusion data can test it.
-- 175 is the value fitted for the emitter in `decks/rit_npn1991`, four times Fair's.
+- 175 is the value fitted for the emitter of RIT's 1991 NPN transistor, four times Fair's.
 - `Dim.E` and `Dimm.E` have no effect while their prefactors are 0.
 
 ## Phosphorus Diffusion in Oxide: `Dix`
@@ -258,7 +258,7 @@ In lightly doped silicon $p = n_i$, so only the sum matters: $D_{ix,0} + D_{ip,0
 
 - Fair and TSUPREM-4 put 95 % in the hole-dependent part (0.037 + 0.72). The SUPREM-IV.GS manual uses 45 % (0.28 + 0.23).
 - To change the P+ junction without moving the wells, change the split and keep the sum.
-- Until 2026-12-23 the UCB CMOS161 deck lowered both values about three times for the 900 °C TEOS anneal, to stand for fluorine from the BF₂ implant. It no longer does; boron clusters (`cl.ac`) act there now. `decks/rit_npn1991` raises both by 1.7 to fit its base.
+- Until 2026-12-23 the UCB CMOS161 deck lowered both values about three times for the 900 °C TEOS anneal, to stand for fluorine from the BF₂ implant. It no longer does; boron clusters (`cl.ac`) act there now. For the base of RIT's 1991 NPN transistor both were raised by 1.7 to fit.
 
 ## Dopant Activation in Silicon: `act.tau`, `act.thresh`
 

@@ -1480,17 +1480,17 @@ def test_fab_api():
                 assert [e["name"] for e in listed["examples"]] == names and not any(e["copy"] for e in listed["examples"])
                 assert [e["name"] for e in listed["examples"] if e["supported"]] == supported
                 assert [e["name"] for e in listed["examples"] if not e["supported"]] == unsupported
-                first = call("fab/example-open", {"name": "rit_npn1991"})
-                assert first["copied"] and Path(first["deck"]) == projects / "rit_npn1991" / "process.in"
-                again = call("fab/example-open", {"name": "rit_npn1991"})
+                first = call("fab/example-open", {"name": "rit_pmos150"})
+                assert first["copied"] and Path(first["deck"]) == projects / "rit_pmos150" / "process.in"
+                again = call("fab/example-open", {"name": "rit_pmos150"})
                 assert again == {"deck": first["deck"], "copied": False}
-                fresh = call("fab/example-open", {"name": "rit_npn1991", "fresh": True})
-                assert Path(fresh["deck"]) == projects / "rit_npn1991_2" / "process.in"
-                assert (projects / "rit_npn1991_2" / "layout" / "devices.json").is_file()
-                assert [e["copy"] for e in call("fab/examples")["examples"] if e["name"] == "rit_npn1991"] == [first["deck"]]
-                assert "no example named" in error("fab/example-open", {"name": "../rit_npn1991"})[1]
+                fresh = call("fab/example-open", {"name": "rit_pmos150", "fresh": True})
+                assert Path(fresh["deck"]) == projects / "rit_pmos150_2" / "process.in"
+                assert (projects / "rit_pmos150_2" / "layout" / "devices.json").is_file()
+                assert [e["copy"] for e in call("fab/examples")["examples"] if e["name"] == "rit_pmos150"] == [first["deck"]]
+                assert "no example named" in error("fab/example-open", {"name": "../rit_pmos150"})[1]
                 opened = call("fab/open", {"path": first["deck"]})
-                assert opened["tree"]["devices"] == ["npn"]
+                assert opened["tree"]["devices"] == ["pmos_l20"]
                 assert len(opened["tree"]["wafers"]) == (1 if gdstk is not None else 0)   # the layout needs gdstk
             finally:
                 if saved is None:

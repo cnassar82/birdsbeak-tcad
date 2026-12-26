@@ -266,10 +266,9 @@ These change accuracy and speed, not physics:
 
 | Deck | `method` |
 |---|---|
-| `ucbcmos161`, `ucbcmos161_3d`, `ucbcmos180`, `ucbcmos180_sti`, `rit_advcmos100` | `two.dim viscous` |
+| `ucbcmos161`, `ucbcmos161_1d`, `ucbcmos161_3d`, `ucbcmos180`, `ucbcmos180_sti`, `rit_advcmos100` | `two.dim viscous` |
 | `rit_advcmos2014`, `rit_pmos150` | `fermi vertical` |
 | `rit_subcmos2014` | `fermi vertical`, with `viscous` for one part of the flow |
-| `rit_npn1991` | `fermi viscous` |
 | `rit_siog_tft` | `fermi` |
 
 Decks that use `fermi` have no OED, so `theta.0` has no effect in them.

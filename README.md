@@ -59,25 +59,24 @@ See [INSTALL.md](INSTALL.md) for full details, manual build steps, and troublesh
 
 ## Shipped Example Technology Flows
 
-Fourteen mask-driven process decks ship in `decks/examples.json` (`process.in` + GDS layout + one Genius file per device), split into **Supported** flows (verified before each release against reference data) and **Unsupported** flows (2.5D/3D experimental flows or decks lacking measured electrical data, not checked before release):
+Thirteen mask-driven process decks ship in `decks/examples.json` (`process.in` + GDS layout + one Genius file per device), split into **Supported** flows (verified before each release against reference data) and **Unsupported** flows (not checked before release, for the reasons in the table):
 
 ### Supported (checked before release)
 
 | Example | Technology | Devices | Reference Data |
 |---|---|---|---|
-| **RIT PMOS150** (`decks/rit_pmos150`) | Metal-gate PMOS on n-Si | *L* = 20 µm (`pmos_l20`, 200 × 20 µm) | Measured *I*<sub>D</sub>–*V*<sub>D</sub> / *I*<sub>D</sub>–*V*<sub>G</sub> (p. 76), oxide targets, nominal *R*<sub>s</sub>, RIT Athena profile |
-| **RIT Sub-CMOS 2014** (`decks/rit_subcmos2014`) | 1.0 µm (λ = 0.5 µm) twin-well LOCOS CMOS | NMOS & PMOS (*L* = 2.0 µm default, 1.0 µm optional) | RIT targets (p. 11), hand calculations (pp. 52, 74), poly *R*<sub>s</sub>, measured John Galt *I*<sub>D</sub>–*V*<sub>G</sub> / *I*<sub>D</sub>–*V*<sub>D</sub> (pp. 25–29) |
-| **RIT Advanced CMOS 100** (`decks/rit_advcmos100`) | 100 nm retrograde-well oxynitride CMOS | NMOS & PMOS (125 nm drawn gate; 1 µm optional) | RIT Athena doping profiles and Atlas *I*<sub>D</sub>–*V*<sub>G</sub> / *I*<sub>D</sub>–*V*<sub>D</sub> |
-| **RIT 1991 NPN** (`decks/rit_npn1991`) | Triple-diffused bipolar, planar solid sources | Vertical NPN | Measured sheet resistances, gain, Early voltage, *I*<sub>C</sub>–*V*<sub>CE</sub> |
-| **RIT SiOG TFTs** (`decks/rit_siog_tft`) | Silicon-on-glass thin-film transistors, 600 °C max | NFET & PFET (*L* = 4–24 µm) | Measured PFET *I*<sub>D</sub>–*V*<sub>G</sub>, *I*<sub>D</sub>–*V*<sub>D</sub> (Nassar 2011) |
-| **UCB CMOS 161** (`decks/ucbcmos161`) | 0.35 µm measured CMOS baseline | NMOS & PMOS (*L* = 0.4, 1.0, 2.0 µm), gate cap, S/D monitors | Measured SRP profiles, gate C–V, *I*<sub>D</sub>–*V*<sub>G</sub>, *I*<sub>D</sub>–*V*<sub>D</sub>, *V*<sub>t</sub>(*L*), Table 8 |
 | **UCB CMOS 161 1D** (`decks/ucbcmos161_1d`) | 1D columns of UCB CMOS 161, for calibration | Channel and S/D columns, gate cap | Measured SRP profiles, sheet resistances, gate C–V |
-| **UCB CMOS 180** (`decks/ucbcmos180`) | 0.35 µm LOCOS CMOS (Baseline Report VI) | NMOS & PMOS | Measured Table 6 metrics & *I*<sub>D</sub>–*V*<sub>G</sub> / *I*<sub>D</sub>–*V*<sub>D</sub> curves |
+| **UCB CMOS 161** (`decks/ucbcmos161`) | 0.35 µm measured CMOS baseline | NMOS & PMOS (*L* = 0.4, 1.0, 2.0 µm), gate cap, S/D monitors | Measured SRP profiles, gate C–V, *I*<sub>D</sub>–*V*<sub>G</sub>, *I*<sub>D</sub>–*V*<sub>D</sub>, *V*<sub>t</sub>(*L*), Table 8 |
+| **RIT Sub-CMOS 2014** (`decks/rit_subcmos2014`) | 1.0 µm (λ = 0.5 µm) twin-well LOCOS CMOS | NMOS & PMOS (*L* = 2.0 µm default, 1.0 µm optional) | RIT targets (p. 11), hand calculations (pp. 52, 74), poly *R*<sub>s</sub>, measured John Galt *I*<sub>D</sub>–*V*<sub>G</sub> / *I*<sub>D</sub>–*V*<sub>D</sub> (pp. 25–29) |
+| **RIT PMOS150** (`decks/rit_pmos150`) | Metal-gate PMOS on n-Si | *L* = 20 µm (`pmos_l20`, 200 × 20 µm) | Measured *I*<sub>D</sub>–*V*<sub>D</sub> / *I*<sub>D</sub>–*V*<sub>G</sub> (p. 76), oxide targets, nominal *R*<sub>s</sub>, RIT Athena profile |
 
 ### Unsupported (experimental / not checked before release)
 
 | Example | Technology | Reason Unsupported |
 |---|---|---|
+| **UCB CMOS 180** (`decks/ucbcmos180`) | 0.35 µm LOCOS CMOS (Baseline Report VI) | Uses the process settings of UCB CMOS161, not calibrated on its own |
+| **RIT Advanced CMOS 100** (`decks/rit_advcmos100`) | 100 nm retrograde-well oxynitride CMOS | Compared with RIT's own simulation, not with measurements |
+| **RIT SiOG TFTs** (`decks/rit_siog_tft`) | Silicon-on-glass thin-film transistors, 600 °C max | Interface traps and charge are fitted to the measured PFET |
 | **RIT Advanced CMOS 2014** (`decks/rit_advcmos2014`) | 0.50 µm dual-poly CMOS | Lacks measured electrical data to compare with |
 | **UCB CMOS 180 STI** (`decks/ucbcmos180_sti`) | 0.35 µm STI CMOS split | Experimental STI split (no separate measured STI electrical curves) |
 | **UCB CMOS 161 3D** (`decks/ucbcmos161_3d`) | 2.5D/3D companion to UCB CMOS 161 | 2.5D/3D experimental flow |

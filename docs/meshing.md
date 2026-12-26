@@ -143,7 +143,7 @@ method keep.grid=false
 - **A MOSFET whose threshold or channel doping changes when you change the grid:** try one of these two, with a higher point limit, and compare two grids (see below):
     - **from the first `method` card, with one `regrid` after the field oxide** (`decks/rit_subcmos2014`). Use this if a thick oxide grows before the channel implants;
     - **after the gate oxide has grown** (`decks/ucbcmos161`), if the wells already agree on both grids.
-- **A wide uniform device that needs the same vertical grid in every column, such as a bipolar emitter:** switch it on **before `initialize`** (`decks/rit_npn1991`).
+- **A wide uniform device that needs the same vertical grid in every column, such as a bipolar emitter:** switch it on **before `initialize`**.
 
 From the first card on, as in `decks/rit_subcmos2014`:
 

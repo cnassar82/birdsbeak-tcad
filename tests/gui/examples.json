@@ -5,7 +5,6 @@
   {"id": "rit_subcmos2014", "example": "rit_subcmos2014", "devices": "nmos,pmos,nmos_l2,pmos_l2"},
   {"id": "rit_advcmos2014", "example": "rit_advcmos2014", "devices": "nmos,pmos,nmos_l040,pmos_l040,nmos_l035,pmos_l035"},
   {"id": "rit_advcmos100", "example": "rit_advcmos100", "devices": ""},
-  {"id": "rit_npn1991", "example": "rit_npn1991", "devices": ""},
   {"id": "rit_siog_tft", "example": "rit_siog_tft", "devices": "nfet_l4,nfet_l12,pfet_l4,pfet_l12"},
   {"id": "ucbcmos161", "example": "ucbcmos161", "devices": ""},
   {"id": "ucbcmos161_1d", "example": "ucbcmos161_1d", "devices": ""},

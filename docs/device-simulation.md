@@ -47,7 +47,7 @@ Give a device its series resistance (`contact_res=`) and its electrical width be
 
 The model needs a device mesh (a 1 nm first silicon row, see [The device mesh](#the-device-mesh)). On a coarse mesh the inversion layer is not resolved and the same parameters give different currents. Set the charge of a process with `nint=` on the `physics` card. To try other IALM parameters on one device, add a card such as `PMI Region=region_0 Type=Mobility Model=IALM real<DN.LUC>=2e18` before the first `test` card, naming the silicon region of that device's export (the `PMI … Model=IALM` line of the generated `device.inp` in the test's folder shows it).
 
-Genius cards placed before the first `test` card (`MODEL`, `PMI`, …) go into every test's run; a `METHOD` card replaces the generated one. Bipolar devices set their lifetimes with Genius's own cards (`decks/rit_npn1991/genius/npn.inp`).
+Genius cards placed before the first `test` card (`MODEL`, `PMI`, …) go into every test's run; a `METHOD` card replaces the generated one. Bipolar devices set their lifetimes with Genius's own cards.
 
 Genius solves a 1 µm wide slice: currents are per µm of width. Reports and the viewer scale them to a drawn width (`width=` in `@curve`, **Device width** in the viewer).
 
