@@ -85,7 +85,7 @@ The first two columns use 10¹³ cm⁻² at 50 keV, and the last uses 10¹⁴ cm
 
 ### Turning On TED
 
-TED is off unless you ask for it: `plus.n` is 0 by default. The UCB CMOS161 and CMOS180 and the RIT 100 nm examples set it.
+TED is off unless you ask for it: `plus.n` is 0 by default. The UCB CMOS161 and CMOS180 examples set it.
 
 ```text
 implant boron dose=1e14 energy=30 dualpearson plus.n=1
@@ -266,8 +266,10 @@ These change accuracy and speed, not physics:
 
 | Deck | `method` |
 |---|---|
-| `ucbcmos161`, `ucbcmos161_1d`, `ucbcmos161_3d`, `ucbcmos180`, `ucbcmos180_sti`, `rit_advcmos100` | `two.dim viscous` |
-| `rit_advcmos2014`, `rit_pmos150` | `fermi vertical` |
+| `ucbcmos161`, `ucbcmos161_1d`, `ucbcmos161_3d`, `ucbcmos180`, `ucbcmos180_sti` | `two.dim viscous` |
+| `rit_advcmos100` | `full.cpl viscous`, with Athena's default coefficients |
+| `rit_advcmos2014` | `fermi vertical` |
+| `rit_pmos150` | `fermi vertical`, then `two.dim vertical` from the boron drive-in on |
 | `rit_subcmos2014` | `fermi vertical`, with `viscous` for one part of the flow |
 | `rit_siog_tft` | `fermi` |
 

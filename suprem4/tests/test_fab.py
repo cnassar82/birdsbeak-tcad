@@ -105,7 +105,7 @@ def test_round_trip_shipped_decks():
         assert fab_flow.to_text(flow) == text, name
         assert len(flow.cells) > 1, name
         assert not flow.problems and not any(c.problems for c in flow.cells), name
-        # shipped examples carry their cell markers, and no factors or variants: a plain deck
+        # shipped examples carry their cell markers and no factors; variants only with a saved design
         assert flow.explicit and not flow.factors, name
         deck = ROOT / "decks" / name / "process.in"
         if any(c.variants for c in flow.cells):      # splits need the saved design that says who runs which

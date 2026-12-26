@@ -47,6 +47,15 @@ Give a device its series resistance (`contact_res=`) and its electrical width be
 
 The model needs a device mesh (a 1 nm first silicon row, see [The device mesh](#the-device-mesh)). On a coarse mesh the inversion layer is not resolved and the same parameters give different currents. Set the charge of a process with `nint=` on the `physics` card. To try other IALM parameters on one device, add a card such as `PMI Region=region_0 Type=Mobility Model=IALM real<DN.LUC>=2e18` before the first `test` card, naming the silicon region of that device's export (the `PMI … Model=IALM` line of the generated `device.inp` in the test's folder shows it).
 
+**To compare with a Silvaco Atlas simulation that uses `cvt`,** choose `mobility=Lombardi` and add these cards before the first `test` card (`region_0` is the silicon; `decks/rit_advcmos100/genius/pmos.inp` is an example):
+
+```
+MODEL Region=region_0 Fermi=false ESurface=false
+PMI Region=region_0 Type=Mobility Model=Lombardi real<MUP2.LSM>=425.6 real<EXP1.LSM>=0.71
+```
+
+`ESurface=false` makes the mobility follow the electric field at each point, as in Atlas. Genius' default is one average field at the gate dielectric, which gives a lower mobility: in the 100 nm transistors of that example the drive current differs by 10 to 14 %. The `PMI` card is Atlas' hole formula, which subtracts `MU0P.CVT` from `MUMAXP.CVT` (1 % of the PMOS current). Atlas also takes the field along the current instead of along the mesh edges. Genius has that as `Mob.Force=EJ` on the `MODEL` card; it lowers the current by another 2 to 4 %, but the PMOS runs then stop converging at low gate voltages.
+
 Genius cards placed before the first `test` card (`MODEL`, `PMI`, …) go into every test's run; a `METHOD` card replaces the generated one. Bipolar devices set their lifetimes with Genius's own cards.
 
 Genius solves a 1 µm wide slice: currents are per µm of width. Reports and the viewer scale them to a drawn width (`width=` in `@curve`, **Device width** in the viewer).

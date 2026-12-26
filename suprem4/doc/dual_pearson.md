@@ -32,10 +32,21 @@ Boron 1e14 cm-2, 45 keV, 7 degrees, through 43 nm of oxide (depths from the sili
 | default | 117 nm | 1.5e16 cm-3 |
 | `dechannel=false` | 133 nm | 7.2e17 cm-3 |
 | TRIM (amorphous, 4000 ions) | 123 nm | 9e16 cm-3 |
+| MDRANGE (crystal, no damage, 3000 ions; 7 % too deep in bare silicon) | 156 nm | 1.9e18 cm-3 |
 | Athena Monte Carlo with crystal (RIT thesis, Fig. 35, read from the plot, p-well subtracted) | 136 nm | 8e17 cm-3 |
 
 The default removes more here than a crystal should allow: it is shallower than TRIM's
 amorphous silicon.
+
+The rule also changes the lateral spread, because the removed ions take the lateral
+straggle of `sup4gs.imp` and the others that of `sup4gs.dual` (TRIM). For 20 keV As that
+is 7.8 nm against 6.3 nm; TRIM through 25 nm of oxide gives 5.6 +- 0.3 nm in the first
+5 nm of silicon (1500 ions).
+
+The rule is not wrong everywhere. For the extensions of `rit_advcmos100` (As 5e15 and BF2
+9e14 cm-2 at 20 keV through 25 nm of oxide) the junctions after the implant are 28 nm (As)
+and 27 to 30 nm (BF2) deep with the default and 36 to 37 nm with `dechannel=false`. The
+Athena cross-sections of the thesis (Figs. 41 and 42) show 28 and 30 nm.
 
 Code:
 - `src/implant/imp_dual.c`: table reader and interpolation;

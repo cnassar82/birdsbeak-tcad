@@ -21,7 +21,8 @@ Released on 26 December 2026. It includes v0.46, which was not released separate
 - **New SUPREM-IV defaults** for boron segregation (Fair and Tsai 1978) and for oxidation-enhanced diffusion. A deck of your own that sets neither keeps more boron at the silicon surface than before.
 - **Genius surface scattering:** in some 2D meshes a part of the channel had none, so the current was too high, by up to 70 % just above threshold. Run such devices again.
 - **Monte Carlo implants** no longer go too deep in fine 2D meshes.
-- **RIT 100 nm CMOS now reproduces RIT's own simulation** with the models and default parameters of Athena and Atlas, and compares with the thesis instead of the slides. The PMOS matches: 63 µA/µm at 1.2 V against 62, threshold −0.613 V against −0.586 V. The NMOS gives 216 µA/µm against 299; more than half of the difference comes from the coarse surface mesh of the thesis' NMOS deck.
+- **RIT 100 nm CMOS now reproduces RIT's own simulation** with the models and default parameters of Athena and Atlas, and compares with the thesis instead of the slides. Both thresholds agree within 20 mV. The drive currents are 288 µA/µm against 299 (NMOS) and 73 against 62 (PMOS, 19 % high).
+- **New implant option `dechannel=false`** (dual-Pearson implants): the oxide above the silicon takes no ions out of the crystal channels. The default is unchanged. RIT 100 nm CMOS uses it on its well implants, because the default puts the channel boron too shallow.
 - **Correction to v0.45:** the 316 µA/µm of this example's NMOS did not mean a match. The transient enhanced diffusion of its extensions used a damage factor fitted at much smaller doses, which made the channel too short.
 
 ### Wafer Fab

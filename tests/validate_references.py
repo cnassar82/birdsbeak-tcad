@@ -12,7 +12,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 LITERATURE = ROOT / "suprem4/doc/literature.md"
-VALID_KINDS = {"profile", "idvg", "idvd", "cv", "vt_vs_l", "gummel", "icvce", "scalar"}
+VALID_KINDS = {"profile", "junction", "idvg", "idvd", "cv", "vt_vs_l", "gummel", "icvce", "scalar"}
 VALID_PROVENANCE = {"measured", "rit_simulation", "ucb_simulation", "simulation", "target", "hand_calc"}
 _MANIFEST = json.loads((ROOT / "decks/examples.json").read_text(encoding="utf-8"))
 SUPPORTED_FLOWS = tuple(_MANIFEST.get("supported", _MANIFEST.get("examples", [])))
