@@ -33,6 +33,7 @@
 #include "diffuse.h"
 #include "impurity.h"
 #include "matrix.h"
+#include "fivestream.h"
 extern double norm2();
 
 #define BLKERR 1.0e-2
@@ -202,6 +203,23 @@ static int umfpack_solve_blocks(int nv, int lnsol, int *lsol, double *wrkspc[], 
         }
 
         status = umfpack_di_numeric(umf_Ap, umf_Ai, umf_Ax, umf_sym, &umf_num, Control, Info);
+        /* Oxidant under a closed film (nitride) has no source and no sink: its rows fix it up to a constant and the
+         * matrix is singular.  The fallback below copes with the few fields of the old models, not with the coupled
+         * pairs of five.stream.  There, add 1e-13 of the row's largest entry to the diagonal and factor again.  The
+         * old models keep the fallback, so their results do not change (2026-12-27). */
+        if (status == UMFPACK_WARNING_singular_matrix && five_on()) {
+            for (r = 0; r < neq; r++) {
+                int p, d = -1;
+                double m = 0.0;
+                for (p = umf_Ap[r]; p < umf_Ap[r + 1]; p++) {
+                    if (fabs(umf_Ax[p]) > m) m = fabs(umf_Ax[p]);
+                    if (umf_Ai[p] == r) d = p;
+                }
+                if (d >= 0) umf_Ax[d] += (umf_Ax[d] < 0.0 ? -1.0e-13 : 1.0e-13) * (m > 0.0 ? m : 1.0);
+            }
+            if (umf_num) { umfpack_di_free_numeric(&umf_num); umf_num = NULL; }
+            status = umfpack_di_numeric(umf_Ap, umf_Ai, umf_Ax, umf_sym, &umf_num, Control, Info);
+        }
         if (status != UMFPACK_OK) {
             if (umf_num) { umfpack_di_free_numeric(&umf_num); umf_num = NULL; }
             return 0;

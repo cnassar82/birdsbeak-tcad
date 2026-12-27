@@ -35,6 +35,8 @@ the dilute limit the model must return `two.dim`; with strong, fast pairing it m
 uses the signs that follow from the reactions: (4.8)/(4.29) is dA/dt = -R_AI - R_AV + R_AI+V + R_AV+I + 2 R_AI+AV; R_AI and R_AV are negative in
 (4.9) and (4.10); (4.15), labelled R_AV, is R_I+V.
 
+**Against measurements** (UCB CMOS161 and CMOS180 SRP): no better than `two.dim`, see `srp_old_vs_new_diffusion_20261227.md`.
+
 **Not calibrated.** Pair binding energies in `data/modelrc`: B-I 1.0 eV agrees with first-principles work (0.9-1.1 eV). P-I, As-I and Sb-I
 (1.0, 0.8, 0.6 eV) are assumptions. The vacancy pairs (0.3-0.6 eV) are below first-principles values on purpose: with SUPREM's large vacancy
 concentration those would bind nearly every donor. The pairs' own charge is left out of the net doping.

@@ -3,6 +3,7 @@
 
 five.stream (diffuse/fivestream.c)
   1. dilute boron without damage diffuses as with two.dim, inert and in dry O2, and keeps its dose;
+     an oxidation under a closed nitride film (singular oxidant matrix) finishes and gives the two.dim well;
 eta (oxide/eta_ox.c)
   2. flat wet growth follows the exact Deal-Grove law of SUPREM's own coefficients;
   3. flat growth hardly feels the stress terms (a flat film grows free of stress);
@@ -45,6 +46,26 @@ diffuse time=20 temp=1000 {gas}
 structure outfile=end.str
 quit
 """
+CLOSED = """option quiet
+mode one.dim
+method {m} vertical grid.oxide=0.01
+line x loc=0 spac=0.004 tag=t
+line x loc=0.4 spac=0.004
+line x loc=1.6 spac=0.04
+line x loc=2 spac=0.1
+line x loc=10 spac=1.5 tag=b
+region silicon xlo=t xhi=b
+boundary exposed xlo=t xhi=t
+boundary backside xlo=b xhi=b
+initialize orient=100 boron conc=3e14
+implant phosphorus dose=1e13 energy=150 pearson
+diffuse time=60 temp=1100 nitrogen
+diffuse time=20 temp=1000 dryo2
+deposit nitride thick=0.18 divisions=4
+diffuse time=120 temp=1000 weto2
+structure outfile=end.str
+quit
+"""
 BOX = """option quiet
 line x loc={x0} spac=0.08 tag=l
 line x loc=0 spac=0.02
@@ -79,6 +100,7 @@ diffuse time=3 temp=1000 weto2
 """ + END
 
 DECKS = {f"{m} {gas}": ONE_D.format(m=m, gas=gas) for m in ("two.dim", "five.stream") for gas in ("nitrogen", "dryo2")}
+DECKS.update({f"closed {m}": CLOSED.format(m=m) for m in ("two.dim", "five.stream")})
 DECKS.update({"flat": FLAT.format(s=""), "flat stress": FLAT.format(s=STRESS), "locos": LOCOS.format(s="", o=""),
               "locos stress": LOCOS.format(s=STRESS, o=""), "locos iso": LOCOS.format(s=STRESS, o="iso.strain"),
               "gate eta": GATE.format(m="eta layer.width=0.003"), "gate compress": GATE.format(m="compress"), "switch": SWITCH})
@@ -126,6 +148,12 @@ class Structure:
             total += max(cut) - min(cut)
         return 1e3 * total
 
+    def at_depth(self, species, x):
+        """1D structure (mode one.dim): concentration in silicon x um below the surface"""
+        p = sorted((self.at[q][0], v[species]) for (q, m), v in self.values.items() if m == SILICON)
+        x += p[0][0]
+        return next(c0 + (c1 - c0) * (x - x0) / (x1 - x0) for (x0, c0), (x1, c1) in zip(p, p[1:]) if x0 <= x <= x1)
+
     def depth(self, species, level):
         """deepest crossing of a concentration in silicon (um)"""
         p = sorted((self.at[q][1], v[species]) for (q, m), v in self.values.items() if m == SILICON)
@@ -159,8 +187,11 @@ def main():
         def run(name):
             folder = Path(work) / name.replace(" ", "_")
             folder.mkdir()
-            result = subprocess.run([str(binary)], input=DECKS[name], text=True, cwd=folder, env=environment,
-                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300, errors="replace")
+            try:
+                result = subprocess.run([str(binary)], input=DECKS[name], text=True, cwd=folder, env=environment, stdout=subprocess.PIPE,
+                                        stderr=subprocess.STDOUT, timeout=60 if name.startswith("closed") else 300, errors="replace")
+            except subprocess.TimeoutExpired:
+                raise SystemExit(f"FAIL  {name}: does not finish")
             if result.returncode or not (folder / "end.str").exists():
                 raise SystemExit(f"FAIL  {name}: exit {result.returncode}\n{result.stdout[-1500:]}")
             return {p.stem: Structure(p) for p in folder.glob("*.str")}
@@ -175,6 +206,10 @@ def main():
         check(abs(d1 / d0 - 1) < 0.02, f"five.stream, {gas}: boron depth at 1e16 {d1:.4f} um, two.dim {d0:.4f}")
         a, b = r[f"five.stream {gas}"]["start"].integral(None, BORON), new.integral(None, BORON)
         check(abs(b / a - 1) < 0.01, f"five.stream, {gas}: boron dose changes by {100 * (b / a - 1):+.2f} %")
+
+    old, new = (r[f"closed {m}"]["end"] for m in ("two.dim", "five.stream"))
+    worst = max(abs(new.at_depth(PHOSPHORUS, x) / old.at_depth(PHOSPHORUS, x) - 1) for x in (0.05, 0.3, 0.8, 1.5))
+    check(worst < 0.02, f"five.stream, oxidation under closed nitride: well within {100 * worst:.1f} % of two.dim")
 
     flat, exact = r["flat"]["end"].oxide(-0.31), deal_grove(6, 20)
     check(abs(flat / exact - 1) < 0.02, f"eta, flat: {flat:.1f} nm, Deal-Grove {exact:.1f}")
