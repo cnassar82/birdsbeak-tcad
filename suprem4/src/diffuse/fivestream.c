@@ -159,13 +159,16 @@ static void add_reaction(int i, double area, const int *sol, const int *st, doub
 void five_assemble(struct call_str *cs)
 {
     int d, m, i, is = imptosol[I], vs = imptosol[V], ps = imptosol[Psi];
-    double *idf, *vdf, *iprt, *vprt, *val, *lval, *sq, *dval[MAXIMP], *zero, *dp, *dpsi, *K[2], *dK[2], *Dp[2];
+    double *idf, *vdf, *iprt, *vprt, *val, *lval, *sq, *dval[MAXIMP], *zero, *dp, *dpsi, *K[2], *dK[2], *Dp[2], *dDp[2];
     double kT = kb * cs->temp;
 
     idf = salloc(double, nn + 1); vdf = salloc(double, nn + 1); iprt = salloc(double, nn + 1); vprt = salloc(double, nn + 1);
     val = salloc(double, nn + 1); lval = salloc(double, nn + 1); sq = salloc(double, nn + 1);
     zero = salloc(double, nn + 1); dp = salloc(double, nn + 1); dpsi = salloc(double, nn + 1);
-    for (m = 0; m < 2; m++) { K[m] = salloc(double, nn + 1); dK[m] = salloc(double, nn + 1); Dp[m] = salloc(double, nn + 1); }
+    for (m = 0; m < 2; m++) {
+        K[m] = salloc(double, nn + 1); dK[m] = salloc(double, nn + 1);
+        Dp[m] = salloc(double, nn + 1); dDp[m] = salloc(double, nn + 1);
+    }
     for (i = 0; i < nn; i++) zero[i] = 0;
 
     for (d = 0; d < N_FIVE; d++) {
@@ -187,7 +190,7 @@ void five_assemble(struct call_str *cs)
             for (i = 0; i < nn; i++) {
                 double c;
                 if (nd[i]->mater != Si || !on[m]) {
-                    df[i] = pr[i] = K[m][i] = dK[m][i] = Dp[m][i] = dp[i] = dpsi[i] = 0;
+                    df[i] = pr[i] = K[m][i] = dK[m][i] = Dp[m][i] = dDp[m][i] = dp[i] = dpsi[i] = 0;
                     val[i] = sq[i] = 1; lval[i] = 0;
                     a[s][s][i] += PAIR_K * cs->nco[i];
                     newb[s][i] += PAIR_K * cs->nco[i] * (1.0 - cs->new[s][i]);
@@ -196,6 +199,7 @@ void five_assemble(struct call_str *cs)
                 K[m][i] = pairing(m, d, noni[i], cs->temp, &dK[m][i]);
                 c = 1 / (K[m][i] * equil[x][i]);
                 Dp[m][i] = df[i] * c;
+                dDp[m][i] = (pr[i] - df[i] * (dK[m][i] / K[m][i] + dequ[x][i] / equil[x][i])) * c;
                 val[i] = cs->new[s][i] * c;
                 lval[i] = log(val[i] > 0 ? val[i] : 1e-300);
                 sq[i] = sqrt(val[i] > 0 ? val[i] : 0);
@@ -218,6 +222,10 @@ void five_assemble(struct call_str *cs)
             dA[C_] = dact[ss][ss][i]; dA[AI_] = on[0] ? -1 : 0; dA[AV_] = on[1] ? -1 : 0;
             dA[I_] = dact[ss][is] ? dact[ss][is][i] : 0; dA[V_] = dact[ss][vs] ? dact[ss][vs][i] : 0;
             dA[PSI_] = dact[ss][ps] ? dact[ss][ps][i] : 0;
+            if (A < 0.0) {
+                A = 0.0;
+                for (c = 0; c < NVAR; c++) dA[c] = 0.0;
+            }
             IV = equil[is][i] * equil[vs][i];
             dIV = dequ[is][i] * equil[vs][i] + equil[is][i] * dequ[vs][i];
 
@@ -239,34 +247,40 @@ void five_assemble(struct call_str *cs)
             }
             if (on[0] && k3[0] > 0) {                           /* AI + V <-> A */
                 static const int st[NVAR] = { 0, -1, 0, 0, -1, 0 };
+                double f3 = ai * cv - K[0][i] * A * IV;
                 k = k3[0] * (Di(V, Si) + Dp[0][i]);
-                r = k * (ai * cv - K[0][i] * A * IV);
+                r = k * f3;
                 for (c = 0; c < NVAR; c++) dr[c] = -k * K[0][i] * IV * dA[c];
-                dr[AI_] += k * cv; dr[V_] += k * ai; dr[PSI_] -= k * A * (K[0][i] * dIV + dK[0][i] * IV);
+                dr[AI_] += k * cv; dr[V_] += k * ai;
+                dr[PSI_] += k3[0] * dDp[0][i] * f3 - k * A * (K[0][i] * dIV + dK[0][i] * IV);
                 add_reaction(i, ar, sol, st, r, dr);
             }
             if (on[1] && k3[1] > 0) {                           /* AV + I <-> A */
                 static const int st[NVAR] = { 0, 0, -1, -1, 0, 0 };
+                double f4 = av * ci - K[1][i] * A * IV;
                 k = k3[1] * (Di(I, Si) + Dp[1][i]);
-                r = k * (av * ci - K[1][i] * A * IV);
+                r = k * f4;
                 for (c = 0; c < NVAR; c++) dr[c] = -k * K[1][i] * IV * dA[c];
-                dr[AV_] += k * ci; dr[I_] += k * av; dr[PSI_] -= k * A * (K[1][i] * dIV + dK[1][i] * IV);
+                dr[AV_] += k * ci; dr[I_] += k * av;
+                dr[PSI_] += k3[1] * dDp[1][i] * f4 - k * A * (K[1][i] * dIV + dK[1][i] * IV);
                 add_reaction(i, ar, sol, st, r, dr);
             }
             if (on[0] && on[1] && k3[0] > 0 && k3[1] > 0) {     /* AI + AV <-> 2A */
                 static const int st[NVAR] = { 0, -1, -1, 0, 0, 0 };
-                double KK = K[0][i] * K[1][i];
-                k = sqrt(k3[0] * k3[1]) * (Dp[0][i] + Dp[1][i]);
-                r = k * (ai * av - KK * A * A * IV);
+                double KK = K[0][i] * K[1][i], k3m = sqrt(k3[0] * k3[1]);
+                double f5 = ai * av - KK * A * A * IV;
+                k = k3m * (Dp[0][i] + Dp[1][i]);
+                r = k * f5;
                 for (c = 0; c < NVAR; c++) dr[c] = -2 * k * KK * A * IV * dA[c];
                 dr[AI_] += k * av; dr[AV_] += k * ai;
-                dr[PSI_] -= k * A * A * (KK * dIV + (dK[0][i] * K[1][i] + K[0][i] * dK[1][i]) * IV);
+                dr[PSI_] += k3m * (dDp[0][i] + dDp[1][i]) * f5
+                          - k * A * A * (KK * dIV + (dK[0][i] * K[1][i] + K[0][i] * dK[1][i]) * IV);
                 add_reaction(i, ar, sol, st, r, dr);
             }
         }
     }
     free(idf); free(vdf); free(iprt); free(vprt); free(val); free(lval); free(sq); free(zero); free(dp); free(dpsi);
-    for (m = 0; m < 2; m++) { free(K[m]); free(dK[m]); free(Dp[m]); }
+    for (m = 0; m < 2; m++) { free(K[m]); free(dK[m]); free(Dp[m]); free(dDp[m]); }
 }
 
 /* time terms of a pair field: area x dC/dt with the new area, so silicon consumed by an oxide takes its pairs
@@ -329,12 +343,18 @@ static void partition(int i, double temp, int keep_free)
     for (m = 0; m < 2; m++) {
         double bound = 0;
         for (d = 0; d < N_FIVE; d++) if (K[m][d] > 0) {
+            int ps = imptosol[pairs[m][d]];
             double p = K[m][d] * X[m] * Ca[d] / (1 + K[m][d] * X[m] + K[1-m][d] * X[1-m]);
             if (p < 1) p = 1;
-            nd[i]->sol[imptosol[pairs[m][d]]] = p;
+            nd[i]->sol[ps] = p;
+            if (new[ps]) new[ps][i] = p;
             bound += p;
         }
-        if (!keep_free) nd[i]->sol[xs[m]] = tot[m] - bound > 1 ? tot[m] - bound : 1;
+        if (!keep_free) {
+            double xf = tot[m] - bound > 1 ? tot[m] - bound : 1;
+            nd[i]->sol[xs[m]] = xf;
+            if (new[xs[m]]) new[xs[m]][i] = xf;
+        }
     }
 }
 
@@ -342,9 +362,21 @@ static void partition(int i, double temp, int keep_free)
  * against the first time step, so the pairs start at local equilibrium with the defects of the node */
 void five_start(double temp, int equilibrium)
 {
-    extern int arr_alloc_nn;
-    int i;
+    extern int arr_alloc_nn, act_kinetic;
+    extern double act_dt;
+    int i, j, save_kin = act_kinetic;
+    double save_dt = act_dt;
     if (!five_on() || nn > arr_alloc_nn) return;
+    /* Recompute olda and noni from the post-init_dev state with kinetic activation at act_dt = 0,
+     * matching what the first time step will see (start_step's earlier olda used act_kinetic = 0
+     * and pre-init_dev Psi, which caused a huge step-1 jump when act.tau or high pair.E was active). */
+    for (j = 0; j < n_imp; j++)
+        for (i = 0; i < nn; i++) old[j][i] = nd[i]->sol[j];
+    act_kinetic = 1;
+    act_dt = 0.0;
+    get_active(TRUE, (float)temp, old, net, NULL, olda, equil, dequ);
+    act_kinetic = save_kin;
+    act_dt = save_dt;
     for (i = 0; i < nn; i++) if (nd[i]->mater == Si) partition(i, temp, equilibrium);
     fresh = 0;
 }
@@ -354,6 +386,8 @@ int five_fresh(void) { return five_on() && fresh; }
  * ramp_track_defects does for the free defects; the excess stays */
 void five_ramp(double told, double tnew, double *n)
 {
+    extern int active_sol_of(int);
+    extern double act_tau0[], act_thresh[];
     int i, m, d;
     double *e[2][2], *dq, dum;
     if (!five_on()) return;
@@ -364,15 +398,27 @@ void five_ramp(double told, double tnew, double *n)
     comp_intparam(tnew); comp_vacparam(tnew);
     for (m = 0; m < 2; m++) get_Cstar(defect[m], nn, tnew, n, e[m][1], dq);
     for (d = 0; d < N_FIVE; d++) for (m = 0; m < 2; m++) {
-        int ss = imptosol[dop[d]], s = imptosol[pairs[m][d]];
+        int ss = imptosol[dop[d]], s = imptosol[pairs[m][d]], ja = active_sol_of(dop[d]);
         if (ss == -1 || s == -1 || !has_pairs(m, d)) continue;
         for (i = 0; i < nn; i++) if (nd[i]->mater == Si) {
-            /* active concentration at the last solution; the total where it is not known */
-            double act = newa[ss] ? newa[ss][i] : nd[i]->sol[ss], c = nd[i]->sol[s], q0, q1, Kv;
+            /* active concentration at the last solution (kinetic stored active when act.tau is on,
+             * avoiding uninitialized zero newa on continue cards at a new temperature) */
+            double act, c = nd[i]->sol[s], q0, q1, Kv;
+            if (act_tau0[dop[d]] > 0.0 && ja >= 0) {
+                act = nd[i]->sol[ja];
+                if (act < act_thresh[dop[d]]) act = fmin(nd[i]->sol[ss], act_thresh[dop[d]]);
+            } else if (newa[ss] && newa[ss][i] > 0.0) {
+                act = newa[ss][i];
+            } else if (ja >= 0 && nd[i]->sol[ja] > 0.0) {
+                act = nd[i]->sol[ja];
+            } else {
+                act = nd[i]->sol[ss];
+            }
             Kv = pairing(m, d, n[i], told, &dum) * e[m][0][i]; q0 = act * Kv / (1 + Kv);
             Kv = pairing(m, d, n[i], tnew, &dum) * e[m][1][i]; q1 = act * Kv / (1 + Kv);
             if (q0 <= 0 || q1 <= 0) continue;
             nd[i]->sol[s] = c <= q0 ? c * q1 / q0 : q1 + (c - q0);
+            if (new[s]) new[s][i] = nd[i]->sol[s];
         }
     }
     for (m = 0; m < 2; m++) for (i = 0; i < 2; i++) free(e[m][i]);

@@ -31,6 +31,7 @@
 #include "material.h"
 #include "plot.h"
 #include "device.h"
+#include "fivestream.h"
 
 /************************************************************************
  *									*
@@ -142,6 +143,35 @@ static void transient_activation( int imp, int j, int simple, float temp, double
 	    continue;
 	}
 	w = 0.01 * cap + 1.0;   /* + 1 cm-3: a zero cap (act.thresh 0) gave 0/0 */
+	if ( five_on() ) {
+	    /* In five.stream, only active dopant forms mobile pairs (A = active(C) - AI - AV).
+	     * Capping active at a frozen `cap` with da/dC = 0 turns any node below an a/c SPER
+	     * boundary into a one-way sink: incoming mobile pairs raise C while active stays
+	     * fixed at cap, immediately dissociating into immobile inactive dopant (>1e21 spike).
+	     * Instead, hold the transient inactive pool `inact = max(aold - cap, 0)` fixed over
+	     * the step so newly diffusing mobile dopant stays active:
+	     *     a = smooth_max(a_eq(C) - inact, 0)
+	     * Matches `cap` exactly at C = c_old, stays <= a_eq(C) <= C automatically, leaves
+	     * nodes with aold <= cap untouched, and preserves da/dC = da_eq/dC for incoming flux.
+	     * Default models keep the original branch unchanged. */
+	    double inact = aold > cap ? aold - cap : 0.0;
+	    double a_raw, w0, v, s;
+	    if ( inact <= 0.0 ) continue;
+	    a_raw = a_eq - inact;
+	    w0 = 1.0e-3 * cap + 1.0;
+	    v = a_raw / w0;
+	    if ( v > 40.0 ) { a = a_raw; s = 1.0; }
+	    else if ( v < -40.0 ) { a = 0.0; s = 0.0; }
+	    else { a = w0 * log1p( exp(v) ); s = 1.0 / (1.0 + exp(-v)); }
+	    if ( a > a_eq ) { a = a_eq; s = 1.0; }
+	    if ( a < 0.0 ) { a = 0.0; s = 0.0; }
+	    active[j][i] = a;
+	    if ( !simple && s != 1.0 )
+		for(k = 0; k < 3; k++)
+		    if ( ks[k] >= 0 && dact[j][ks[k]] != NULL && (k == 0 || ks[k] != j) )
+			dact[j][ks[k]][i] *= s;
+	    continue;
+	}
 	u = (cap - a_eq) / w;
 	sp = u > 40.0 ? cap - a_eq : (u < -40.0 ? 0.0 : w * log1p( exp(u) ));
 	a = cap - sp;                                        /* smooth min(a_eq, cap) */

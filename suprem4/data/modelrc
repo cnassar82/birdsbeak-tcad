@@ -1159,14 +1159,16 @@ material gaas	 Ni.0=4.0e16	Ni.Pow=1.5	Ni.E=0.905	eps=0.0
 # NOT calibrated.  B-I: 0.9 to 1.1 eV from density functional theory (Sadigh 1999, Windl 1999); P-I, As-I, Sb-I: assumed.
 # Vacancy pairs: theory gives 1.2 to 1.5 eV, but with the equilibrium vacancy level above (Cstar.0=4.77e18, 0.71 eV, far
 # above first-principles values) this would bind nearly every donor; 0.6 eV keeps the paired share near 1 % at n/ni=10.
-interst silicon boron      pair.0=1.2e-22 pair.E=1.0
-interst silicon phosphorus pair.0=1.2e-22 pair.E=1.0
-interst silicon arsenic    pair.0=1.2e-22 pair.E=0.8
-interst silicon antimony   pair.0=1.2e-22 pair.E=0.6
-vacancy silicon boron      pair.0=8.0e-23 pair.E=0.3
-vacancy silicon phosphorus pair.0=8.0e-23 pair.E=0.6
-vacancy silicon arsenic    pair.0=8.0e-23 pair.E=0.6
-vacancy silicon antimony   pair.0=8.0e-23 pair.E=0.6
+# rec.bar=0.8 eV aligns indirect pair-mediated I-V recombination (D_I.E + rec.bar = 4.02 eV) with SUPREM's bulk Kr.E=4.00 eV;
+# without a barrier, SUPREM's inflated V* makes R4 ~1000-3000x faster than Kr and kills defect supersaturation in doped layers.
+interst silicon boron      pair.0=1.2e-22 pair.E=1.0 rec.bar=0.8
+interst silicon phosphorus pair.0=1.2e-22 pair.E=1.0 rec.bar=0.8
+interst silicon arsenic    pair.0=1.2e-22 pair.E=0.8 rec.bar=0.8
+interst silicon antimony   pair.0=1.2e-22 pair.E=0.6 rec.bar=0.8
+vacancy silicon boron      pair.0=8.0e-23 pair.E=0.3 rec.bar=0.8
+vacancy silicon phosphorus pair.0=8.0e-23 pair.E=0.6 rec.bar=0.8
+vacancy silicon arsenic    pair.0=8.0e-23 pair.E=0.6 rec.bar=0.8
+vacancy silicon antimony   pair.0=8.0e-23 pair.E=0.6 rec.bar=0.8
 
 #reasonable defaults for the solution methods
 method min.fi min.fr=0 cg back=3 init.ti=0.1 trbdf ferm vert skip.s=t blk.itl=20 time redo.oxide=5 diag oxide.rel=1e-6 oxide.gdt=0.25 oxide.early=0.5 oxide.late=0.9 grain.gdt=0.25 grid.grain=0.04

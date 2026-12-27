@@ -110,13 +110,17 @@ int tr;
     float y = c[1];
 
     switch( mode ) {
-    case ONED :
-	if ( (c[0] < cordinate(pt_nd(vert_tri(tr,0)),0)) != 
-	     (c[0] <= cordinate(pt_nd(vert_tri(tr,1)),0)) )
+    case ONED : {
+	double x0 = cordinate(pt_nd(vert_tri(tr,0)),0);
+	double x1 = cordinate(pt_nd(vert_tri(tr,1)),0);
+	double lo = (x0 < x1) ? x0 : x1;
+	double hi = (x0 < x1) ? x1 : x0;
+	double tol = 1e-4 * (hi - lo);
+	if ( (double)c[0] >= lo - tol && (double)c[0] <= hi + tol )
 	    return(TRUE);
 	else
 	    return(FALSE);
-	break;
+    }
     case TWOD :
 	/*get triangle coordinates*/
 	tx1 = cordinate( pt_nd( vert_tri(tr,0) ), 0);

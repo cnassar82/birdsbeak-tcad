@@ -818,6 +818,7 @@ int eta_consumed(int mater, double vsx, double vsy, double vox, double voy, doub
 /* ---- called by oxide_vel ---------------------------------------------------------------------------------------- */
 
 void eta_card(double end) { card_end = end; }
+void eta_reset(void) { have = 0; t_cur = 0; dt_trial = 0; }
 
 /* the layer must stay on fine elements of sound shape */
 static int worn(const struct emesh *m)

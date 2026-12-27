@@ -405,6 +405,11 @@ int diffuse( char *par, struct par_str *param )
 	geometry_core_budget_regrid("point-budget regrid (pre-diffusion)");
     }
 
+    if (!cont || !oxidizing || oxide_model != O_ETA) {
+	extern void eta_reset(void);
+	eta_reset();
+    }
+
     if (!cont) {
 	extern void film_exchange_reset(void);
 	total = 0.0;

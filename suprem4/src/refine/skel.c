@@ -58,9 +58,16 @@ int r;
     if ( mode == ONED ) {
 	bnd_reg(r,0,t,f);
 
-	/*get the node on this face*/
+	/*get the node on this face, and pick an edge that belongs to region r
+	 *(a shared same-material boundary node has edges in two regions)*/
 	n = nd_face_ele(t,f,0);
 	e1 = edge_nd(n,0);
+	for(i = 0; i < num_edge_nd(n); i++) {
+	    int ec = edge_nd(n,i);
+	    for(j = 0; j < num_ele_edg(ec); j++)
+		if ( reg_tri(tri_edg(ec,j)) == r ) { e1 = ec; goto got_e1; }
+	}
+    got_e1:
 	if ( nd_edg(e1,0) == n ) ind = 1;
 	else ind = 0;
     }
@@ -444,7 +451,7 @@ int *s;
 		s1, s2, allin, allout);
 
     if ( mode == ONED ) {
-	nr = sub_1dskel(s1, s2, s, inside );
+	nr = sub_1dskel(s1, s2, s, &inside );
     }
     else {
 	nr = sub_2dskel(s1, s2, s, &inside );
@@ -457,13 +464,15 @@ int *s;
 }
 
 
-sub_1dskel( s1, s2, s, inside )
+sub_1dskel( s1, s2, s, inside_p )
 int s1, s2;
 int *s;
-int *inside;
+int **inside_p;
 {
     struct LLedge *bp, *bq, *bnd, *edg_crs();
-    int num = -1, e, enew;
+    int *inside = *inside_p;
+    int orig_nn = nn;
+    int num = -1, e, enew, k;
     int g, ip;
     float c[MAXDIM];
     int out_node;
@@ -473,6 +482,9 @@ int *inside;
     /*walk the original region and find edges of the form in/on to out*/
     bnd = sreg[s1]->bnd;
     for(g = 1, bp = bnd; g || bp != bnd; g=0, bp = bp->next) {
+
+	/* Skip edges touching cut nodes created by sp_edge during this loop. */
+	if ( nB(bp) >= orig_nn || nF(bp) >= orig_nn ) continue;
 
 	if ( ( (inside[nB(bp)] != OUT) && (inside[nF(bp)] == OUT) ) ||
 	     ( (inside[nF(bp)] != OUT) && (inside[nB(bp)] == OUT) ) ) {
@@ -491,8 +503,16 @@ int *inside;
 	    bq = edg_crs( e, s2, c );
 	    out_node = endpt(bp);
 
-	    /*shorten the edge*/
-	    enew = sp_edge( e, c, &ip, TRUE );
+	    /*shorten the edge without snapping away thin retained layers*/
+	    {
+		int old_nn = nn;
+		enew = sp_edge_keep( e, c, &ip, FALSE, 0 );
+		if ( nn > old_nn ) {
+		    inside = sralloc( int, nn, inside );
+		    *inside_p = inside;
+		    for (k = old_nn; k < nn; k++) inside[k] = ON;
+		}
+	    }
 	    mk_surf(ip);
 
 	    /*convolutions to figure out the edge*/
@@ -506,9 +526,10 @@ int *inside;
 		ad_edge(s[num], enew, sreg[s[num]]->bnd, MAYBE, BEFORE);
 
 	    /*walk around the existing region until we cross again*/
-	    for(bq = nexedg(bp);
-		(inside[begpt(bq)] == OUT) && (inside[endpt(bq)] != IN);
-		bq = nexedg(bq)) {
+	    for(bq = nexedg(bp); ; bq = nexedg(bq)) {
+		if ( enew >= 0 && bq->edge == enew ) continue;
+		if ( begpt(bq) >= orig_nn || endpt(bq) >= orig_nn ) break;
+		if ( (inside[begpt(bq)] != OUT) || (inside[endpt(bq)] == IN) ) break;
 		e = bq->edge;
 		ad_edge(s[num], e, sreg[s[num]]->bnd, MAYBE, BEFORE);
 	    }
@@ -1218,12 +1239,29 @@ float c[MAXDIM];
 	    }
 	}
 	else {
-	    if (lil(p,dp,q,dq,alph) == 0) {
-		if ((alph[0] >= 0.0) && (alph[0] <= 1.0) &&
-		    (alph[1] >= 0.0) && (alph[1] <= 1.0) ) {
-		    c[0] = alph[0] * dp[0] + p[0];
-		    return( bp );
-		}
+	    double lo = fmin((double)p[0], (double)p[0] + dp[0]);
+	    double hi = fmax((double)p[0], (double)p[0] + dp[0]);
+	    double q0 = q[0], q1 = (double)q[0] + dq[0];
+	    if ( q0 >= lo && q0 <= hi ) {
+		c[0] = (float)q0;
+		c[1] = 0.0;
+		return( bp );
+	    }
+	    if ( q1 >= lo && q1 <= hi ) {
+		c[0] = (float)q1;
+		c[1] = 0.0;
+		return( bp );
+	    }
+	    /* Match on_bound()'s 1e-8 cm tolerance when a cut falls on a vertex up to float roundoff. */
+	    if ( fabs(q0 - lo) < 1.0e-8 || fabs(q1 - lo) < 1.0e-8 ) {
+		c[0] = (float)lo;
+		c[1] = 0.0;
+		return( bp );
+	    }
+	    if ( fabs(q0 - hi) < 1.0e-8 || fabs(q1 - hi) < 1.0e-8 ) {
+		c[0] = (float)hi;
+		c[1] = 0.0;
+		return( bp );
 	    }
 	}
     }

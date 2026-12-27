@@ -4,14 +4,18 @@
 five.stream (diffuse/fivestream.c)
   1. dilute boron without damage diffuses as with two.dim, inert and in dry O2, and keeps its dose;
      an oxidation under a closed nitride film (singular oxidant matrix) finishes and gives the two.dim well;
+  2. high-dose P with SPER + transient activation (act.tau) + strong PV pairing (pair.E=1.2) converges
+     without a black-hole pileup at the amorphous/crystalline boundary;
 eta (oxide/eta_ox.c)
-  2. flat wet growth follows the exact Deal-Grove law of SUPREM's own coefficients;
-  3. flat growth hardly feels the stress terms (a flat film grows free of stress);
-  4. LOCOS: a bird's beak; stress makes it shorter; with iso.strain (one mechanical solve) the false
+  3. flat wet growth follows the exact Deal-Grove law of SUPREM's own coefficients;
+  4. flat growth hardly feels the stress terms (a flat film grows free of stress);
+  5. LOCOS: a bird's beak; stress makes it shorter; with iso.strain (one mechanical solve) the false
      pressure stops the oxidation, the reason for the thesis' second solve;
-  5. a poly gate oxidizes as with compress, and keeps its phosphorus;
-both
-  6. they run together, and a deck can switch back to the old models.
+  6. a poly gate oxidizes as with compress, and keeps its phosphorus;
+  7. weto2 -> nitrogen continue -> weto2 continue resets eta cleanly across the inert anneal;
+both + 1D etch
+  8. they run together, and a deck can switch back to the old models;
+  9. 1D dry/isotropic etch cuts stacked oxide layers accurately without silent no-ops.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -98,12 +102,56 @@ structure outfile=middle.str
 method two.dim vertical
 diffuse time=3 temp=1000 weto2
 """ + END
+SPER_ACT = """option quiet
+mode one.dim
+line x loc=0 spac=0.002 tag=t
+line x loc=0.3 spac=0.002
+line x loc=1.0 spac=0.05
+line x loc=5.0 spac=0.5 tag=b
+region silicon xlo=t xhi=b
+boundary exposed xlo=t xhi=t
+boundary backside xlo=b xhi=b
+initialize orient=100 boron conc=1e16
+deposit oxide thick=0.008 divisions=2
+phosphorus silicon act.thresh=3.5e18 act.tau.0=3e-14 act.tau.E=4.0
+vacancy silicon phosphorus pair.E=1.2
+implant phosphorus dose=3e15 energy=25 pearson plus.n=0.065
+structure outfile=start.str
+method five.stream vertical
+diffuse time=0.01 temp=900 t.final=1050 nitrogen
+diffuse time=0.0833333 temp=1050 nitrogen continue
+structure outfile=end.str
+quit
+"""
+ETA_INERT = BOX.format(x0=-0.4, x1=0.4) + """deposit oxide thick=0.02 divisions=2
+method eta grid.oxide=0.03
+diffuse time=3 temp=1000 weto2
+diffuse time=20 temp=1000 nitrogen continue
+diffuse time=3 temp=1000 weto2 continue
+""" + END
+ETCH_1D = """option quiet
+mode one.dim
+line x loc=0 spac=0.01 tag=t
+line x loc=1.0 spac=0.05 tag=b
+region silicon xlo=t xhi=b
+boundary exposed xlo=t xhi=t
+boundary backside xlo=b xhi=b
+initialize orient=100 boron conc=1e15
+deposit oxide thick=0.008 divisions=2
+deposit oxide thick=0.240 divisions=10
+etch oxide dry thick=0.232
+structure outfile=mid.str
+etch oxide dry thick=0.012
+structure outfile=end.str
+quit
+"""
 
 DECKS = {f"{m} {gas}": ONE_D.format(m=m, gas=gas) for m in ("two.dim", "five.stream") for gas in ("nitrogen", "dryo2")}
 DECKS.update({f"closed {m}": CLOSED.format(m=m) for m in ("two.dim", "five.stream")})
 DECKS.update({"flat": FLAT.format(s=""), "flat stress": FLAT.format(s=STRESS), "locos": LOCOS.format(s="", o=""),
               "locos stress": LOCOS.format(s=STRESS, o=""), "locos iso": LOCOS.format(s=STRESS, o="iso.strain"),
-              "gate eta": GATE.format(m="eta layer.width=0.003"), "gate compress": GATE.format(m="compress"), "switch": SWITCH})
+              "gate eta": GATE.format(m="eta layer.width=0.003"), "gate compress": GATE.format(m="compress"),
+              "switch": SWITCH, "sper act": SPER_ACT, "eta inert": ETA_INERT, "etch 1d": ETCH_1D})
 
 
 class Structure:
@@ -147,6 +195,15 @@ class Structure:
                    if min(a[0], b[0]) <= x < max(a[0], b[0])]
             total += max(cut) - min(cut)
         return 1e3 * total
+
+    def oxide_1d(self):
+        """1D structure (mode one.dim): total oxide thickness (nm)"""
+        xs = [self.at[q][0] for (q, m) in self.values if m == OXIDE]
+        return 1e3 * (max(xs) - min(xs)) if xs else 0.0
+
+    def peak_1d(self, species):
+        """1D structure (mode one.dim): peak concentration in silicon (cm-3)"""
+        return max(v[species] for (q, m), v in self.values.items() if m == SILICON)
 
     def at_depth(self, species, x):
         """1D structure (mode one.dim): concentration in silicon x um below the surface"""
@@ -194,7 +251,9 @@ def main():
                 raise SystemExit(f"FAIL  {name}: does not finish")
             if result.returncode or not (folder / "end.str").exists():
                 raise SystemExit(f"FAIL  {name}: exit {result.returncode}\n{result.stdout[-1500:]}")
-            return {p.stem: Structure(p) for p in folder.glob("*.str")}
+            out = {p.stem: Structure(p) for p in folder.glob("*.str")}
+            out["_log"] = result.stdout
+            return out
 
         with ThreadPoolExecutor(5) as pool:
             order = sorted(DECKS, key=lambda name: (name != "gate eta", "eta" not in DECKS[name]))      # longest first
@@ -230,6 +289,19 @@ def main():
     a, b, c = (s[n].integral(None, BORON) for n in ("start", "middle", "end"))
     check(max(abs(b / a - 1), abs(c / a - 1)) < 0.01, f"five.stream + eta, then two.dim + vertical: boron {100 * (b / a - 1):+.2f} %, {100 * (c / a - 1):+.2f} %")
     check(s["end"].oxide(-0.31) > s["middle"].oxide(-0.31) + 10, f"oxide grows on after the switch: {s['middle'].oxide(-0.31):.1f} -> {s['end'].oxide(-0.31):.1f} nm")
+
+    p0, p1 = r["sper act"]["start"].peak_1d(PHOSPHORUS), r["sper act"]["end"].peak_1d(PHOSPHORUS)
+    check(p1 <= 1.01 * p0, f"five.stream, SPER + act.tau + PV pair.E=1.2: converges cleanly, peak P {p1:.2e} <= start {p0:.2e} cm-3")
+
+    ei_ox = r["eta inert"]["end"].oxide(0.0)
+    ei_stale = "started again" in r["eta inert"]["_log"]
+    check(abs(ei_ox / exact - 1) < 0.04 and not ei_stale,
+          f"eta, weto2 -> nitrogen continue -> weto2 continue: {ei_ox:.1f} nm (Deal-Grove {exact:.1f}), stale_reset={ei_stale}")
+
+    e1_mid, e1_end = r["etch 1d"]["mid"].oxide_1d(), r["etch 1d"]["end"].oxide_1d()
+    check(abs(e1_mid - 16.0) < 0.2 and abs(e1_end - 4.0) < 0.2,
+          f"1D dry etch across stacked oxides: {e1_mid:.2f} nm (expect 16.0), then {e1_end:.2f} nm (expect 4.0)")
+
     print("FAILED: %d" % len(failures) if failures else "all checks pass")
     return 1 if failures else 0
 

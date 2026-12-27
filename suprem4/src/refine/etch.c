@@ -390,7 +390,7 @@ user_etch( par, param)
 	    return(-1);
 	}
     }
-    else if ( CHOSEN( "isotropic" ) ) {
+    else if ( CHOSEN( "isotropic" ) && mode != ONED ) {
 	/* isotropic (wet) etch: the material within thick of its exposed surface, through
 	 * the geometry core (core/src/etch.cpp, isotropic_etch) */
 	extern int geometry_core_isotropic_etch(int, double);
@@ -404,12 +404,16 @@ user_etch( par, param)
 	    return(-1);
 	}
     }
-    else if ( CHOSEN( "dry" ) ) {
+    else if ( CHOSEN( "dry" ) || (CHOSEN( "isotropic" ) && mode == ONED) ) {
 
         const double *construction=NULL;
         int construction_count=0;
 	/*how much do we take off*/
 	thick = get_float( param, "thick" ) * 1.0e-4;
+	if ( CHOSEN( "isotropic" ) && !(thick > 0) ) {
+	    fprintf(stderr, "ERROR: isotropic etch needs thick > 0\n");
+	    return(-1);
+	}
 
 	/*find the surface line*/
 	nums = find_surf( &surf );
@@ -433,11 +437,14 @@ user_etch( par, param)
 
 	/*build the etch region*/
 	p[0][0] = xmi - (xma - xmi);
-	if ( mode == TWOD ) p[1][0] = ymi - (yma - ymi);
+	p[1][0] = ( mode == TWOD ) ? (ymi - (yma - ymi)) : 0.0;
 
 	/*now add the offset surface line*/
 	for(i = 0; i < nums; i++) {
-	   if ( mode == ONED ) p[0][i+1] = surf[i].x + thick;
+	   if ( mode == ONED ) {
+		p[0][i+1] = surf[i].x + thick;
+		p[1][i+1] = 0.0;
+	   }
 	   else {
 		p[0][i+1] = surf[i].x;
 		p[1][i+1] = surf[i].y + thick;
@@ -872,7 +879,7 @@ int mater;
 	ln = -1;
 	for(i = 0; i < nump; i++) {
 	    c[0] = p[0][i];
-	    c[1] = p[1][i];
+	    c[1] = (mode == ONED) ? 0.0 : p[1][i];
 
 	    /*make a point and a node*/
 	    ip = mk_pt( 2, c );

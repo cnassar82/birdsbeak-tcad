@@ -98,8 +98,12 @@ int in, ie2;
     double r, ir;
     double ans[3], new;
 
-    r = pdist( pt_nd(in), pt_nd(vert_tri(ie2,0)) ) /
-        pdist( pt_nd(vert_tri(ie2,1)), pt_nd(vert_tri(ie2,0)) );
+    {
+	double denom = pdist( pt_nd(vert_tri(ie2,1)), pt_nd(vert_tri(ie2,0)) );
+	r = (denom > 0.0) ? (pdist( pt_nd(in), pt_nd(vert_tri(ie2,0)) ) / denom) : 0.0;
+	if ( r < 0.0 ) r = 0.0;
+	if ( r > 1.0 ) r = 1.0;
+    }
     ir = 1.0 - r;
 
     /*solve the system for all solutions*/
