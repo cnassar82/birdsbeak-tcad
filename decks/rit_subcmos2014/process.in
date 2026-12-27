@@ -53,7 +53,7 @@
 #| spreadsheet (p.74) asks the PMOS implant to move an n⁺-poly gate on the n-well from −1.92 V to −1 V, and
 #| the blanket 7e11 implant takes it to about −0.75 V. The NMOS gets only the blanket implant. By the
 #| slides' own estimate (p-well doping = dose ÷ junction depth, 8e12 ÷ 3 µm ≈ 2.7e16 cm⁻³; homework, p.146)
-#| that gives about +0.55 V. An earlier version of this deck, with the 2014 recipe, gave −0.68 V (PMOS) and 0.54 V (NMOS) at 2 µm. Built as the John Galt lot, it now gives −1.42 V and 0.74 V.
+#| that gives about +0.55 V. An earlier version of this deck, with the 2014 recipe, gave −0.68 V (PMOS) and 0.54 V (NMOS) at 2 µm. Built as the John Galt lot, it now gives −1.43 V and 0.74 V.
 #|
 #| **The PMOS threshold depends on the mesh.** The boron adjust of the 2014 recipe makes a buried channel, and every 1e11 cm⁻² of
 #| boron in it moves the threshold by at least 70 mV. On three lateral grids (0.47, 0.50 and 0.53 µm) that recipe gave
