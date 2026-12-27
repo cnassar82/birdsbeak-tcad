@@ -3,6 +3,9 @@
 Question: how well does `method five.stream` (after Hollauer's thesis, `hollauer_models_20261227.md`) match the measured spreading-resistance (SRP) profiles of UCB
 CMOS161 and CMOS180, compared with the model the decks use (`two.dim`)? The shipped decks were not changed.
 
+> **Later the same day:** the N+ numbers of `five.stream` in sections 1 to 5 are from before commit c155c8e and before the two corrections in section 8. The recommendation
+> (keep `two.dim` in the decks) has not changed.
+
 ## 1. Answer
 
 **No better than the old model.** In the wells both models give the same profile. With the shipped settings the new model is clearly worse for N+ (error factor 1.97 against 1.48 on
@@ -84,3 +87,49 @@ factored again, for `five.stream` only (`src/math/solblk.c`). That step went fro
 - The solver stall looked like a wrong derivative. A numerical derivative test showed that all derivatives are right; the linear solve was not.
 - **"The new model fits CMOS161 N+ better (1.34 against 1.51)" was wrong.** The old model's search had stopped too early. With the same seeded, longer search the old model reaches 1.31.
 - A 2D strip with 5 nm mesh fails for the CMOS161 P+ column in a dry oxidation, with the old model ("diffusion retry budget exhausted"). Not looked into.
+
+## 8. Physics check and corrections (2026-12-27, later)
+
+Commit c155c8e corrected the activation of `five.stream`, but the decks' values were fitted to the old behaviour: N+ on CMOS161 went from 1.97 to **4.00**. The check that followed found three
+errors in the model and one in a shared parameter.
+
+| Finding | Correction | Acts on |
+|---|---|---|
+| Implant interstitials stay in silicon that was amorphized and regrows as perfect crystal. For the N+ implant that is 90 % of them. Sentaurus sets the defects there to equilibrium and drops the {311} clusters. | Regrowth empties the store (`I311`), `src/diffuse/sper.c` | `five.stream` only |
+| One pairing rate for all charge states of a defect. Sentaurus' full five-stream model has one per charge. | The barrier `pair.bar` no longer holds for charge states the dopant ion attracts, `capture()` in `src/diffuse/fivestream.c` | `five.stream` only |
+| With `act.tau`, dopant above the solubility limit was a sink: arriving dopant never became active, and phosphorus piled up in one node below the regrown layer (1.1e21 at 2 nm, 2.2e21 at 0.5 nm mesh). The damage kept in the regrown layer had hidden it. | Dopant that arrives is active up to the equilibrium limit; only what was inactive before stays inactive, `transient_activation()` in `src/diffuse/active.c`. Peak now 5.1e20 at 2, 1 and 0.5 nm | `five.stream` only |
+| Phosphorus diffusivity 3.66 eV is about 7 times too low at 750 C (Keys 2001, SIMS). | 0.01265 cm2/s, 2.98 eV: unchanged at 1100 C, 7 times higher at 750 C. Constructed from these two ends, not published. | only with `data/models/five_stream.mod` |
+
+`two.dim`, `fermi` and `full.cpl` keep the stored interstitials, because their `plus.n` values were fitted that way.
+
+**`five.stream` now needs its own values.** With the corrected model and the decks' values N+ is far too shallow (whole-curve error factor **7.3**), because the damage value 0.065 relied on the
+interstitials that no longer exist. `data/models/five_stream.mod` holds the fitted values; `plus.n=0.058` goes on the implant card.
+
+N+ after refitting both models with four free parameters each and the 2.98 eV diffusivity ("tail": both lots, below 2e19, because the SRP peak contradicts the probed sheet resistance):
+
+| | five.stream | two.dim | Kind |
+|---|---|---|---|
+| Whole curve, CMOS161 / CMOS180 | 1.75 / 2.31 | 1.65 / 1.72 | fitted |
+| Tail | 1.53 | 1.87 | fitted |
+| Sheet resistance (measured 40 / 52 ohm/sq) | 44 | 62-68 | fitted |
+| Phosphorus 1e14, 750 C, 15-360 min (Keys 2001), rms depth | 43 nm | 35 nm | not fitted |
+| Boron TED, 14 anneals (Michel 1987), rms depth, damage x 1.25 in both | 19.7 nm | 18.6 nm | scaled; repeated samples differ by 20 nm |
+
+The N+ result holds on 4, 2 and 1 nm meshes (1.53, 1.52, 1.53).
+
+**Why this is not a calibrated model**
+
+- It needs high-concentration phosphorus to move on vacancies. The literature (Silvestri and Bracht 2004) says interstitials; with those the tail error is 2.53.
+- `plus.n=0.058` does not carry over: with it the error on Keys' implant, which does not amorphize, is 94 nm instead of 43.
+- CMOS161 and CMOS180 have the same source/drain recipe, so there is no independent N+ check.
+- `pair.bar` is poorly determined. At 1000 C about 4 % of the interstitials are negative even in undoped silicon and pair without a barrier, so values above about 0.5 eV hardly differ.
+- Missing: phosphorus-interstitial clusters (Keys 2001) and dislocation loops. Either could explain why the fit wants 6 % of the usual damage.
+
+**Wrong turn:** with one rate for all charges the tail error was 1.41. The same values with charge-dependent rates gave 3.76; part of the first lead came from the wrong rate.
+
+The N+ fit does not change with the activation correction (1.53, 44 ohm/sq).
+
+**Old models unchanged:** `two.dim` and `fermi` give byte-identical structure files before and after, and against the build from before this branch: all 16 UCB 1D columns (p-well, n-well, N+, P+;
+CMOS161 and CMOS180; both models) and a small 2D MOS deck with an amorphizing implant.
+
+Tests: `tests/run_hollauer_models.py`, checks 2, 10 and 11. Scripts, fits and the overlay: `~/.cache/open-tcad-srp-five-stream/followup_20261227`.

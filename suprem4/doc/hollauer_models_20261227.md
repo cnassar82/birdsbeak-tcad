@@ -35,7 +35,11 @@ the dilute limit the model must return `two.dim`; with strong, fast pairing it m
 uses the signs that follow from the reactions: (4.8)/(4.29) is dA/dt = -R_AI - R_AV + R_AI+V + R_AV+I + 2 R_AI+AV; R_AI and R_AV are negative in
 (4.9) and (4.10); (4.15), labelled R_AV, is R_I+V.
 
-**Against measurements** (UCB CMOS161 and CMOS180 SRP): no better than `two.dim`, see `srp_old_vs_new_diffusion_20261227.md`.
+**Against measurements** (UCB CMOS161 and CMOS180 SRP): better than `two.dim` only in the N+ tail and sheet resistance, and only with its own fitted values
+(`data/models/five_stream.mod`); see `srp_old_vs_new_diffusion_20261227.md`, section 8.
+
+**Beyond the thesis (2026-12-27):** silicon that regrows after an amorphizing implant loses its stored interstitials, and the pairing barrier `pair.bar` does not hold for defect
+charge states the dopant ion attracts. Both act in `five.stream` only.
 
 **Not calibrated.** Pair binding energies in `data/modelrc`: B-I 1.0 eV agrees with first-principles work (0.9-1.1 eV). P-I, As-I and Sb-I
 (1.0, 0.8, 0.6 eV) are assumptions. The vacancy pairs (0.3-0.6 eV) are below first-principles values on purpose: with SUPREM's large vacancy

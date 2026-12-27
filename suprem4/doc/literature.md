@@ -52,6 +52,23 @@ Each entry gives what it is used for and where; "local" means a copy is in
   - A. Ural et al., Phys. Rev. Lett. 83, 3454 (1999);
   - A. Ural et al., Appl. Phys. Lett. 73, 1706 (1998).
 - **Defect kinetics:** J. S. Jeng and S. T. Dunham, J. Appl. Phys. 72, 2049 (1992).
+- **Five-stream diffusion (`method five.stream`):** S. T. Dunham, J. Electrochem. Soc. 139, 2628 (1992), as written in
+  C. Hollauer, "Modeling of Thermal Oxidation and Stress Effects", Ph.D. thesis, TU Wien (2007), Ch. 4
+  ([web](https://www.iue.tuwien.ac.at/phd/hollauer/); `literature/hollauer2007_thesis_ch4/node24.html`).
+- **Phosphorus diffusion mechanism:**
+  - H. H. Silvestri, H. A. Bracht, I. D. Sharp, J. Hansen, A. Nylandsted Larsen, E. E. Haller, "Simultaneous phosphorus and Si
+    self-diffusion in extrinsic, isotopically controlled silicon heterostructures", MRS proceedings paper, OSTI 826112
+    (`literature/silvestri2004_phosphorus_si_self_diffusion.pdf`): 950-1100 C, no implant damage; interstitials carry
+    phosphorus up to 2e20 cm-3, no vacancy mechanism needed; the tail needs a positively charged mobile species.
+  - X.-Y. Liu, W. Windl et al., "Ab-initio pseudopotential calculations of phosphorus diffusion in silicon", MRS proceedings
+    ([abstract](https://www.cambridge.org/core/journals/mrs-online-proceedings-library-archive/article/abs/abinitio-pseudopotential-calculations-of-phosphorus-diffusion-in-silicon/D01254561C9CFEEADDC2E9A2F255DEAD);
+    only the abstract read): 3.1 eV for the neutral, 3.4 eV for the positive P-I pair; at least 3.8 eV for (PV)0, 3.4 eV for (PV)-.
+- **Phosphorus-interstitial clusters:** P. H. Keys, "Phosphorus-defect interactions during thermal annealing of ion implanted
+  silicon", Ph.D. dissertation, University of Florida (2001) (`literature/keys2001_phosphorus_defect_interactions_dissertation.pdf`):
+  40 keV P 1e14, 650-800 C; inactive, immobile clusters above a kink concentration, they take up interstitials. Not in SUPREM.
+- **Damage after an amorphizing implant:** P. Fastenko, S. T. Dunham, B. Murphy (2000)
+  (`literature/Fastenko_2000_amorphizing_arsenic_anneal.pdf`), and Sentaurus Process User Guide, Ch. 4 (`literature/sprocess_ug.pdf`):
+  point defects in the regrown layer are at equilibrium, the "+1" interstitials remain only below the amorphous layer.
 - **{311} defects as the TED source:** D. J. Eaglesham, P. A. Stolk, H.-J. Gossmann, J. M. Poate,
   Appl. Phys. Lett. 65, 2305 (1994) (`literature/eaglesham1994.pdf`). B delta-spike SIMS after a
   40 keV 5e13 Si implant, 815 C (Fig. 1); {311} interstitial content 5e13 exp(-0.024 t/s) (Fig. 4b);

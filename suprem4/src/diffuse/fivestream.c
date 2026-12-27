@@ -24,7 +24,9 @@
  * diffusivity.  At local pairing equilibrium u = A I / I*, SUPREM's two.dim flux; this fixes the pair diffusivity
  * to D(n) / (KI I*).
  *
- * Rates: k = 4 pi rc D exp(-Eb/kT) with the diffusivities of the two partners.
+ * Rates: k = 4 pi rc D exp(-Eb/kT) with the diffusivities of the two partners.  The barrier of the pairing reactions
+ * (pair.bar) holds for the defect charge states the dopant ion does not attract; attracted ones (I-, V-, V= for donors,
+ * I+, V+ for acceptors) pair without it (capture()).
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -99,6 +101,25 @@ static double pairing(int m, int d, double n, double temp, double *dpsi)
         *dpsi = (ds - sum * dt / tot) / tot / (kb * temp);
     }
     return k;
+}
+
+/* share of the defects that get over the pairing barrier, and its derivative with the potential: the charge states
+ * attracted by the dopant ion pair without a barrier, the others with pair.bar.  1 without a barrier. */
+static double capture(int m, int d, double n, double temp, double *dpsi)
+{
+    int w = which(defect[m]), c;
+    static const int q[MAXCHG] = { [CN] = 0, [CM] = 1, [CDM] = 2, [CTM] = 3, [CP] = -1, [CDP] = -2, [CTP] = -3 };
+    double bar = exp(-five_par[m][d].Eb / (kb * temp)), tot = 0, sum = 0, dt = 0, ds = 0;
+    int attracted = IS_ACCEPTOR(dop[d]) ? -1 : 1;       /* sign of q (electrons on the defect) */
+    *dpsi = 0;
+    if (five_par[m][d].Eb == 0) return 1;
+    for (c = 0; c < MAXCHG; c++) {
+        double g = Dfrac[w][Si][c] * pow(n, q[c]), f = q[c] * attracted > 0 ? 1 : bar;
+        tot += g; dt += g * q[c]; sum += g * f; ds += g * f * q[c];
+    }
+    if (tot <= 0) return bar;
+    *dpsi = (ds - sum * dt / tot) / tot / (kb * temp);
+    return sum / tot;
 }
 
 static int has_pairs(int m, int d)
@@ -185,7 +206,7 @@ void five_assemble(struct call_str *cs)
             double *df = m ? vdf : idf, *pr = m ? vprt : iprt;
             const struct pair_par *q = &five_par[m][d];
             on[m] = has_pairs(m, d);
-            k1[m] = 4 * PI * q->rc * Di(defect[m], Si) * exp(-q->Eb / kT);
+            k1[m] = 4 * PI * q->rc * Di(defect[m], Si);           /* times capture(), below */
             k3[m] = 4 * PI * q->rrc * exp(-q->rEb / kT);          /* times the diffusivities, below */
             for (i = 0; i < nn; i++) {
                 double c;
@@ -231,18 +252,22 @@ void five_assemble(struct call_str *cs)
 
             if (on[0]) {                                        /* A + I <-> AI */
                 static const int st[NVAR] = { 0, 1, 0, -1, 0, 0 };
-                r = k1[0] * (A * ci - ai / K[0][i]);
-                for (c = 0; c < NVAR; c++) dr[c] = k1[0] * ci * dA[c];
-                dr[I_] += k1[0] * A; dr[AI_] -= k1[0] / K[0][i];
-                dr[PSI_] += k1[0] * ai / (K[0][i] * K[0][i]) * dK[0][i];
+                double dk, f1 = A * ci - ai / K[0][i];
+                k = k1[0] * capture(0, d, noni[i], cs->temp, &dk);
+                r = k * f1;
+                for (c = 0; c < NVAR; c++) dr[c] = k * ci * dA[c];
+                dr[I_] += k * A; dr[AI_] -= k / K[0][i];
+                dr[PSI_] += k * ai / (K[0][i] * K[0][i]) * dK[0][i] + k1[0] * dk * f1;
                 add_reaction(i, ar, sol, st, r, dr);
             }
             if (on[1]) {                                        /* A + V <-> AV */
                 static const int st[NVAR] = { 0, 0, 1, 0, -1, 0 };
-                r = k1[1] * (A * cv - av / K[1][i]);
-                for (c = 0; c < NVAR; c++) dr[c] = k1[1] * cv * dA[c];
-                dr[V_] += k1[1] * A; dr[AV_] -= k1[1] / K[1][i];
-                dr[PSI_] += k1[1] * av / (K[1][i] * K[1][i]) * dK[1][i];
+                double dk, f2 = A * cv - av / K[1][i];
+                k = k1[1] * capture(1, d, noni[i], cs->temp, &dk);
+                r = k * f2;
+                for (c = 0; c < NVAR; c++) dr[c] = k * cv * dA[c];
+                dr[V_] += k * A; dr[AV_] -= k / K[1][i];
+                dr[PSI_] += k * av / (K[1][i] * K[1][i]) * dK[1][i] + k1[1] * dk * f2;
                 add_reaction(i, ar, sol, st, r, dr);
             }
             if (on[0] && k3[0] > 0) {                           /* AI + V <-> A */

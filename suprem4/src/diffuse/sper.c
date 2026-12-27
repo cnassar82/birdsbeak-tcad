@@ -18,7 +18,9 @@
  *  (DAM 0) and its dopant is active up to spe.max (the metastable	*
  *  substitutional concentration SPER leaves, above solid		*
  *  solubility); the activation kinetics (act.tau, diffuse/active.c)	*
- *  relax it in later anneals.  Amorphous silicon without a seed (a	*
+ *  relax it in later anneals.  method five.stream only: regrown	*
+ *  silicon keeps no implant damage, its {311} store (I311) is	*
+ *  emptied (2026-12-27).  Amorphous silicon without a seed (a		*
  *  fully amorphized film on an insulator) is left amorphous with a	*
  *  warning: it would recrystallize as polysilicon by random		*
  *  nucleation, which is not modelled.					*
@@ -96,6 +98,8 @@ void sper_step( double t0_c, double t1_c, double time )
     double L, *seg;
     char *seeded;
     int dopant[4], active[4];
+    extern int five_on(void);
+    int c311 = five_on() ? imptosol[I311] : -1;		/* the other models keep it: their plus.n is fitted that way */
 
     if ( ds < 0 || !(amorph_thr > 0.0) ) return;
     for ( i = 0; i < nn; i++ ) if ( is_am( i, ds ) ) n_am++;
@@ -183,6 +187,7 @@ void sper_step( double t0_c, double t1_c, double time )
 	for ( i = 0; i < nn; i++ ) {
 	    if ( !grow[i] ) continue;
 	    nd[i]->sol[ds] = 0.0;
+	    if ( c311 >= 0 ) nd[i]->sol[c311] = 0.0;
 	    for ( k = 0; k < 4; k++ ) {
 		int cs = imptosol[dopant[k]], as = imptosol[active[k]];
 		double c;

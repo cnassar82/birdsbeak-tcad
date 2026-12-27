@@ -5,7 +5,8 @@ five.stream (diffuse/fivestream.c)
   1. dilute boron without damage diffuses as with two.dim, inert and in dry O2, and keeps its dose;
      an oxidation under a closed nitride film (singular oxidant matrix) finishes and gives the two.dim well;
   2. high-dose P with SPER + transient activation (act.tau) + strong PV pairing (pair.E=1.2) converges
-     without a black-hole pileup at the amorphous/crystalline boundary;
+     without a black-hole pileup at the amorphous/crystalline boundary, with and without implant damage
+     (damage in the regrown layer once hid a pileup to 1.1e21 cm-3);
 eta (oxide/eta_ox.c)
   3. flat wet growth follows the exact Deal-Grove law of SUPREM's own coefficients;
   4. flat growth hardly feels the stress terms (a flat film grows free of stress);
@@ -15,7 +16,12 @@ eta (oxide/eta_ox.c)
   7. weto2 -> nitrogen continue -> weto2 continue resets eta cleanly across the inert anneal;
 both + 1D etch
   8. they run together, and a deck can switch back to the old models;
-  9. 1D dry/isotropic etch cuts stacked oxide layers accurately without silent no-ops.
+  9. 1D dry/isotropic etch cuts stacked oxide layers accurately without silent no-ops;
+damage and pairing rate of five.stream
+ 10. amorphized silicon that regrows loses its stored implant interstitials (I311) with five.stream, below it they
+     stay; with two.dim and fermi all of them stay (their plus.n is fitted that way);
+ 11. pair.bar slows the pairing of phosphorus in lightly doped silicon, hardly in n+ silicon, where half of the
+     interstitials are negative and attracted by P+.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -28,7 +34,8 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from suprem_env import suprem_env
 
-BORON, PHOSPHORUS = 5, 3            # solution numbers
+BORON, PHOSPHORUS, STORED, DAMAGE = 5, 3, 27, 50     # solution numbers
+AMORPHOUS = 1.15e22                 # amorph.thr (cm-3)
 OXIDE, SILICON, POLY = 1, 3, 4      # materials
 
 ONE_D = """option quiet
@@ -123,6 +130,31 @@ diffuse time=0.0833333 temp=1050 nitrogen continue
 structure outfile=end.str
 quit
 """
+COLUMN = """option quiet
+mode one.dim
+line x loc=0 spac=0.002 tag=t
+line x loc=0.4 spac=0.002
+line x loc=1.0 spac=0.05
+line x loc=5.0 spac=0.5 tag=b
+region silicon xlo=t xhi=b
+boundary exposed xlo=t xhi=t
+boundary backside xlo=b xhi=b
+initialize orient=100 {background}
+method {m}
+"""
+REGROWN = COLUMN + """implant phosphorus dose=3e15 energy=40 pearson plus.n=0.1
+structure outfile=start.str
+diffuse time=30 temp=600 nitrogen
+structure outfile=end.str
+quit
+"""
+BARRIER = COLUMN + """interst silicon phosphorus pair.bar={bar}
+implant phosphorus dose=1e13 energy=30 pearson plus.n=0
+deposit oxide thick=0.02 divisions=2
+diffuse time=0.5 temp=1000 nitrogen
+structure outfile=end.str
+quit
+"""
 ETA_INERT = BOX.format(x0=-0.4, x1=0.4) + """deposit oxide thick=0.02 divisions=2
 method eta grid.oxide=0.03
 diffuse time=3 temp=1000 weto2
@@ -152,6 +184,10 @@ DECKS.update({"flat": FLAT.format(s=""), "flat stress": FLAT.format(s=STRESS), "
               "locos stress": LOCOS.format(s=STRESS, o=""), "locos iso": LOCOS.format(s=STRESS, o="iso.strain"),
               "gate eta": GATE.format(m="eta layer.width=0.003"), "gate compress": GATE.format(m="compress"),
               "switch": SWITCH, "sper act": SPER_ACT, "eta inert": ETA_INERT, "etch 1d": ETCH_1D})
+DECKS["sper act, no damage"] = SPER_ACT.replace("plus.n=0.065", "plus.n=0")
+DECKS.update({f"regrown {m}": REGROWN.format(m=m, background="boron conc=1e16") for m in ("two.dim", "fermi", "five.stream")})
+DECKS.update({f"barrier {bar} {name}": BARRIER.format(m="five.stream", background=background, bar=bar) for bar in (0, 0.7)
+              for name, background in (("light", "boron conc=1e14"), ("n+", "arsenic conc=1.5e20"))})
 
 
 class Structure:
@@ -210,6 +246,10 @@ class Structure:
         p = sorted((self.at[q][0], v[species]) for (q, m), v in self.values.items() if m == SILICON)
         x += p[0][0]
         return next(c0 + (c1 - c0) * (x - x0) / (x1 - x0) for (x0, c0), (x1, c1) in zip(p, p[1:]) if x0 <= x <= x1)
+
+    def column(self, *species):
+        """1D structure (mode one.dim): values of the species at the silicon nodes, from the surface down"""
+        return [[v[s] for s in species] for _, v in sorted((self.at[q][0], v) for (q, m), v in self.values.items() if m == SILICON)]
 
     def depth(self, species, level):
         """deepest crossing of a concentration in silicon (um)"""
@@ -290,8 +330,9 @@ def main():
     check(max(abs(b / a - 1), abs(c / a - 1)) < 0.01, f"five.stream + eta, then two.dim + vertical: boron {100 * (b / a - 1):+.2f} %, {100 * (c / a - 1):+.2f} %")
     check(s["end"].oxide(-0.31) > s["middle"].oxide(-0.31) + 10, f"oxide grows on after the switch: {s['middle'].oxide(-0.31):.1f} -> {s['end'].oxide(-0.31):.1f} nm")
 
-    p0, p1 = r["sper act"]["start"].peak_1d(PHOSPHORUS), r["sper act"]["end"].peak_1d(PHOSPHORUS)
-    check(p1 <= 1.01 * p0, f"five.stream, SPER + act.tau + PV pair.E=1.2: converges cleanly, peak P {p1:.2e} <= start {p0:.2e} cm-3")
+    for name in ("sper act", "sper act, no damage"):
+        p0, p1 = (r[name][n].peak_1d(PHOSPHORUS) for n in ("start", "end"))
+        check(p1 <= 1.01 * p0, f"five.stream, SPER + act.tau + PV pair.E=1.2 ({name}): converges cleanly, peak P {p1:.2e} <= start {p0:.2e} cm-3")
 
     ei_ox = r["eta inert"]["end"].oxide(0.0)
     ei_stale = "started again" in r["eta inert"]["_log"]
@@ -301,6 +342,20 @@ def main():
     e1_mid, e1_end = r["etch 1d"]["mid"].oxide_1d(), r["etch 1d"]["end"].oxide_1d()
     check(abs(e1_mid - 16.0) < 0.2 and abs(e1_end - 4.0) < 0.2,
           f"1D dry etch across stacked oxides: {e1_mid:.2f} nm (expect 16.0), then {e1_end:.2f} nm (expect 4.0)")
+
+    for m in ("two.dim", "fermi", "five.stream"):
+        a, b = (r[f"regrown {m}"][n] for n in ("start", "end"))
+        rows = [(damage, before, after[0]) for (damage, before), after in zip(a.column(DAMAGE, STORED), b.column(STORED))]
+        layer, below = ([q for q in rows if (q[0] >= AMORPHOUS) == inside and q[1] > 1e15] for inside in (True, False))
+        kept = lambda part: sum(q[2] for q in part) / sum(q[1] for q in part)
+        want = 0 if m == "five.stream" else 1
+        check(len(layer) > 10 and len(below) > 10 and abs(kept(layer) - want) < 1e-6 and abs(kept(below) - 1) < 1e-6,
+              f"{m}: stored interstitials left after regrowth: amorphized layer {100 * kept(layer):.0f} %, below it {100 * kept(below):.0f} %")
+
+    light, heavy = (r[f"barrier 0.7 {name}"]["end"].at_depth(PHOSPHORUS, 0.16) / r[f"barrier 0 {name}"]["end"].at_depth(PHOSPHORUS, 0.16) - 1
+                    for name in ("light", "n+"))
+    check(light > 0.2 and abs(heavy) < 0.05,
+          f"five.stream, pair.bar=0.7: phosphorus tail at 0.16 um {100 * light:+.1f} % in lightly doped silicon, {100 * heavy:+.1f} % in n+")
 
     print("FAILED: %d" % len(failures) if failures else "all checks pass")
     return 1 if failures else 0

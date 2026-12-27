@@ -144,32 +144,29 @@ static void transient_activation( int imp, int j, int simple, float temp, double
 	}
 	w = 0.01 * cap + 1.0;   /* + 1 cm-3: a zero cap (act.thresh 0) gave 0/0 */
 	if ( five_on() ) {
-	    /* In five.stream, only active dopant forms mobile pairs (A = active(C) - AI - AV).
-	     * Capping active at a frozen `cap` with da/dC = 0 turns any node below an a/c SPER
-	     * boundary into a one-way sink: incoming mobile pairs raise C while active stays
-	     * fixed at cap, immediately dissociating into immobile inactive dopant (>1e21 spike).
-	     * Instead, hold the transient inactive pool `inact = max(aold - cap, 0)` fixed over
-	     * the step so newly diffusing mobile dopant stays active:
-	     *     a = smooth_max(a_eq(C) - inact, 0)
-	     * Matches `cap` exactly at C = c_old, stays <= a_eq(C) <= C automatically, leaves
-	     * nodes with aold <= cap untouched, and preserves da/dC = da_eq/dC for incoming flux.
-	     * Default models keep the original branch unchanged. */
-	    double inact = aold > cap ? aold - cap : 0.0;
-	    double a_raw, w0, v, s;
-	    if ( inact <= 0.0 ) continue;
-	    a_raw = a_eq - inact;
-	    w0 = 1.0e-3 * cap + 1.0;
-	    v = a_raw / w0;
-	    if ( v > 40.0 ) { a = a_raw; s = 1.0; }
-	    else if ( v < -40.0 ) { a = 0.0; s = 0.0; }
-	    else { a = w0 * log1p( exp(v) ); s = 1.0 / (1.0 + exp(-v)); }
-	    if ( a > a_eq ) { a = a_eq; s = 1.0; }
-	    if ( a < 0.0 ) { a = 0.0; s = 0.0; }
+	    /* In five.stream only active dopant forms mobile pairs (A = active(C) - AI - AV).  A fixed active
+	     * level would make a node a one-way sink: arriving pairs raise C, the active part does not follow,
+	     * the pairs dissociate, and dopant piles up in one node below a regrown (SPER) layer.
+	     * Instead the dopant that is inactive at the stored state, C_old - cap, stays inactive over the step
+	     * and arriving dopant is active, up to the equilibrium limit a_eq(C):
+	     *     a = min( a_eq(C), max( C - (C_old - cap), 0 ) )      both smooth, width 0.1 % of cap
+	     * a = cap at C = C_old.  (2026-12-27: the inactive part was a_eq(C_old) - cap; above the solubility
+	     * limit a_eq no longer follows C and the node was a sink again.)  Only this model comes here. */
+	    double w0 = 1.0e-3 * cap + 1.0, da, v, q, s;
+	    if ( aold <= cap ) continue;
+	    v = (chem[j][i] - (nd[i]->sol[j] - cap)) / w0;
+	    if ( v > 40.0 ) { a = v * w0; da = 1.0; }
+	    else if ( v < -40.0 ) { a = 0.0; da = 0.0; }
+	    else { a = w0 * log1p( exp(v) ); da = 1.0 / (1.0 + exp(-v)); }
+	    q = (a - a_eq) / w0;                             /* s: weight of a_eq in the smooth minimum */
+	    s = q > 40.0 ? 1.0 : (q < -40.0 ? 0.0 : 1.0 / (1.0 + exp(-q)));
+	    a = q > 40.0 ? a_eq : (q < -40.0 ? a : a - w0 * log1p( exp(q) ));
+	    if ( a < 0.0 ) a = 0.0;
 	    active[j][i] = a;
-	    if ( !simple && s != 1.0 )
+	    if ( !simple )
 		for(k = 0; k < 3; k++)
 		    if ( ks[k] >= 0 && dact[j][ks[k]] != NULL && (k == 0 || ks[k] != j) )
-			dact[j][ks[k]][i] *= s;
+			dact[j][ks[k]][i] = s * dact[j][ks[k]][i] + (k == 0 ? (1.0 - s) * da : 0.0);
 	    continue;
 	}
 	u = (cap - a_eq) / w;
