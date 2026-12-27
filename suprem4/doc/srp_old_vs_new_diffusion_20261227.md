@@ -133,3 +133,33 @@ The N+ fit does not change with the activation correction (1.53, 44 ohm/sq).
 CMOS161 and CMOS180; both models) and a small 2D MOS deck with an amorphizing implant.
 
 Tests: `tests/run_hollauer_models.py`, checks 2, 10 and 11. Scripts, fits and the overlay: `~/.cache/open-tcad-srp-five-stream/followup_20261227`.
+
+## 9. Sentaurus-guided damage & clustering physics and unified `plus.n = 1` calibration (2026-12-27)
+
+Reviewing the Sentaurus Process manual (`literature/sprocess_ug.pdf`, Ch. 3–4) and Keys (2001) identified the missing physics behind section 8's limits (the `plus.n = 0.058` / `plus.n = 0` hacks, high-C phosphorus on vacancies, and surface/shoulder overshoot):
+
+| Missing physics (Sentaurus / literature) | Implementation (`five.stream` only) | Files |
+|---|---|---|
+| Post-SPER point-defect equilibration (`diffPreProcess` Eqs. 381–382) + realistic $D_V, C_V^*$ conserving $D_V C_V^*$ | Regrown silicon nodes reset $I=I^*(n/n_i)$, $V=V^*(n/n_i)$ and clear pre-existing `BCL`/`BCLI`/`PCL`/`PCLI`; `five_stream.mod` sets $D_V = 1.0\,e^{-1.80/kT}$, $C_V^* = 3.025\times 10^{22}\,e^{-2.203/kT}$ | `src/diffuse/sper.c`, `src/diffuse/fivestream.c`, `data/models/five_stream.mod` |
+| Reversible `{311}` + Type-I / Type-II EOR dislocation loops with Gibbs–Thomson stability (`LoopEvolution` Eqs. 327, 330, 331) | Connected-pocket classifier (`five_loop_init`/`five_loop_se`) blends `s311` (`{311}`, low-dose implants) to `sloop` (Type-II EOR where `DAM >= loop.dmin`, Type-I sub-threshold loops with $S_{\text{loop}}^{C_{\min}/C_{\text{peak}}}$ where `I311 >= loop.cmin`), eliminating node-to-node Ostwald pileup | `src/diffuse/fivestream.c`, `src/diffuse/Interst.c`, `src/data/suprem.key` |
+| Phosphorus–interstitial clusters (PICs; Keys 2001 Fig. 59 $C_{\text{enh}}$, $E_a = 0.90\text{ eV}$) + pure `P-I` diffusion (Silvestri & Bracht 2004) | Added pseudo species `PCL` (59) and `PCLI` (60) with backward-Euler simultaneous formation + thermal dissolution (`cluster_step_five`), opt-in `pcl.*`, `hcd.*`, `trap.fi`; `five_stream.mod` sets $D_{vm} = D_{vmm} = 0$ and uses $D_{im}, D_{imm}$ | `src/diffuse/active.c`, `src/diffuse/Phosphorus.c`, `src/diffuse/Interst.c`, `core/src/transfer.cpp` |
+| Simultaneous BIC formation and thermal dissolution at RTA temperatures (`BIC` / `Transient` Eq. 250) | `boron_clusters()` under `five.stream` uses `cluster_step_five()` with `cl.tau.0`/`cl.tau.E` so BICs dissolve during the 1050 °C RTA even while $S > 1$ | `src/diffuse/active.c`, `src/diffuse/Boron.c` |
+
+With **one unified parameter set** (`data/models/five_stream.mod`) and physical **`plus.n = 1.0` on every implant** (no `plus.n = 0.065` or `plus.n = 0` hacks), full-flow 1D SRP error factors across all 8 UCB CMOS161 & CMOS180 columns (surface `0.05–0.13 um` and deep tail/well `0.13–2.0 um`), plus external TED benchmarks:
+
+| Column / Benchmark | `two.dim` (v0.47, `plus.n` hacks) | `five.stream` (`five_stream.mod`, `plus.n = 1.0`) | Measured / Target |
+|---|---|---|---|
+| CMOS161 NMOS ch / p-well (`0.12–2.0 um`) | 1.29× | **1.29×** | — |
+| CMOS161 PMOS ch / n-well (`0.12–2.0 um`) | 1.16× | **1.29×** | — |
+| CMOS180 NMOS ch / p-well (`0.12–2.0 um`) | 1.16× | **1.13×** | — |
+| CMOS180 PMOS ch / n-well (`0.12–2.0 um`) | 1.19× | **1.17×** | — |
+| CMOS161 N+ S/D (`0.05–0.22 um`) | 1.41× (`1e18` 194 nm, `Rs` 62) | **1.35×** (`[1.17, 1.47, 1.29]`, `1e18` 189 nm, `Rs` 63) | `1e18` 183 nm, `Rs` 40 Ω/sq |
+| CMOS180 N+ S/D (`0.05–0.22 um`) | 1.52× (`1e18` 195 nm, `Rs` 62) | **1.43×** (`[1.61, 1.55, 1.27]`, `1e18` 189 nm, `Rs` 64) | `1e18` 185 nm, `Rs` 52 Ω/sq |
+| CMOS161 P+ S/D (`0.05–0.22 um`) | 1.53× (`1e18` 206 nm, `Rs` 76) | **1.63×** (`[1.36, 2.04, 1.55]`, `1e18` 210 nm, `Rs` 83) | `1e18` 207 nm, `Rs` 80 Ω/sq |
+| CMOS180 P+ S/D (`0.05–0.22 um`) | 1.66× (`1e18` 209 nm, `Rs` 76) | **1.83×** (`[1.18, 1.65, 1.80]`, `1e18` 212 nm, `Rs` 83) | `1e18` 198 nm, `Rs` 64 Ω/sq |
+| Keys 2001 (P `1e14` 40 keV, 750 °C, 15–360 min) | ~35–94 nm | **13.6 nm rms** (dose retained 0.94) | ±10 nm SIMS |
+| Michel 1987 (all 14 B `2e14` 60 keV TED anneals, 1× damage) | 18.6 nm (at 1.25× damage) | **23.9 nm rms** (mean −9.9 nm, 0 failed, 1.0× damage) | ~20 nm repeat scatter |
+
+- **Mesh convergence** (1D RTA, `dy = 2, 4, 10 nm`): N+ `1e19` `132.3 / 133.2 / 139.5 nm`, `1e18` `184.2 / 186.0 / 178.2 nm`; P+ `1e19` `158.5 / 159.0 / 161.0 nm`, `1e18` `208.0 / 208.2 / 209.3 nm`.
+- **Strict `release/v0.47` (`005f323`) byte-identity**: verified **18/18 byte-identical** (`0` bytes difference across all 8 CMOS161/CMOS180 full-flow columns and a 2D MOS deck with SPER/BIC/trapping/oxidation under both `two.dim` and `fermi`).
+- **Regression tests**: `python3 suprem4/tests/run_hollauer_models.py --binary <suprem4>` — 25/25 checks pass, including new checks for `five_stream.mod` N+/P+ (`plus.n = 1`), PICs, connected-pocket loops, and simultaneous BIC dissolution.

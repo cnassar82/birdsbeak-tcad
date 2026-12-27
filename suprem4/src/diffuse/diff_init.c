@@ -100,7 +100,7 @@ diffuse_init()
 	case Sxx: case Syy: case Sxy: case GRN:
 	case iBea: case iMga: case iSea: case iSia: case iSna:
 	case iGea: case iZna: case iCa: case iGa:
-	case V: case I: case O2: case H2O: case T: case I311: case BCL: case BCLI: case PTRP: case BTRP: case DAM: case Psi:
+	case V: case I: case O2: case H2O: case T: case I311: case BCL: case BCLI: case PCL: case PCLI: case PTRP: case BTRP: case DAM: case Psi:
 		break;
 
 	/*the rest are mobile diffusers*/
@@ -349,6 +349,23 @@ diffuse_init()
     impur[BCLI].algebc = NULL;
     impur[BCLI].time_val = NULL;
     impur[BCLI].block_set = IVblock_set;
+    /*clustered phosphorus (TED, method five.stream): pseudo variables, updated in diffuse/active.c & Interst.c*/
+    impur[PCL].diff_coeff = NULL;
+    impur[PCL].boundary = NULL;
+    impur[PCL].coupling = NULL;
+    impur[PCL].active = NULL;
+    SET_FLAGS(PCL, PSEUDO);
+    impur[PCL].algebc = NULL;
+    impur[PCL].time_val = NULL;
+    impur[PCL].block_set = IVblock_set;
+    impur[PCLI].diff_coeff = NULL;
+    impur[PCLI].boundary = NULL;
+    impur[PCLI].coupling = NULL;
+    impur[PCLI].active = NULL;
+    SET_FLAGS(PCLI, PSEUDO);
+    impur[PCLI].algebc = NULL;
+    impur[PCLI].time_val = NULL;
+    impur[PCLI].block_set = IVblock_set;
     /*phosphorus trapped at the Si/SiO2 interface: pseudo variable, updated in diffuse/Phosphorus.c P_trap_time*/
     impur[PTRP].diff_coeff = NULL;
     impur[PTRP].boundary = NULL;

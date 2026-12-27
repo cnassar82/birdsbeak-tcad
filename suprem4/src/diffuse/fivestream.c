@@ -50,6 +50,19 @@ static const int defect[2] = { I, V };
 
 struct pair_par five_par[2][N_FIVE];
 static int fresh = 0;                   /* pair fields were created by this diffuse card */
+static char *regrown_flag = NULL;       /* nodes regrown by SPER at the start of this diffuse card */
+static int regrown_nn = 0;
+
+void five_mark_regrown(int n, const char *grow)
+{
+    free(regrown_flag);
+    regrown_flag = NULL;
+    regrown_nn = 0;
+    if (n <= 0 || !grow) return;
+    regrown_flag = salloc(char, n);
+    memcpy(regrown_flag, grow, (size_t)n);
+    regrown_nn = n;
+}
 
 int five_on(void) { return methdata.defmodel == FIVESTR; }
 
@@ -383,6 +396,112 @@ static void partition(int i, double temp, int keep_free)
     }
 }
 
+/* Connected-pocket dislocation loop classifier (Sentaurus LoopEvolution Eqs. 327, 330, 331).
+ * Computed once per diffuse sequence in five_start() so every node in a connected damage pocket
+ * shares one spatially uniform Gibbs-Thomson equilibrium supersaturation S_loop (no node-to-node
+ * positive-feedback pileup, and dissolving loops never revert to {311} during an anneal). */
+static double *loop_wd = NULL;
+static double *loop_wc = NULL;
+static double *loop_cpeak = NULL;
+static int loop_nn = 0;
+
+static int uf_find(int *par, int x)
+{
+    while (par[x] != x) { par[x] = par[par[x]]; x = par[x]; }
+    return x;
+}
+
+static void five_loop_init(void)
+{
+    extern double loop_dmin, loop_cmin, sloop_0;
+    int i, t, j, k, c3 = imptosol[I311], ds = imptosol[DAM];
+    int *par;
+    double *cmax, *dmax, cthr;
+
+    free(loop_wd); free(loop_wc); free(loop_cpeak);
+    loop_wd = NULL; loop_wc = NULL; loop_cpeak = NULL; loop_nn = 0;
+    if (!five_on() || sloop_0 <= 0.0 || c3 < 0 || nn <= 0) return;
+
+    loop_wd = (double *) calloc(nn, sizeof(double));
+    loop_wc = (double *) calloc(nn, sizeof(double));
+    loop_cpeak = (double *) calloc(nn, sizeof(double));
+    loop_nn = nn;
+
+    par = (int *) malloc(nn * sizeof(int));
+    cmax = (double *) calloc(nn, sizeof(double));
+    dmax = (double *) calloc(nn, sizeof(double));
+    cthr = (loop_cmin > 0.0) ? 1.0e-3 * loop_cmin : 1.0e16;
+    if (cthr < 1.0e16) cthr = 1.0e16;
+
+    for (i = 0; i < nn; i++) {
+        par[i] = i;
+        if (nd[i]->mater == Si) {
+            double ci = nd[i]->sol[c3];
+            double dm = (ds >= 0) ? nd[i]->sol[ds] : 0.0;
+            if (ci > 0.0) cmax[i] = ci;
+            if (dm > 0.0) dmax[i] = dm;
+        }
+    }
+    for (t = 0; t < ne; t++) {
+        int v[3], nv = 0;
+        for (j = 0; j < 3; j++) {
+            int p = tri[t]->nd[j];
+            if (p >= 0 && p < nn && nd[p]->mater == Si && cmax[p] > cthr)
+                v[nv++] = p;
+        }
+        for (j = 0; j < nv; j++) {
+            for (k = j + 1; k < nv; k++) {
+                int r1 = uf_find(par, v[j]), r2 = uf_find(par, v[k]);
+                if (r1 != r2) {
+                    par[r2] = r1;
+                    if (cmax[r2] > cmax[r1]) cmax[r1] = cmax[r2];
+                    if (dmax[r2] > dmax[r1]) dmax[r1] = dmax[r2];
+                }
+            }
+        }
+    }
+    for (i = 0; i < nn; i++) {
+        int r;
+        double wd = 0.0, wc = 0.0, cm, dm;
+        if (nd[i]->mater != Si || cmax[i] <= cthr) continue;
+        r = uf_find(par, i);
+        cm = cmax[r]; dm = dmax[r];
+        if (loop_dmin > 0.0 && dm > 0.0) {
+            double z = (dm - loop_dmin) / (0.15 * loop_dmin);
+            wd = z > 40.0 ? 1.0 : (z < -40.0 ? 0.0 : 1.0 / (1.0 + exp(-z)));
+        }
+        if (loop_cmin > 0.0 && cm > 0.0) {
+            double z = (cm - loop_cmin) / (0.15 * loop_cmin);
+            wc = z > 40.0 ? 1.0 : (z < -40.0 ? 0.0 : 1.0 / (1.0 + exp(-z)));
+        }
+        loop_wd[i] = wd;
+        loop_wc[i] = wc;
+        loop_cpeak[i] = cm;
+    }
+    free(par); free(cmax); free(dmax);
+}
+
+double five_loop_se(int i, double s311_v, double sloop_v)
+{
+    extern double loop_cmin;
+    double wd, wc, w, se_t1, se_loop;
+    if (!five_on() || sloop_v <= 0.0) return s311_v;
+    if (loop_nn != nn) five_loop_init();
+    if (!loop_wd || i < 0 || i >= loop_nn) return s311_v;
+    wd = loop_wd[i];
+    wc = loop_wc[i];
+    w = (wd > wc) ? wd : wc;
+    if (w <= 0.0) return s311_v;
+    /* Type-II EOR loops (wd -> 1, narrow a/c damage band): se = sloop_v.
+     * Type-I sub-threshold high-dose loops (wc -> 1, wd -> 0): larger retained interstitial
+     * dose yields larger loops and lower Gibbs-Thomson supersaturation se_t1 = sloop_v^(cmin/cpeak). */
+    se_t1 = sloop_v;
+    if (loop_cmin > 0.0 && loop_cpeak[i] > loop_cmin && sloop_v > 1.0)
+        se_t1 = pow(sloop_v, loop_cmin / loop_cpeak[i]);
+    se_loop = se_t1 * (1.0 - wd) + sloop_v * wd;
+    return s311_v * (1.0 - w) + se_loop * w;
+}
+
 /* start of a diffuse card, after the defects are initialised (start_step): the pairing reactions are fast
  * against the first time step, so the pairs start at local equilibrium with the defects of the node */
 void five_start(double temp, int equilibrium)
@@ -392,6 +511,7 @@ void five_start(double temp, int equilibrium)
     int i, j, save_kin = act_kinetic;
     double save_dt = act_dt;
     if (!five_on() || nn > arr_alloc_nn) return;
+    five_loop_init();
     /* Recompute olda and noni from the post-init_dev state with kinetic activation at act_dt = 0,
      * matching what the first time step will see (start_step's earlier olda used act_kinetic = 0
      * and pre-init_dev Psi, which caused a huge step-1 jump when act.tau or high pair.E was active). */
@@ -402,7 +522,29 @@ void five_start(double temp, int equilibrium)
     get_active(TRUE, (float)temp, old, net, NULL, olda, equil, dequ);
     act_kinetic = save_kin;
     act_dt = save_dt;
-    for (i = 0; i < nn; i++) if (nd[i]->mater == Si) partition(i, temp, equilibrium);
+    {
+        /* Sentaurus diffPreProcess (Eq. 381-382): silicon that just regrew from an amorphous layer
+         * starts with I and V at thermal equilibrium for the local post-SPER n/ni, avoiding a
+         * pre-implant vacancy deficit inside heavily doped regrown layers. */
+        int is = imptosol[I], vs = imptosol[V], d, m;
+        int has_re = (regrown_flag != NULL && regrown_nn == nn);
+        for (i = 0; i < nn; i++) if (nd[i]->mater == Si) {
+            if (has_re && regrown_flag[i]) {
+                if (is >= 0) { nd[i]->sol[is] = equil[is][i]; if (new[is]) new[is][i] = equil[is][i]; }
+                if (vs >= 0) { nd[i]->sol[vs] = equil[vs][i]; if (new[vs]) new[vs][i] = equil[vs][i]; }
+                for (d = 0; d < N_FIVE; d++) for (m = 0; m < 2; m++) {
+                    int ps = imptosol[pairs[m][d]];
+                    if (ps >= 0) { nd[i]->sol[ps] = 1.0; if (new[ps]) new[ps][i] = 1.0; }
+                }
+                partition(i, temp, 1);
+            } else {
+                partition(i, temp, equilibrium);
+            }
+        }
+        free(regrown_flag);
+        regrown_flag = NULL;
+        regrown_nn = 0;
+    }
     fresh = 0;
 }
 int five_fresh(void) { return five_on() && fresh; }

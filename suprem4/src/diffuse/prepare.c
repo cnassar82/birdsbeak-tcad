@@ -436,6 +436,8 @@ diff_blocks()
 	case I311 :
 	case BCL :
 	case BCLI :
+	case PCL :
+	case PCLI :
 	case PTRP :
 	case BTRP :
 	case DAM :

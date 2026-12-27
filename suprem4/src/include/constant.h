@@ -30,7 +30,7 @@
 #define MAXREG 100
 
 /*define the number of impurities*/
-#define MAXIMP 59	/* 0..58 (dopant-defect pairs 51..58, 2026-12-27) */
+#define MAXIMP 61	/* 0..60 (dopant-defect pairs 51..58, P clusters 59..60, 2026-12-27) */
 
 /*a useful boltzmann constant value*/
 #define KB  8.61738e-5

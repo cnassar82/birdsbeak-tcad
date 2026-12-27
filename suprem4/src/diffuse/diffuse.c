@@ -80,6 +80,9 @@ int diffuse( char *par, struct par_str *param )
 		if ( b_trap_max > 0.0 && imptosol[B] != -1 && imptosol[BTRP] == -1 ) add_impurity( BTRP, 0.0, -1 ); }
 	    {   extern double cl_mmax;   /* interstitials bound in the clusters (S-dependent buffer, diffuse/Interst.c) */
 		if ( cl_ac > 0.0 && cl_mmax > 0.0 && imptosol[BCL] != -1 && imptosol[BCLI] == -1 ) add_impurity( BCLI, 0.0, -1 ); }
+	    {   extern double pcl_ac, pcl_mmax;   /* TED clustering of phosphorus (five.stream only, diffuse/active.c) */
+		if ( five_on() && pcl_ac > 0.0 && imptosol[P] != -1 && imptosol[PCL] == -1 ) add_impurity( PCL, 0.0, -1 );
+		if ( five_on() && pcl_ac > 0.0 && pcl_mmax > 0.0 && imptosol[PCL] != -1 && imptosol[PCLI] == -1 ) add_impurity( PCLI, 0.0, -1 ); }
 	}
     }
     five_species();	/* dopant-defect pair fields (method five.stream) */

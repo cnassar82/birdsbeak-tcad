@@ -20,6 +20,7 @@
 #include "matrix.h"
 #include "material.h"
 #include "diffuse.h"
+#include "fivestream.h"
 
 /*definitions for impurity constants as a function of material*/
 		/*pre exp constant with neutral V*/
@@ -118,6 +119,8 @@ static double Psstemp = 0.0;
  *  Revised:	MEL	3/86	(multiple materials)			*
  *									*
  ************************************************************************/
+double p_hcd_cref = 0.0, p_hcd_cpow = 0.0;   /* Sentaurus HighConcDiffEffect (Eq. 248, five.stream only) */
+
 double Pdiff_coeff(temp, new, equil, noni, idf, vdf, iprt, vprt)
 float temp;		/*temperature*/
 double **new;		/*the current concentration set*/
@@ -156,6 +159,17 @@ double *vprt;		/*the partial of the vacancy diffusivity*/
 
 	vprt[i] = noni[i] * (2.0 * Dvd[mat] * noni[i] + Dvm[mat]) / Vt;
 	iprt[i] = noni[i] * (2.0 * Did[mat] * noni[i] + Dim[mat]) / Vt;
+
+	if ( mat == Si && five_on() && p_hcd_cref > 0.0 && p_hcd_cpow > 0.0 ) {
+	    double r = (noni[i] * Ni(Si)) / p_hcd_cref;
+	    double rp = (r > 0.0) ? pow( r, p_hcd_cpow ) : 0.0;
+	    double F = 1.0 + rp;
+	    double dFdPsi = p_hcd_cpow * rp / Vt;
+	    iprt[i] = iprt[i] * F + idf[i] * dFdPsi;
+	    vprt[i] = vprt[i] * F + vdf[i] * dFdPsi;
+	    idf[i] *= F;
+	    vdf[i] *= F;
+	}
     }
 
 }
@@ -185,6 +199,7 @@ double p_trap_max = 0.0, p_trap_ch0 = 1.0e17, p_trap_chE = 0.0, p_trap_k = 0.0;
  *   r = e/a = trap.r.0 exp(+trap.r.E/kT), Cmax = trap.cmax.0 exp(-trap.cmax.E/kT) (solid solubility).
  * Table 1, phosphorus: h 0.715 exp(-1.75/kT) cm/s, e/a 4e-3 exp(0.37/kT), smax 6.8e14 cm-2. */
 double p_trap_h0 = 0.0, p_trap_hE = 1.75, p_trap_r0 = 4.0e-3, p_trap_rE = 0.37, p_trap_cmax0 = 4.8e23, p_trap_cmaxE = 0.73;
+double p_trap_fi = 0.0;   /* Sentaurus PairSegregation interstitial weighting (Eq. 406, five.stream only; 0 = off) */
 
 void P_trap_time( sol, rhsnm, cs )
 int sol;
@@ -218,8 +233,17 @@ struct call_str *cs;
 	s0 = (cs->type == BDF) ? cs->mid[pt][i] : cs->old[pt][i];
 	if ( p_trap_h0 > 0.0 ) {
 	    /* d sigma/dt = A - B sigma, A = h C, B = h ((1 - r) C + r Cmax) / smax: exact over the stage at the new C */
-	    double kT = kb * cs->temp, h = p_trap_h0 * exp( -p_trap_hE / kT ), r = p_trap_r0 * exp( p_trap_rE / kT );
+	    double kT = kb * cs->temp, h0 = p_trap_h0 * exp( -p_trap_hE / kT ), h = h0, r = p_trap_r0 * exp( p_trap_rE / kT );
 	    double cmax = p_trap_cmax0 * exp( -p_trap_cmaxE / kT ), den, Bk, eb, dt = cs->new_del;
+	    int is_I = imptosol[I], is_V = imptosol[V], is_P = imptosol[Psi];
+	    double sI = 1.0, sV = 1.0, enh = 1.0;
+	    if ( five_on() && p_trap_fi > 0.0 ) {
+		if ( is_I >= 0 && equil[is_I][i] > 0.0 ) sI = cs->new[is_I][i] / equil[is_I][i];
+		if ( is_V >= 0 && equil[is_V][i] > 0.0 ) sV = cs->new[is_V][i] / equil[is_V][i];
+		enh = p_trap_fi * sI + (1.0 - p_trap_fi) * sV;
+		if ( enh < 1e-6 ) enh = 1e-6;
+		h = h0 * enh;
+	    }
 	    if ( r > 1.0 ) r = 1.0;
 	    den = (1.0 - r) * C + r * cmax;
 	    Bk = h * den / p_trap_max; eb = exp( -Bk * dt );
@@ -227,6 +251,19 @@ struct call_str *cs;
 	    dseq = p_trap_max * r * cmax / (den * den);
 	    sn = seq + (s0 - seq) * eb;
 	    ds = (1.0 - eb) * dseq + (s0 - seq) * (-dt * eb) * h * (1.0 - r) / p_trap_max;
+	    if ( five_on() && p_trap_fi > 0.0 && enh > 1e-6 ) {
+		double dsn_denh = (s0 - seq) * (-dt * eb) * h0 * den / p_trap_max;
+		if ( is_I >= 0 && equil[is_I][i] > 0.0 && blktype[sol][is_I] != B_NONE )
+		    a[sol][is_I][i] += c1 * L[i] * dsn_denh * (p_trap_fi / equil[is_I][i]);
+		if ( is_V >= 0 && equil[is_V][i] > 0.0 && blktype[sol][is_V] != B_NONE )
+		    a[sol][is_V][i] += c1 * L[i] * dsn_denh * ((1.0 - p_trap_fi) / equil[is_V][i]);
+		if ( is_P >= 0 && blktype[sol][is_P] != B_NONE ) {
+		    double denh_dP = 0.0;
+		    if ( is_I >= 0 && equil[is_I][i] > 0.0 ) denh_dP -= p_trap_fi * sI * dequ[is_I][i] / equil[is_I][i];
+		    if ( is_V >= 0 && equil[is_V][i] > 0.0 ) denh_dP -= (1.0 - p_trap_fi) * sV * dequ[is_V][i] / equil[is_V][i];
+		    a[sol][is_P][i] += c1 * L[i] * dsn_denh * denh_dP;
+		}
+	    }
 	}
 	else {
 	    seq = p_trap_max * C / (C + ch);
@@ -448,6 +485,22 @@ struct par_str *param;
 	if ( is_specified( param, "trap.r.E" ) ) p_trap_rE = get_float( param, "trap.r.E" );
 	if ( is_specified( param, "trap.cmax.0" ) ) p_trap_cmax0 = get_float( param, "trap.cmax.0" );
 	if ( is_specified( param, "trap.cmax.E" ) ) p_trap_cmaxE = get_float( param, "trap.cmax.E" );
+	if ( is_specified( param, "trap.fi" ) ) p_trap_fi = get_float( param, "trap.fi" );
+	if ( is_specified( param, "hcd.cref" ) ) p_hcd_cref = get_float( param, "hcd.cref" );
+	if ( is_specified( param, "hcd.cpow" ) ) p_hcd_cpow = get_float( param, "hcd.cpow" );
+	{
+	    extern double pcl_ac, pcl_fac, pcl_c0, pcl_cE, pcl_tau0, pcl_tauE, pcl_n, pcl_mmax, pcl_sh, pcl_kex;
+	    if ( is_specified( param, "pcl.ac" ) ) pcl_ac = get_float( param, "pcl.ac" );
+	    if ( is_specified( param, "pcl.fac" ) ) pcl_fac = get_float( param, "pcl.fac" );
+	    if ( is_specified( param, "pcl.c0" ) ) pcl_c0 = get_float( param, "pcl.c0" );
+	    if ( is_specified( param, "pcl.cE" ) ) pcl_cE = get_float( param, "pcl.cE" );
+	    if ( is_specified( param, "pcl.tau.0" ) ) pcl_tau0 = get_float( param, "pcl.tau.0" );
+	    if ( is_specified( param, "pcl.tau.E" ) ) pcl_tauE = get_float( param, "pcl.tau.E" );
+	    if ( is_specified( param, "pcl.n" ) ) pcl_n = get_float( param, "pcl.n" );
+	    if ( is_specified( param, "pcl.mmax" ) ) pcl_mmax = get_float( param, "pcl.mmax" );
+	    if ( is_specified( param, "pcl.sh" ) ) pcl_sh = get_float( param, "pcl.sh" );
+	    if ( is_specified( param, "pcl.kex" ) ) pcl_kex = get_float( param, "pcl.kex" );
+	}
     }
     /* electrically active limit in poly (diffuse/active.c poly_activation) */
     if ( is_specified( param, "act.poly" ) ) {

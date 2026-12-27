@@ -99,7 +99,10 @@ void sper_step( double t0_c, double t1_c, double time )
     char *seeded;
     int dopant[4], active[4];
     extern int five_on(void);
+    extern void five_mark_regrown(int, const char *);
     int c311 = five_on() ? imptosol[I311] : -1;		/* the other models keep it: their plus.n is fitted that way */
+    int bcl = five_on() ? imptosol[BCL] : -1, bcli = five_on() ? imptosol[BCLI] : -1;
+    int pcl = five_on() ? imptosol[PCL] : -1, pcli = five_on() ? imptosol[PCLI] : -1;
 
     if ( ds < 0 || !(amorph_thr > 0.0) ) return;
     for ( i = 0; i < nn; i++ ) if ( is_am( i, ds ) ) n_am++;
@@ -188,6 +191,10 @@ void sper_step( double t0_c, double t1_c, double time )
 	    if ( !grow[i] ) continue;
 	    nd[i]->sol[ds] = 0.0;
 	    if ( c311 >= 0 ) nd[i]->sol[c311] = 0.0;
+	    if ( bcl  >= 0 ) nd[i]->sol[bcl]  = 0.0;
+	    if ( bcli >= 0 ) nd[i]->sol[bcli] = 0.0;
+	    if ( pcl  >= 0 ) nd[i]->sol[pcl]  = 0.0;
+	    if ( pcli >= 0 ) nd[i]->sol[pcli] = 0.0;
 	    for ( k = 0; k < 4; k++ ) {
 		int cs = imptosol[dopant[k]], as = imptosol[active[k]];
 		double c;
@@ -198,6 +205,7 @@ void sper_step( double t0_c, double t1_c, double time )
 	    }
 	    n_re++;
 	}
+	if ( five_on() && n_re > 0 ) five_mark_regrown( nn, grow );
 	free( grow );
     }
 

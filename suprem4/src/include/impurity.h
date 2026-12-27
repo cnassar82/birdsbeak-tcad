@@ -95,6 +95,8 @@ typedef double (* PTR_DBLFNC)();
 #define SbV 56
 #define BI  57
 #define BV  58
+#define PCL 59		/*clustered (immobile, inactive) phosphorus from TED clustering (cm-3; five.stream)*/
+#define PCLI 60		/*interstitials bound in phosphorus clusters (cm-3; five.stream)*/
 
 extern double charge();
 

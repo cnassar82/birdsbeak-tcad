@@ -78,8 +78,13 @@ double poly_act_limit[MAXIMP];
 double act_tau0[MAXIMP], act_tauE[MAXIMP], act_thresh[MAXIMP];
 double cl_ac = 0.0, cl_fac = 1.0, cl_n = 0.0;   /* boron TED clustering: capture radius (cm; 0 = off), C_enh / n_i,
 						   interstitials bound per clustered B */
+double cl_tau0 = 0.0, cl_tauE = 4.0;            /* optional B cluster dissolution time constant (0 = use boron act.tau) */
 double cl_mmax = 0.0, cl_sh = 1.0e4, cl_kex = 0.0;   /* interstitials bound per clustered B: cl.mmax S / (S + cl.sh),
 						   exchanged at rate cl.kex (1/s; 0 = local equilibrium) -- Mannino 2000 */
+/* phosphorus TED clustering (PIC, method five.stream only; Keys 2001, Sentaurus Cluster/BIC) */
+double pcl_ac = 0.0, pcl_fac = 1.0, pcl_c0 = 0.0, pcl_cE = 0.9;
+double pcl_tau0 = 0.0, pcl_tauE = 4.0;
+double pcl_n = 0.0, pcl_mmax = 0.0, pcl_sh = 1.0e4, pcl_kex = 0.0;
 double act_dt = 0.0;
 int act_kinetic = 0;
 static double *aeq_old[MAXIMP];     /* equilibrium active at the stored state of the current step */
@@ -129,7 +134,15 @@ static void transient_activation( int imp, int j, int simple, float temp, double
 	aold = (aeq_nn[imp] == nn && aeq_old[imp] != NULL) ? aeq_old[imp][i] : a_eq;
 	s_prev = prev > th ? prev - th : 0.0;
 	s_old = aold > th ? aold - th : 0.0;
-	cap = th + s_prev + (s_old - s_prev) * g;
+	if ( five_on() && s_prev <= s_old ) {
+	    /* Sentaurus Transient cluster dissolution (Eq. 250): the inactive pool (C_old - prev)
+	     * relaxes at rate 1/tau up to the equilibrium active solubility a_eq(C_old). */
+	    double cold_s = nd[i]->sol[j] > th ? nd[i]->sol[j] - th : 0.0;
+	    double cap_raw = th + s_prev + (cold_s - s_prev) * g;
+	    cap = cap_raw < aold ? cap_raw : aold;
+	} else {
+	    cap = th + s_prev + (s_old - s_prev) * g;
+	}
 	if ( s_prev > s_old ) {                              /* deactivating: frozen inactive fraction */
 	    cold = nd[i]->sol[j];
 	    f = cold > 0.0 ? cap / cold : 0.0;
@@ -214,6 +227,63 @@ double *bcl_dB = NULL;      /* (2026-12-02, audit S4) d BCL / d B (total) */
 double *bcl_dP = NULL;      /* (2026-12-02, audit S4) d BCL / d Psi (S = I / I*(Psi) and D_B(n)) */
 static int bcl_dI_n = 0;
 
+double *pcl_dI = NULL;      /* d PCL / d I (method five.stream PIC interstitial binding, diffuse/Interst.c) */
+double *pcl_dP_tot = NULL;  /* d PCL / d P (total) */
+double *pcl_dPsi = NULL;    /* d PCL / d Psi */
+static int pcl_dI_n = 0;
+
+/* Simultaneous formation + dissolution backward-Euler step for TED clusters (method five.stream only):
+ *   (cl - stored) / dt = 4 pi ac D_int (S - 1)_+ (u^2 - c^2)_+ - cl / tau,   u = tot - cl.
+ * Unlike the two.dim if/else form, dissolution remains active at high temperature even while S > 1. */
+static void cluster_step_five( double tot, double stored_in, double S, double c, double ac,
+                               double Dint, double dDint_dPsi, double Istar, double dIstar_dPsi,
+                               double tau, double dt,
+                               double *cl_out, double *u_out,
+                               double *du_dtot, double *du_dI, double *du_dPsi )
+{
+    double stored = stored_in < 0.0 ? 0.0 : stored_in;
+    int clamped = 0;
+    if ( stored > tot ) { stored = tot; clamped = 1; }
+    if ( dt <= 0.0 ) {
+	*cl_out = stored;
+	*u_out = tot - stored;
+	*du_dtot = clamped ? 0.0 : 1.0;
+	*du_dI = 0.0;
+	*du_dPsi = 0.0;
+	return;
+    }
+    {
+	double b_q = (tau < 1e29) ? (1.0 + dt / tau) : 1.0;
+	double cl_diss = stored / b_q;
+	double u_diss = tot - cl_diss;
+	double dud_dtot = clamped ? (1.0 - 1.0 / b_q) : 1.0;
+	if ( S > 1.0 && u_diss > c && Dint > 0.0 ) {
+	    double a_q = 4.0 * PI * ac * Dint * (S - 1.0) * dt;
+	    double p_q = 2.0 * a_q * c + b_q;
+	    double q_q = b_q * (u_diss - c);
+	    double disc = sqrt( p_q * p_q + 4.0 * a_q * q_q );
+	    double w = (2.0 * q_q) / (p_q + disc);
+	    double u = c + w;
+	    double denom = 2.0 * a_q * u + b_q;
+	    double du_dA = -(u * u - c * c) / denom;
+	    double k4 = 4.0 * PI * ac * dt;
+	    double dA_dI = k4 * Dint / Istar;
+	    double dA_dPsi = k4 * ( dDint_dPsi * (S - 1.0) - Dint * S / Istar * dIstar_dPsi );
+	    *u_out = u;
+	    *cl_out = tot - u;
+	    *du_dtot = (b_q / denom) * dud_dtot;
+	    *du_dI = du_dA * dA_dI;
+	    *du_dPsi = du_dA * dA_dPsi;
+	} else {
+	    *cl_out = cl_diss;
+	    *u_out = u_diss;
+	    *du_dtot = dud_dtot;
+	    *du_dI = 0.0;
+	    *du_dPsi = 0.0;
+	}
+    }
+}
+
 static void boron_clusters( int j, int simple, float temp, double **chem, double **active )
 {
     int i, jc = imptosol[BCL], is_I = imptosol[I], vs = imptosol[V], ps = imptosol[Psi];
@@ -224,7 +294,10 @@ static void boron_clusters( int j, int simple, float temp, double **chem, double
     Fi = impur[B].constant[Si][5][IS_IMPLANTED(B)];
     Dix = impur[B].constant[Si][1][IS_IMPLANTED(B)] * exp( -impur[B].constant[Si][2][IS_IMPLANTED(B)] / (kb * temp) );
     Dip = impur[B].constant[Si][3][IS_IMPLANTED(B)] * exp( -impur[B].constant[Si][4][IS_IMPLANTED(B)] / (kb * temp) );
-    tau = act_tau0[B] > 0.0 ? act_tau0[B] * exp( act_tauE[B] / (kb * temp) ) : 1e30;
+    if ( five_on() && cl_tau0 > 0.0 )
+	tau = cl_tau0 * exp( cl_tauE / (kb * temp) );
+    else
+	tau = act_tau0[B] > 0.0 ? act_tau0[B] * exp( act_tauE[B] / (kb * temp) ) : 1e30;
     if ( bcl_dI_n < nn ) {
 	free( bcl_dI ); free( bcl_dB ); free( bcl_dP );
 	bcl_dI = (double *) calloc( nn + 1000, sizeof(double) );
@@ -240,31 +313,40 @@ static void boron_clusters( int j, int simple, float temp, double **chem, double
 	if ( mat_nd(i) != Si ) { chem[jc][i] = 0.0; continue; }
 	tot = chem[j][i]; stored = nd[i]->sol[jc]; if ( stored < 0.0 ) stored = 0.0;
 	S = chem[is_I][i] / equil[is_I][i];
-	if ( stored > tot ) {
-	    /* (2026-12-02, audit S4) stored clamped to the total: cl = tot e^{-dt/tau} depends on tot */
-	    stored = tot;
-	    du_dt = 1.0 - exp( -act_dt / tau );   /* u0 = 0: the cluster-growth branch is not taken */
-	}
-	u0 = tot - stored;
-	if ( S > 1.0 && u0 > c && act_dt > 0.0 ) {
-	    /* the interstitial-driven part of D_B: continuous, zero at equilibrium (S = 1) */
-	    double DB = (Dix + Dip / noni[i]) * Fi * (S - 1.0);
-	    double E = exp( -2.0 * 4.0 * PI * cl_ac * DB * c * act_dt );
-	    double q = (u0 - c) / (u0 + c) * E;
-	    double g;
-	    u = c * (1.0 + q) / (1.0 - q);
-	    du_dt = (2.0 * c / ((1.0 - q) * (1.0 - q))) * (2.0 * c * E / ((u0 + c) * (u0 + c)));
-	    /* g = - du / dD_B (exact derivative of the closed form) */
-	    g = (2.0 * c / ((1.0 - q) * (1.0 - q))) * q * (2.0 * c * 4.0 * PI * cl_ac * act_dt);
-	    du_dI = - g * (Dix + Dip / noni[i]) * Fi / equil[is_I][i];
-	    /* (2026-12-02, audit S4) d D_B / d Psi: S through I*(Psi) (dequ) and n/ni = exp(Psi/kT) */
-	    if ( ps >= 0 )
-		du_dP = - g * Fi * ( - (Dix + Dip / noni[i]) * S / equil[is_I][i] * dequ[is_I][i]
-				     - (Dip / noni[i]) / Vt * (S - 1.0) );
-	    cl = tot - u;
+	if ( five_on() ) {
+	    double Dint = (Dix + Dip / noni[i]) * Fi;
+	    double dDint_dP = -(Dip / noni[i]) * Fi / Vt;
+	    cluster_step_five( tot, stored, S, c, cl_ac, Dint, dDint_dP,
+	                       equil[is_I][i], ps >= 0 ? dequ[is_I][i] : 0.0,
+	                       tau, act_dt, &cl, &u, &du_dt, &du_dI, &du_dP );
+	    if ( ps < 0 ) du_dP = 0.0;
 	} else {
-	    cl = stored * exp( -act_dt / tau );
-	    u = tot - cl;
+	    if ( stored > tot ) {
+		/* (2026-12-02, audit S4) stored clamped to the total: cl = tot e^{-dt/tau} depends on tot */
+		stored = tot;
+		du_dt = 1.0 - exp( -act_dt / tau );   /* u0 = 0: the cluster-growth branch is not taken */
+	    }
+	    u0 = tot - stored;
+	    if ( S > 1.0 && u0 > c && act_dt > 0.0 ) {
+		/* the interstitial-driven part of D_B: continuous, zero at equilibrium (S = 1) */
+		double DB = (Dix + Dip / noni[i]) * Fi * (S - 1.0);
+		double E = exp( -2.0 * 4.0 * PI * cl_ac * DB * c * act_dt );
+		double q = (u0 - c) / (u0 + c) * E;
+		double g;
+		u = c * (1.0 + q) / (1.0 - q);
+		du_dt = (2.0 * c / ((1.0 - q) * (1.0 - q))) * (2.0 * c * E / ((u0 + c) * (u0 + c)));
+		/* g = - du / dD_B (exact derivative of the closed form) */
+		g = (2.0 * c / ((1.0 - q) * (1.0 - q))) * q * (2.0 * c * 4.0 * PI * cl_ac * act_dt);
+		du_dI = - g * (Dix + Dip / noni[i]) * Fi / equil[is_I][i];
+		/* (2026-12-02, audit S4) d D_B / d Psi: S through I*(Psi) (dequ) and n/ni = exp(Psi/kT) */
+		if ( ps >= 0 )
+		    du_dP = - g * Fi * ( - (Dix + Dip / noni[i]) * S / equil[is_I][i] * dequ[is_I][i]
+					 - (Dip / noni[i]) / Vt * (S - 1.0) );
+		cl = tot - u;
+	    } else {
+		cl = stored * exp( -act_dt / tau );
+		u = tot - cl;
+	    }
 	}
 	chem[jc][i] = cl;
 	bcl_dI[i] = - du_dI;
@@ -279,6 +361,68 @@ static void boron_clusters( int j, int simple, float temp, double **chem, double
 	w = 0.01 * u + 1.0;
 	x = (u - a_eq) / w;
 	if ( x > 40.0 ) continue;                            /* cap far: a = a_eq, derivatives unchanged */
+	if ( x < -40.0 ) { L = -x; sg = 0.0; a = u; da_du = 1.0; }
+	else {
+	    L = log1p( exp( x ) );
+	    sg = 1.0 / (1.0 + exp( -x ));
+	    a = u - w * L;
+	    da_du = 1.0 - sg - 0.01 * (L - x * sg);
+	}
+	if ( a <= 0.0 ) { a = 0.0; sg = 0.0; da_du = 0.0; }
+	active[j][i] = a;
+	if ( !simple ) {
+	    dact[j][j][i] = sg * dact[j][j][i] + da_du * du_dt;
+	    if ( dact[j][is_I] != NULL ) dact[j][is_I][i] = sg * dact[j][is_I][i] + da_du * du_dI;
+	    if ( vs >= 0 && vs != j && dact[j][vs] != NULL ) dact[j][vs][i] *= sg;
+	    if ( ps >= 0 && dact[j][ps] != NULL ) dact[j][ps][i] = sg * dact[j][ps][i] + da_du * du_dP;
+	}
+    }
+}
+
+/* Phosphorus-interstitial clusters (PIC, method five.stream only; Keys 2001 / Sentaurus Cluster/BIC). */
+static void phosphorus_clusters( int j, int simple, float temp, double **chem, double **active )
+{
+    int i, jc = imptosol[PCL], is_I = imptosol[I], vs = imptosol[V], ps = imptosol[Psi];
+    double c, Dix, Dim, Did, tau, Vt = kb * temp;
+
+    if ( !five_on() || pcl_ac <= 0.0 || jc < 0 || is_I < 0 || !act_kinetic ) return;
+    c = pcl_c0 > 0.0 ? pcl_c0 * exp( -pcl_cE / Vt ) : pcl_fac * Ni(Si);
+    Dix = impur[P].constant[Si][1][IS_IMPLANTED(P)] * exp( -impur[P].constant[Si][2][IS_IMPLANTED(P)] / Vt );
+    Dim = impur[P].constant[Si][3][IS_IMPLANTED(P)] * exp( -impur[P].constant[Si][4][IS_IMPLANTED(P)] / Vt );
+    Did = impur[P].constant[Si][5][IS_IMPLANTED(P)] * exp( -impur[P].constant[Si][6][IS_IMPLANTED(P)] / Vt );
+    if ( pcl_tau0 > 0.0 )
+	tau = pcl_tau0 * exp( pcl_tauE / Vt );
+    else
+	tau = act_tau0[P] > 0.0 ? act_tau0[P] * exp( act_tauE[P] / Vt ) : 1e30;
+    if ( pcl_dI_n < nn ) {
+	free( pcl_dI ); free( pcl_dP_tot ); free( pcl_dPsi );
+	pcl_dI = (double *) calloc( nn + 1000, sizeof(double) );
+	pcl_dP_tot = (double *) calloc( nn + 1000, sizeof(double) );
+	pcl_dPsi = (double *) calloc( nn + 1000, sizeof(double) );
+	pcl_dI_n = nn + 1000;
+    }
+    for(i = 0; i < nn; i++) {
+	double tot, stored, S, u, cl, du_dt = 1.0, du_dI = 0.0, du_dP = 0.0;
+	double Dint, dDint_dP, a_eq, w, x, L, sg, a, da_du;
+	pcl_dI[i] = pcl_dP_tot[i] = pcl_dPsi[i] = 0.0;
+	if ( mat_nd(i) != Si ) { chem[jc][i] = 0.0; continue; }
+	tot = chem[j][i]; stored = nd[i]->sol[jc]; if ( stored < 0.0 ) stored = 0.0;
+	S = chem[is_I][i] / equil[is_I][i];
+	Dint = Dix + noni[i] * (Dim + noni[i] * Did);
+	dDint_dP = noni[i] * (Dim + 2.0 * noni[i] * Did) / Vt;
+	cluster_step_five( tot, stored, S, c, pcl_ac, Dint, dDint_dP,
+	                   equil[is_I][i], ps >= 0 ? dequ[is_I][i] : 0.0,
+	                   tau, act_dt, &cl, &u, &du_dt, &du_dI, &du_dP );
+	if ( ps < 0 ) du_dP = 0.0;
+	chem[jc][i] = cl;
+	pcl_dI[i] = - du_dI;
+	pcl_dP_tot[i] = 1.0 - du_dt;
+	pcl_dPsi[i] = - du_dP;
+
+	a_eq = active[j][i];
+	w = 0.01 * u + 1.0;
+	x = (u - a_eq) / w;
+	if ( x > 40.0 ) continue;
 	if ( x < -40.0 ) { L = -x; sg = 0.0; a = u; da_du = 1.0; }
 	else {
 	    L = log1p( exp( x ) );
@@ -390,6 +534,7 @@ double **dequ;		/*the equilibrium concentration*/
 	    poly_activation( imp, j, simple, active );
 	    transient_activation( imp, j, simple, temp, chem, active );
 	    if ( imp == B ) boron_clusters( j, simple, temp, chem, active );
+	    if ( imp == P && five_on() ) phosphorus_clusters( j, simple, temp, chem, active );
 
 	    if ( !simple ) {
 		if ( imp == As ) {

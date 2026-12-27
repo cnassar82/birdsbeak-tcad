@@ -38,7 +38,7 @@ bool conserved_species(int imp)
 {
     // 28 = BCL, boron held in clusters (2026-12-02, audit C7): an immobile boron inventory, conserved
     // like SUPREM's own transfer table does (conservative_transfer.h); it was interpolated only
-    return (imp >= 2 && imp <= 5) || imp == 13 || imp == 18 || imp == 25 || imp == 28 || (imp >= 31 && imp <= 47 && imp % 2 == 1);
+    return (imp >= 2 && imp <= 5) || imp == 13 || imp == 18 || imp == 25 || imp == 28 || imp == 59 || (imp >= 31 && imp <= 47 && imp % 2 == 1);
 }
 
 int total_of_active(int imp)
@@ -54,7 +54,7 @@ bool log_interp_species(int imp)
     // Point defects, carriers, and clusters (strictly positive cm^-3 concentrations):
     // 0=V, 1=I, 6=N, 7=H, 27=I311, 29=BCLI, 30=PTRP, 49=BTRP.
     return imp == 0 || imp == 1 || imp == 6 || imp == 7 || imp == 27 || imp == 29 || imp == 30 || imp == 49 ||
-           (imp >= 51 && imp <= 58);   // dopant-defect pairs
+           (imp >= 51 && imp <= 60);   // dopant-defect pairs and phosphorus clusters
 }
 
 bool solver_p1_lumping()

@@ -422,9 +422,11 @@ struct par_str *param;
 
     /* TED clustering of boron (diffuse/active.c transient_activation): capture radius (cm), C_enh / n_i */
     {
-	extern double cl_ac, cl_fac;
+	extern double cl_ac, cl_fac, cl_tau0, cl_tauE;
 	if ( is_specified( param, "cl.ac" ) ) cl_ac = get_float( param, "cl.ac" );
 	if ( is_specified( param, "cl.fac" ) ) cl_fac = get_float( param, "cl.fac" );
+	if ( is_specified( param, "cl.tau.0" ) ) cl_tau0 = get_float( param, "cl.tau.0" );
+	if ( is_specified( param, "cl.tau.E" ) ) cl_tauE = get_float( param, "cl.tau.E" );
 	{ extern double cl_n; if ( is_specified( param, "cl.n" ) ) cl_n = get_float( param, "cl.n" ); }
 	{   extern double cl_mmax, cl_sh, cl_kex;   /* S-dependent cluster interstitial content (diffuse/Interst.c) */
 	    if ( is_specified( param, "cl.mmax" ) ) cl_mmax = get_float( param, "cl.mmax" );

@@ -17,7 +17,7 @@ static int conserved_density(int imp,int material)
      * Preserve algebraic/fractional fields by interpolation. */
     if(imp==V || imp==I)return !IS_PSEUDO(imp) && (material==Si || material==Poly);
     /* interstitials stored in {311} defects: an inventory (cm-3) in Si / poly */
-    if(imp==I311 || imp==BCL || imp==BCLI || imp==PTRP || imp==BTRP)return material==Si || material==Poly;
+    if(imp==I311 || imp==BCL || imp==BCLI || imp==PCL || imp==PCLI || imp==PTRP || imp==BTRP)return material==Si || material==Poly;
     /* dopant-defect pairs live in silicon; 1 elsewhere is a placeholder */
     if(imp>=AsI && imp<=BV)return material==Si;
     return imp==As || imp==P || imp==Sb || imp==B || imp==O2 || imp==H2O ||

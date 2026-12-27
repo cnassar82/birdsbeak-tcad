@@ -291,8 +291,12 @@ struct bound_str *bval;
 /* {311} release rate: Stolk et al. 1997 (Figs. 5-6): 0.024 / s at 815 C, Ea 3.8 eV */
 double k311_0 = 9.6e15, k311_E = 3.8, k311_v = 0.0;
 /* reversible {311} clusters (Stolk et al. 1997 Sec. VII B, Eqs. 15-17; Rafferty's PROPHET model), on when s311.0 > 0:
- * d[Icl]/dt = 4 pi rc D_I [Icl] ([I] - S_e(T) [I*]),  S_e = s311.0 exp(s311.E / kT) (E_311 = 1.38 eV, Stolk) */
+ * d[Icl]/dt = 4 pi rc D_I [Icl] ([I] - S_e(T) [I*]),  S_e = s311.0 exp(s311.E / kT) (E_311 = 1.38 eV, Stolk).
+ * In method five.stream, when sloop.0 > 0, nodes with implant damage DAM >= loop.dmin (EOR damage band below
+ * an amorphizing implant; Sentaurus LoopEvolution Eq. 327 & 331) transition to EOR dislocation-loop stability
+ * S_loop = sloop.0 exp(sloop.E / kT). */
 double s311_0 = 0.0, s311_E = 1.38, s311_rc = 5.0e-8, s311_v = 0.0;
+double sloop_0 = 0.0, sloop_E = 0.50, loop_dmin = 3.5e21, loop_cmin = 0.0, sloop_v = 0.0;
 
 Itime_val( is, rhsnm, cs )
 int is;
@@ -507,14 +511,15 @@ struct call_str *cs;
 		double cn;
 		if ( s311_v > 0.0 && mat == Si ) {
 		    /* reversible clusters: implicit over the stage, interstitial level pinned near S_e I* by the store */
+		    double se = (five_on() && sloop_v > 0.0) ? five_loop_se(i, s311_v, sloop_v) : s311_v;
 		    double kap = 4.0 * PI * s311_rc * Di(I,mat) * cs->new_del;
-		    double x = kap * ( cs->new[is][i] - s311_v * equil[is][i] ), dcdI;
+		    double x = kap * ( cs->new[is][i] - se * equil[is][i] ), dcdI;
 		    if ( x <= 0.0 ) { cn = oc[i] / (1.0 - x); dcdI = oc[i] * kap / ((1.0 - x) * (1.0 - x)); }
 		    else            { cn = oc[i] * (1.0 + x); dcdI = oc[i] * kap; }
 		    a[is][is][i] += cpl * cs->nco[i] * dcdI;
-		    /* (2026-12-02, audit S4) x depends on Psi through I*: d cn / dPsi = - dcdI s311_v d(I*)/dPsi */
+		    /* (2026-12-02, audit S4) x depends on Psi through I*: d cn / dPsi = - dcdI se d(I*)/dPsi */
 		    if ( ps >= 0 && blktype[is][ps] != B_NONE )
-			a[is][ps][i] -= cpl * cs->nco[i] * dcdI * s311_v * dequ[is][i];
+			a[is][ps][i] -= cpl * cs->nco[i] * dcdI * se * dequ[is][i];
 		}
 		else
 		    cn = oc[i] * exp( -k311_v * cs->new_del );
@@ -579,6 +584,45 @@ struct call_str *cs;
 		else if ( cs->type == BDF )
 		    rhs[is][i] -= cs->nco[i] * cpl * cn - cs->mco[i] * t2 * cs->mid[ci][i]
 				  + cs->oco[i] * t3 * cs->old[ci][i];
+	    }
+	}
+
+	/* interstitials bound in phosphorus clusters (PCL / PCLI, method five.stream only; Keys 2001) */
+	if ( five_on() && mat == Si ) {
+	    extern double pcl_n, pcl_mmax, pcl_sh, pcl_kex, *pcl_dI, *pcl_dP_tot, *pcl_dPsi;
+	    int cp = imptosol[PCL], cpi = imptosol[PCLI], ps_p = imptosol[P];
+	    if ( cp != -1 && pcl_n > 0.0 ) {
+		if ( pcl_dI ) a[is][is][i] += pcl_n * cpl * cs->nco[i] * pcl_dI[i];
+		if ( pcl_dP_tot && ps_p >= 0 && blktype[is][ps_p] != B_NONE )
+		    a[is][ps_p][i] += pcl_n * cpl * cs->nco[i] * pcl_dP_tot[i];
+		if ( pcl_dPsi && ps >= 0 && blktype[is][ps] != B_NONE )
+		    a[is][ps][i] += pcl_n * cpl * cs->nco[i] * pcl_dPsi[i];
+		if ( cs->type == TR || cs->type == BE )
+		    rhs[is][i] -= pcl_n * cpl * ( cs->nco[i] * cs->new[cp][i] - cs->oco[i] * cs->old[cp][i] );
+		else if ( cs->type == BDF )
+		    rhs[is][i] -= pcl_n * ( cs->nco[i] * cpl * cs->new[cp][i] - cs->mco[i] * t2 * cs->mid[cp][i]
+					  + cs->oco[i] * t3 * cs->old[cp][i] );
+	    }
+	    if ( cp != -1 && cpi != -1 && pcl_mmax > 0.0 ) {
+		double S = cs->new[is][i] / equil[is][i], m = pcl_mmax * S / (S + pcl_sh);
+		double dmdI = pcl_mmax * pcl_sh / ((S + pcl_sh) * (S + pcl_sh)) / equil[is][i];
+		double pcl = cs->new[cp][i], ieq = m * pcl;
+		double e = pcl_kex > 0.0 ? exp( -pcl_kex * cs->new_del ) : 0.0;
+		double *oc = (cs->type == TR || cs->type == BE) ? cs->old[cpi] : cs->mid[cpi];
+		double cn = ieq + (oc[i] - ieq) * e;
+		double dcdI = (1.0 - e) * (dmdI * pcl + m * (pcl_dI ? pcl_dI[i] : 0.0));
+		cs->new[cpi][i] = cn;
+		a[is][is][i] += cpl * cs->nco[i] * dcdI;
+		if ( pcl_dP_tot && ps_p >= 0 && blktype[is][ps_p] != B_NONE )
+		    a[is][ps_p][i] += cpl * cs->nco[i] * (1.0 - e) * m * pcl_dP_tot[i];
+		if ( ps >= 0 && blktype[is][ps] != B_NONE )
+		    a[is][ps][i] += cpl * cs->nco[i] * (1.0 - e)
+				    * ( - dmdI * S * dequ[is][i] * pcl + m * (pcl_dPsi ? pcl_dPsi[i] : 0.0) );
+		if ( cs->type == TR || cs->type == BE )
+		    rhs[is][i] -= cpl * ( cs->nco[i] * cn - cs->oco[i] * cs->old[cpi][i] );
+		else if ( cs->type == BDF )
+		    rhs[is][i] -= cs->nco[i] * cpl * cn - cs->mco[i] * t2 * cs->mid[cpi][i]
+				  + cs->oco[i] * t3 * cs->old[cpi][i];
 	    }
 	}
 
@@ -659,6 +703,11 @@ struct par_str *param;
 	    if ( is_specified( param, "s311.0" ) ) s311_0 = get_float( param, "s311.0" );
 	    if ( is_specified( param, "s311.E" ) ) s311_E = get_float( param, "s311.E" );
 	    if ( is_specified( param, "s311.rc" ) ) s311_rc = get_float( param, "s311.rc" ); }
+	{   extern double sloop_0, sloop_E, loop_dmin, loop_cmin;   /* EOR / Type-I dislocation loops (method five.stream) */
+	    if ( is_specified( param, "sloop.0" ) ) sloop_0 = get_float( param, "sloop.0" );
+	    if ( is_specified( param, "sloop.E" ) ) sloop_E = get_float( param, "sloop.E" );
+	    if ( is_specified( param, "loop.dmin" ) ) loop_dmin = get_float( param, "loop.dmin" );
+	    if ( is_specified( param, "loop.cmin" ) ) loop_cmin = get_float( param, "loop.cmin" ); }
     }
     Fetch( ktrap0(I,mat), "ktrap.0" );
     Fetch( ktrapE(I,mat), "ktrap.E" );
@@ -885,6 +934,7 @@ float temp;
 	ktrap(I,mat1) = ktrap0(I,mat1) * exp( - ktrapE(I,mat1) / Vt );
 	{ extern double k311_0, k311_E, k311_v; k311_v = k311_0 * exp( - k311_E / Vt ); }
 	s311_v = s311_0 > 0.0 ? s311_0 * exp( s311_E / Vt ) : 0.0;
+	sloop_v = sloop_0 > 0.0 ? sloop_0 * exp( sloop_E / Vt ) : 0.0;
 	Tfrac(mat1) = Tfrac0(mat1) * exp( - TfracE(mat1) / Vt );
 	Dfrac[wi][mat1][CN] = Dfrac0[wi][mat1][CN]*exp(-DfracE[wi][mat1][CN]/Vt);
 	Dfrac[wi][mat1][CM] = Dfrac0[wi][mat1][CM]*exp(-DfracE[wi][mat1][CM]/Vt);

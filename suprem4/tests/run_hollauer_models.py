@@ -34,7 +34,8 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from suprem_env import suprem_env
 
-BORON, PHOSPHORUS, STORED, DAMAGE = 5, 3, 27, 50     # solution numbers
+BORON, PHOSPHORUS, STORED, DAMAGE, BCL, PCL, P_ACT, B_ACT = 5, 3, 27, 50, 28, 59, 21, 23     # solution numbers
+FIVE_MOD = Path(__file__).resolve().parents[1] / "data/models/five_stream.mod"
 AMORPHOUS = 1.15e22                 # amorph.thr (cm-3)
 OXIDE, SILICON, POLY = 1, 3, 4      # materials
 
@@ -188,6 +189,33 @@ DECKS["sper act, no damage"] = SPER_ACT.replace("plus.n=0.065", "plus.n=0")
 DECKS.update({f"regrown {m}": REGROWN.format(m=m, background="boron conc=1e16") for m in ("two.dim", "fermi", "five.stream")})
 DECKS.update({f"barrier {bar} {name}": BARRIER.format(m="five.stream", background=background, bar=bar) for bar in (0, 0.7)
               for name, background in (("light", "boron conc=1e14"), ("n+", "arsenic conc=1.5e20"))})
+FIVE_SD = """option quiet
+mode one.dim
+method five.stream vertical grid.oxide=0.02
+line x loc=0 spac=0.004 tag=t
+line x loc=0.35 spac=0.008
+line x loc=1.5 spac=0.05
+line x loc=10 spac=1.5 tag=b
+region silicon xlo=t xhi=b
+boundary exposed xlo=t xhi=t
+boundary backside xlo=b xhi=b
+initialize orient=100 {bg}
+source {mod}
+deposit oxide thick=0.008 divisions=2
+implant {imp}
+structure outfile=start.str
+diffuse time=0.1666666667 temp=900 nitrogen
+diffuse time=0.01 temp=900 t.final=1050 nitrogen continue
+diffuse time=0.08333333333 temp=1050 nitrogen continue
+structure outfile=end.str
+quit
+"""
+DECKS["five_mod nsd"] = FIVE_SD.format(bg="boron conc=5e16", mod=FIVE_MOD,
+                                       imp="phosphorus dose=3e15 energy=40 dualpearson angle=7 rotation=30 plus.n=1")
+DECKS["five_mod psd"] = FIVE_SD.format(bg="phosphorus conc=3e16", mod=FIVE_MOD,
+                                       imp="boron dose=3e15 energy=20 dualpearson angle=7 rotation=30 plus.n=1")
+DECKS["five_mod psd no_tau"] = DECKS["five_mod psd"].replace(
+    f"source {FIVE_MOD}", f"source {FIVE_MOD}\nboron silicon cl.tau.0=0")
 
 
 class Structure:
@@ -356,6 +384,18 @@ def main():
                     for name in ("light", "n+"))
     check(light > 0.2 and abs(heavy) < 0.05,
           f"five.stream, pair.bar=0.7: phosphorus tail at 0.16 um {100 * light:+.1f} % in lightly doped silicon, {100 * heavy:+.1f} % in n+")
+
+    nsd_s, nsd_e = r["five_mod nsd"]["start"], r["five_mod nsd"]["end"]
+    psd_s, psd_e = r["five_mod psd"]["start"], r["five_mod psd"]["end"]
+    psd_nt = r["five_mod psd no_tau"]["end"]
+    check(nsd_e.peak_1d(PCL) > 5e19 and nsd_e.peak_1d(STORED) < 1.05 * nsd_s.peak_1d(STORED)
+          and 1.2e20 <= nsd_e.peak_1d(P_ACT) <= 2.6e20,
+          f"five_stream.mod N+ S/D (plus.n=1): PCL peak {nsd_e.peak_1d(PCL):.2e}, active P peak {nsd_e.peak_1d(P_ACT):.2e}, max I311 {nsd_e.peak_1d(STORED):.2e}")
+    check(psd_e.peak_1d(BCL) > 5e19 and psd_e.peak_1d(STORED) <= 1.01 * psd_s.peak_1d(STORED)
+          and 9e19 <= psd_e.peak_1d(B_ACT) <= 2.0e20,
+          f"five_stream.mod P+ S/D (plus.n=1): BCL peak {psd_e.peak_1d(BCL):.2e}, active B peak {psd_e.peak_1d(B_ACT):.2e}, max I311 {psd_e.peak_1d(STORED):.2e}")
+    check(psd_e.peak_1d(B_ACT) > 1.3 * psd_nt.peak_1d(B_ACT),
+          f"five.stream simultaneous BIC dissolution (cl.tau): active B peak {psd_e.peak_1d(B_ACT):.2e} vs cl.tau=0 {psd_nt.peak_1d(B_ACT):.2e}")
 
     print("FAILED: %d" % len(failures) if failures else "all checks pass")
     return 1 if failures else 0
