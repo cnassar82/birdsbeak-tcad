@@ -208,8 +208,9 @@ struct call_str *cs;
 {
     int i, k, pt = imptosol[PTRP];
     /* five.stream: phosphorus bound in P-I clusters (PCL) is not there for the traps */
+    extern int act_kinetic, pcl_dI_n;
     extern double pcl_ac, *pcl_dI, *pcl_dP_tot, *pcl_dPsi;
-    int pc = five_on() && pcl_ac > 0.0 && pcl_dI != NULL ? imptosol[PCL] : -1, sI_ = imptosol[I], sP_ = imptosol[Psi];
+    int pc = five_on() && act_kinetic && pcl_ac > 0.0 && pcl_dI != NULL && pcl_dI_n >= nn ? imptosol[PCL] : -1, sI_ = imptosol[I], sP_ = imptosol[Psi];
     double *L, ch, e, c1, c2 = 0.0, c3 = 0.0, gam;
     if ( pt < 0 ) return;
     L = (double *) calloc( nn, sizeof(double) );

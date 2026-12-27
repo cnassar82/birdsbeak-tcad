@@ -52,15 +52,22 @@ struct pair_par five_par[2][N_FIVE];
 static int fresh = 0;                   /* pair fields were created and not filled yet */
 
 /* Silicon that just regrew from an amorphous layer (diffuse/sper.c) starts its anneal with the defects at thermal
- * equilibrium (five_start).  Until then it is marked by empty point-defect fields: V <= 1 cm-3 is no other state of
- * silicon.  The mark stays with the node through renumbering, remeshing, a skipped low-temperature step and a saved
- * structure; free interstitials of a later implant add to it. */
-#define V_REGROWN 1.0
+ * equilibrium (five_start).  Until then it is marked by empty point-defect fields: V < 0.5 cm-3 is strictly below
+ * the solver floor (1.0 cm-3), so normal depleted silicon never collides with it.  The mark stays with the node
+ * through renumbering, remeshing, a skipped low-temperature step and a saved structure; free interstitials of a
+ * later implant add to it. */
+#define V_REGROWN 0.5
 
 void five_mark_regrown(const char *grow)
 {
+    extern double last_temp;
     int i, d, m;
     if (!five_on()) return;
+    /* Ensure I and V fields exist even if SPER ran in a skipped low-T step before the first diffuse card. */
+    if (imptosol[I] == -1 || imptosol[V] == -1) {
+        init_pseudo(last_temp != 0.0 ? last_temp : 1173.0);
+        get_defaults(0);
+    }
     for (i = 0; i < nn; i++) if (grow[i]) {
         for (m = 0; m < 2; m++) if (imptosol[defect[m]] != -1) nd[i]->sol[imptosol[defect[m]]] = 0;
         for (d = 0; d < N_FIVE; d++) for (m = 0; m < 2; m++)
@@ -70,7 +77,7 @@ void five_mark_regrown(const char *grow)
 
 static int is_regrown(int i)
 {
-    return imptosol[V] != -1 && nd[i]->mater == Si && nd[i]->sol[imptosol[V]] <= V_REGROWN;
+    return imptosol[V] != -1 && nd[i]->mater == Si && nd[i]->sol[imptosol[V]] < V_REGROWN;
 }
 
 int five_on(void) { return methdata.defmodel == FIVESTR; }
@@ -258,8 +265,12 @@ void five_assemble(struct call_str *cs)
                 dDp[m][i] = (pr[i] - df[i] * (dK[m][i] / K[m][i] + dequ[x][i] / equil[x][i])) * c;
                 /* pairs reaching an interface come apart there at the rate they arrive, D_pair / rc, without the
                  * bulk barrier; K x that rate is the way back (same equilibrium as in the bulk) */
-                ks[m][i] = itf[i] * df[i] / (equil[x][i] * q->rc);
-                dks[m][i] = itf[i] * (pr[i] - df[i] * dequ[x][i] / equil[x][i]) / (equil[x][i] * q->rc);
+                if (q->rc > 0.0) {
+                    ks[m][i] = itf[i] * df[i] / (equil[x][i] * q->rc);
+                    dks[m][i] = itf[i] * (pr[i] - df[i] * dequ[x][i] / equil[x][i]) / (equil[x][i] * q->rc);
+                } else {
+                    ks[m][i] = dks[m][i] = 0.0;
+                }
                 val[i] = cs->new[s][i] * c;
                 lval[i] = log(val[i] > 0 ? val[i] : 1e-300);
                 sq[i] = sqrt(val[i] > 0 ? val[i] : 0);
@@ -490,16 +501,23 @@ static int uf_find(int *par, int x)
     return x;
 }
 
+void five_reset_loops(void)
+{
+    free(loop_wd); free(loop_wc); free(loop_cpeak);
+    free(loop_nd); free(loop_x); free(loop_y);
+    loop_wd = loop_wc = loop_cpeak = loop_x = loop_y = NULL;
+    loop_nd = NULL;
+    loop_nn = 0;
+}
+
 static void five_loop_init(void)
 {
     extern double loop_dmin, loop_cmin, sloop_0;
     int i, t, j, k, c3 = imptosol[I311], ds = imptosol[DAM];
     int *par;
     double *cmax, *dmax, cthr;
-    extern double amorph_thr;
 
-    free(loop_wd); free(loop_wc); free(loop_cpeak);
-    loop_wd = NULL; loop_wc = NULL; loop_cpeak = NULL; loop_nn = 0;
+    five_reset_loops();
     if (!five_on() || sloop_0 <= 0.0 || c3 < 0 || nn <= 0) return;
 
     loop_wd = (double *) calloc(nn, sizeof(double));
@@ -537,16 +555,6 @@ static void five_loop_init(void)
                     if (cmax[r2] > cmax[r1]) cmax[r1] = cmax[r2];
                     if (dmax[r2] > dmax[r1]) dmax[r1] = dmax[r2];
                 }
-            }
-        }
-        /* a pocket next to regrown silicon (damage gone there): the edge of the amorphous layer lies in this
-         * element, and the damage there is amorph.thr, whatever the nearest node happens to hold */
-        for (j = 0; ds >= 0 && amorph_thr > 0.0 && j < num_vert(t); j++) for (k = 0; k < num_vert(t); k++) {
-            int a_ = tri[t]->nd[j], b_ = tri[t]->nd[k];
-            if (j == k || nd[a_]->mater != Si || nd[b_]->mater != Si || cmax[a_] <= cthr) continue;
-            if (nd[b_]->sol[ds] < 0.01 * nd[a_]->sol[ds] && nd[a_]->sol[ds] > 0.25 * amorph_thr) {
-                int r = uf_find(par, a_);
-                if (amorph_thr > dmax[r]) dmax[r] = amorph_thr;
             }
         }
     }
@@ -604,7 +612,9 @@ void five_start(double temp, int equilibrium, int cont)
     double save_dt = act_dt;
     if (!five_on() || nn > arr_alloc_nn) return;
     cont = cont && !fresh;
-    if (!cont) five_loop_init();
+    if (!cont || !loop_wd) five_loop_init();
+    else if (loop_moved()) loop_remap();
+    else loop_place(); /* refresh coordinates after mesh motion (e.g. oxidation) */
     for (i = 0; i < nn; i++) any |= is_regrown(i);
     if (cont && !any) return;
     /* Recompute olda and noni from the post-init_dev state with kinetic activation at act_dt = 0,
@@ -619,10 +629,11 @@ void five_start(double temp, int equilibrium, int cont)
     act_dt = save_dt;
     for (i = 0; i < nn; i++) if (nd[i]->mater == Si) {
         /* Sentaurus diffPreProcess (Eq. 381-382): regrown silicon starts with I and V at thermal equilibrium for the
-         * local n/ni after the regrowth, not with the vacancy deficit the doping had before the implant */
+         * local n/ni after the regrowth, not with the vacancy deficit the doping had before the implant.
+         * Free interstitials x from an implant after regrowth are added conservatively on top of the equilibrium pool. */
         if (is_regrown(i)) {
             double x = nd[i]->sol[is] > V_REGROWN ? nd[i]->sol[is] : 0;       /* of an implant after the regrowth */
-            nd[i]->sol[is] = equil[is][i] + x;
+            nd[i]->sol[is] = equil[is][i];
             nd[i]->sol[vs] = equil[vs][i];
             if (new[is]) new[is][i] = nd[i]->sol[is];
             if (new[vs]) new[vs][i] = nd[i]->sol[vs];
@@ -631,6 +642,11 @@ void five_start(double temp, int equilibrium, int cont)
                 if (ps >= 0) { nd[i]->sol[ps] = 1.0; if (new[ps]) new[ps][i] = 1.0; }
             }
             partition(i, temp, 1);
+            if (x > 0.0) {
+                nd[i]->sol[is] += x;
+                if (new[is]) new[is][i] = nd[i]->sol[is];
+                partition(i, temp, 0);
+            }
         } else if (!cont)
             partition(i, temp, equilibrium);
     }

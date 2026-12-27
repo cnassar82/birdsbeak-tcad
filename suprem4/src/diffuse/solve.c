@@ -431,6 +431,14 @@ double **update;
     int imp;
     int negat = FALSE;
     int reports = 0;
+    int ps = imptosol[Psi], has_psi = 0;
+    int n_clamp = 0, clamp_cap = 0;
+    int *clamp_nd = NULL;
+    double *clamp_al = NULL;
+
+    if ( five_on() && ps >= 0 ) {
+	for(bi = 0; bi < nsol; bi++) if ( sol[bi] == ps ) { has_psi = 1; break; }
+    }
 
     for(bi = 0; bi < nsol; bi++) {
 	si = sol[bi];
@@ -491,7 +499,26 @@ double **update;
 		    /* five.stream pairs: a value held at its floor does not move, however far below it the solve points.
 		     * Counting the refused step kept the whole coupled solve from converging (one node, 1 cm-3). */
 		    double moved = IS_PAIR( imp ) ? tmp - vars[si][j] : update[si][j];
-		    vars[si][j] = imp == I && five_on() ? five_cluster_switch( j, vars[si][j], tmp ) : tmp;
+		    if ( imp == I && five_on() ) {
+			double from = vars[si][j], dpsi = has_psi ? update[ps][j] : 0.0;
+			double clamped = five_cluster_switch( j, from, tmp, dpsi );
+			if ( clamped != tmp && tmp != from ) {
+			    if ( n_clamp == clamp_cap ) {
+				clamp_cap = clamp_cap ? 2 * clamp_cap : 16;
+				clamp_nd = (int *) realloc( clamp_nd, clamp_cap * sizeof(int) );
+				clamp_al = (double *) realloc( clamp_al, clamp_cap * sizeof(double) );
+			    }
+			    if ( clamp_nd && clamp_al ) {
+				clamp_nd[n_clamp] = j;
+				clamp_al[n_clamp] = (clamped - from) / (tmp - from);
+				n_clamp++;
+			    }
+			}
+			vars[si][j] = clamped;
+		    }
+		    else {
+			vars[si][j] = tmp;
+		    }
 		    tmp = moved / (LTE[imp] * vars[si][j] + ABE[imp]);
 		}
 		/*norm calculation*/
@@ -515,6 +542,23 @@ double **update;
 	    }
 	}
     }
+    /* When five_cluster_switch damped I at a branch-crossing node, damp its interstitial pairs at that node by the
+     * same factor so A + I <-> AI does not explode on the next iteration (convergence norm nm[] keeps the full step). */
+    if ( !negat && n_clamp > 0 ) {
+	for(bi = 0; bi < nsol; bi++) {
+	    si = sol[bi]; imp = soltoimp[si];
+	    if ( imp != AsI && imp != PI_ && imp != SbI && imp != BI ) continue;
+	    for(j = 0; j < n_clamp; j++) {
+		int k = clamp_nd[j];
+		double v0 = vars[si][k] - update[si][k];
+		if ( v0 > 1.0 && vars[si][k] > 1.0 ) {
+		    double v = v0 + clamp_al[j] * update[si][k];
+		    if ( v >= 1.0 ) vars[si][k] = v;
+		}
+	    }
+	}
+    }
+    free( clamp_nd ); free( clamp_al );
     return( negat );
 }
 

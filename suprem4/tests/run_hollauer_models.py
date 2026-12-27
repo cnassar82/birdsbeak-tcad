@@ -32,7 +32,11 @@ the parameter file data/models/five_stream.mod
      equilibrium, also after a film deposition has changed the nodes;
  16. pairs at the solver's floor (1 cm-3, silicon without the dopant) do not keep a wet oxidation in 2D from converging;
  17. cluster growth, which switches on at the interstitial equilibrium, does not make the Newton iteration jump back and
-     forth between its two branches in n+ silicon.
+     forth between its two branches in n+ silicon;
+ 18. 750 C dry OED with five_stream.mod and 850 C dry OED with default modelrc match two.dim (no yield->1 distortion);
+ 19. a 2D masked non-amorphizing implant is not falsely classified as Type-II EOR dislocation loops at the mask edge;
+ 20. SPER regrowth in a skipped 650 C step before any diffuse card still marks and equilibrates the regrown layer,
+     and pair.rc=0 plus mesh growth between PCL+trap diffuses run cleanly without divide-by-zero or stale bounds.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -248,11 +252,13 @@ diffuse time={t} temp={temp} {gas}
 structure outfile=end.str
 quit
 """
-OED = {(850, "dryo2"): 120, (900, "dryo2"): 60, (900, "weto2"): 60, (1000, "dryo2"): 20, (1100, "dryo2"): 5}     # minutes
+OED = {(750, "dryo2"): 120, (850, "dryo2"): 120, (900, "dryo2"): 60, (900, "weto2"): 60, (1000, "dryo2"): 20, (1100, "dryo2"): 5}     # minutes
 for (temp, gas), t in OED.items():
     for m in ("two.dim", "five.stream"):
         for g in ("nitrogen", gas):
             DECKS[f"marker {m} {temp} {t} {g}"] = MARKER.format(m=m, h=0.004, bg="boron conc=1e14", mod=f"source {FIVE_MOD}" if m == "five.stream" else "", t=t, temp=temp, gas=g)
+for g in ("nitrogen", "dryo2"):
+    DECKS[f"marker modelrc five.stream 850 120 {g}"] = MARKER.format(m="five.stream", h=0.004, bg="boron conc=1e14", mod="", t=120, temp=850, gas=g)
 TRAPS = GRID_1D + "diffuse time=40 temp=850 dryo2\nstructure outfile=end.str\nquit\n"
 DECKS.update({f"traps {h}": TRAPS.format(m="five.stream", h=h, bg="phosphorus conc=3e17", mod=f"source {FIVE_MOD}") for h in (0.002, 0.008)})
 DECKS["pairs at the floor"] = f"""option quiet
@@ -302,6 +308,67 @@ LATER = "deposit oxide thick=0.02 divisions=3\nimplant boron dose=2e12 energy=10
 for name, low in (("regrown film", ""), ("regrown 650 C, film", "diffuse time=30 temp=650 nitrogen\n")):
     DECKS[name] = (DECKS["five_mod nsd"].replace("implant phos", WARM + "implant phos").replace("structure outfile=start.str\n", low + LATER + "structure outfile=start.str\n")
                    .replace("diffuse time=0.1666666667 temp=900 nitrogen\n", "diffuse time=0.02 temp=900 nitrogen\nstructure outfile=early.str\ndiffuse time=0.1466666667 temp=900 nitrogen continue\n"))
+DECKS["regrown 650 C cold"] = DECKS["regrown 650 C, film"].replace(WARM, "")
+# 2D masked non-amorphizing implant (peak DAM ~0.45 * amorph_thr < loop.dmin): lateral mask edge must not trigger EOR loops
+DECKS["masked nonam 1d"] = f"""option quiet
+mode one.dim
+method five.stream vertical grid.oxide=0.02
+line x loc=0 spac=0.005 tag=t
+line x loc=0.35 spac=0.01
+line x loc=1.5 spac=0.05
+line x loc=5.0 spac=0.5 tag=b
+region silicon xlo=t xhi=b
+boundary exposed xlo=t xhi=t
+boundary backside xlo=b xhi=b
+initialize orient=100 boron conc=1e16
+source {FIVE_MOD}
+deposit oxide thick=0.008 divisions=2
+implant phosphorus dose=1.5e14 energy=40 pearson plus.n=1
+structure outfile=start.str
+diffuse time=1 temp=850 nitrogen
+structure outfile=end.str
+quit
+"""
+DECKS["masked nonam 2d"] = f"""option quiet
+method five.stream vertical grid.oxide=0.02
+line x loc=0 spac=0.05 tag=l
+line x loc=0.3 spac=0.02
+line x loc=0.6 spac=0.05 tag=r
+line y loc=0 spac=0.005 tag=t
+line y loc=0.35 spac=0.01
+line y loc=1.5 spac=0.05
+line y loc=5.0 spac=0.5 tag=b
+region silicon xlo=l xhi=r ylo=t yhi=b
+boundary exposed xlo=l xhi=r ylo=t yhi=t
+boundary backside xlo=l xhi=r ylo=b yhi=b
+initialize orient=100 boron conc=1e16
+source {FIVE_MOD}
+deposit oxide thick=0.008 divisions=2
+deposit nitride thick=0.30 divisions=4
+etch nitride right p1.x=0.3
+implant phosphorus dose=1.5e14 energy=40 pearson plus.n=1
+structure outfile=start.str
+diffuse time=1 temp=850 nitrogen
+structure outfile=end.str
+quit
+"""
+DECKS["pair rc zero"] = f"""option quiet
+mode one.dim
+method five.stream vertical
+line x loc=0 spac=0.005 tag=t
+line x loc=0.5 spac=0.02
+line x loc=3.0 spac=0.3 tag=b
+region silicon xlo=t xhi=b
+boundary exposed xlo=t xhi=t
+boundary backside xlo=b xhi=b
+initialize orient=100 boron conc=1e16
+source {FIVE_MOD}
+interst silicon phosphorus pair.rc=0
+implant phosphorus dose=1e14 energy=40 pearson plus.n=1
+diffuse time=1 temp=900 nitrogen
+structure outfile=end.str
+quit
+"""
 
 
 
@@ -386,6 +453,14 @@ class Structure:
         for (y0, c0), (y1, c1) in reversed(list(zip(p, p[1:]))):
             if c0 >= level > c1 > 0:
                 return y0 + (y1 - y0) * math.log(c0 / level) / math.log(c0 / c1)
+        return float("nan")
+
+    def depth_at_x(self, x, species, level, tol=0.015):
+        """2D structure: deepest crossing in silicon near column x (nm)"""
+        p = sorted((self.at[q][1], v[species]) for (q, m), v in self.values.items() if m == SILICON and abs(self.at[q][0] - x) < tol)
+        for (y0, c0), (y1, c1) in reversed(list(zip(p, p[1:]))):
+            if c0 >= level > c1 > 0:
+                return 1e3 * (y0 + (y1 - y0) * math.log(c0 / level) / math.log(c0 / c1))
         return float("nan")
 
 
@@ -507,6 +582,13 @@ def main():
         check(abs(gain["five.stream"] / gain["two.dim"] - 1) < 0.2,
               f"five_stream.mod, {temp} C {gas}: boron marker diffuses x{gain['five.stream']:.2f} of inert, two.dim x{gain['two.dim']:.2f}")
 
+    g_def = [(r[f"marker modelrc five.stream 850 120 {g}"]["end"].spread(BORON, 1e14)
+              - r[f"marker modelrc five.stream 850 120 {g}"]["start"].spread(BORON, 1e14)) for g in ("dryo2", "nitrogen")]
+    g_td = [(r[f"marker two.dim 850 120 {g}"]["end"].spread(BORON, 1e14)
+             - r[f"marker two.dim 850 120 {g}"]["start"].spread(BORON, 1e14)) for g in ("dryo2", "nitrogen")]
+    check(abs((g_def[0] / g_def[1]) / (g_td[0] / g_td[1]) - 1) < 0.05,
+          f"five.stream (default modelrc), 850 C dryo2: x{g_def[0]/g_def[1]:.2f} of inert, two.dim x{g_td[0]/g_td[1]:.2f}")
+
     fine, coarse = (r[f"traps {h}"]["end"].column(PHOSPHORUS, TRAPPED) for h in (0.002, 0.008))
     check(min(q[0][0] / q[1][0] for q in (fine, coarse)) > 0.85 and abs(fine[0][1] / coarse[0][1] - 1) < 0.05,
           f"five_stream.mod, interface traps: first node / next node {fine[0][0] / fine[1][0]:.2f} (2 nm mesh), {coarse[0][0] / coarse[1][0]:.2f} (8 nm); "
@@ -515,9 +597,18 @@ def main():
     fine, coarse = (r[name]["end"].depth_1d(PHOSPHORUS, 1e18) for name in ("five_mod nsd", "five_mod nsd coarse"))
     check(abs(fine - coarse) < 5, f"five_stream.mod N+ S/D: 1e18 at {fine:.1f} nm on a 4 nm mesh, {coarse:.1f} nm on 6 nm")
 
-    direct, low = (r[name]["early"].at_depth(VACANCY, 0.04) for name in ("regrown film", "regrown 650 C, film"))
-    check(abs(low / direct - 1) < 0.1,
-          f"five.stream, regrown at 650 C, then a film and an implant: vacancies in the layer {low:.2e} cm-3, {direct:.2e} when it regrows in the anneal")
+    d1_nm = r["masked nonam 1d"]["end"].depth_1d(PHOSPHORUS, 1e18)
+    d2_nm = r["masked nonam 2d"]["end"].depth_at_x(0.55, PHOSPHORUS, 1e18)
+    dam_pk = r["masked nonam 2d"]["start"].peak_1d(DAMAGE)
+    check(0.25 * AMORPHOUS < dam_pk < 0.7 * AMORPHOUS and abs(d2_nm - d1_nm) < 5,
+          f"five.stream, 2D masked non-amorphizing implant (peak DAM {dam_pk:.2e}): 2D 1e18 {d2_nm:.1f} nm vs 1D {d1_nm:.1f} nm")
+
+    direct, low, cold = (r[name]["early"].at_depth(VACANCY, 0.04) for name in ("regrown film", "regrown 650 C, film", "regrown 650 C cold"))
+    check(abs(low / direct - 1) < 0.1 and abs(cold / direct - 1) < 0.1,
+          f"five.stream, regrown at 650 C, then a film and an implant: vacancies {low:.2e} (warm), {cold:.2e} (cold) vs {direct:.2e} cm-3")
+
+    check(math.isfinite(r["pair rc zero"]["end"].peak_1d(PHOSPHORUS)) and r["pair rc zero"]["end"].peak_1d(PHOSPHORUS) > 1e18,
+          f"five.stream, pair.rc=0: finishes cleanly, peak P {r['pair rc zero']['end'].peak_1d(PHOSPHORUS):.2e} cm-3")
 
     steps = r["pairs at the floor"]["_log"].count("\nSolving")
     check(steps < 150, f"five_stream.mod, wet oxidation above silicon without phosphorus: finished in {steps} steps")

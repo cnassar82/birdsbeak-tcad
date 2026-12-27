@@ -187,6 +187,20 @@ void sper_step( double t0_c, double t1_c, double time )
 	    }
 	    grow[i] = ( d2 <= L * L );
 	}
+	if ( five_on() ) {
+	    /* Record the amorphous/crystalline EOR boundary on adjacent crystalline Si nodes (just below
+	     * amorph_thr so they remain strictly crystalline) so five_loop_init recognizes EOR loops
+	     * mesh-independently without mistaking 2D lateral mask edges of non-amorphizing implants. */
+	    double eor_d = 0.999 * amorph_thr;
+	    for ( i = 0; i < nn; i++ ) {
+		if ( !grow[i] ) continue;
+		for ( k = head[i]; k >= 0; k = next[k] ) {
+		    int nb = to[k];
+		    if ( !grow[nb] && !is_am( nb, ds ) && nd[nb]->mater == Si && nd[nb]->sol[ds] < eor_d )
+			nd[nb]->sol[ds] = eor_d;
+		}
+	    }
+	}
 	for ( i = 0; i < nn; i++ ) {
 	    if ( !grow[i] ) continue;
 	    nd[i]->sol[ds] = 0.0;

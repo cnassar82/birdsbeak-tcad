@@ -165,7 +165,7 @@ struct bound_str *bval;
     float vmax, Ovel(), Oss();
     double normal[2];
     int Osp = ((imptosol[H2O] == -1)?(O2):(H2O));
-    double vpow, tpow, yield;
+    double vpow, tpow;
     double K;
     int mat0 = bval->mat[0];
     int mat1 = bval->mat[1];
@@ -215,6 +215,14 @@ struct bound_str *bval;
 	/*if we have a formula...*/
 	if ( recstr(I,mat0,mat1) != NULL )
 	    K = form_eval( recstr(I,mat0,mat1), total+bval->delta, bval->cord );
+	else if ( five_on() && (model(I,mat0,mat1) & GROWTH) && Krat(I,mat0,mat1) > 0.0 && vloc > 0.0 && vmax > 0.0 ) {
+	    /* five.stream: inert Ksurf (for TED) can exceed the growing-interface recombination Ksurf Krat (v/vmax)^Kpow
+	     * below 1000 C.  During active oxidation the growing interface replaces the inert sink smoothly in vloc/vmax
+	     * (recovering Ksurf where vloc -> 0, e.g. under a LOCOS nitride mask), keeping physical theta and Robin BC. */
+	    double vrel = vloc / vmax;
+	    double inert = 1.0e-4 / (vrel + 1.0e-4);
+	    K = Ksurf(I,mat0,mat1) * ( Krat(I,mat0,mat1) * vpow + inert );
+	}
 	else
 	    /*compute the surface recombination velocity*/
 	    K = Ksurf(I,mat0,mat1) * ( Krat(I,mat0,mat1) * vpow + 1.0 );
@@ -239,16 +247,7 @@ struct bound_str *bval;
 	    vpow = 0.0;
 
 	/*compute the injection term*/
-	yield = theta(I,mat0,mat1) * vpow;
-	/* five.stream: theta belongs to the recombination of the growing interface, Ksurf Krat (v/vmax)^Kpow (its
-	 * measured supersaturation is theta v / (that x C*)).  An inert Ksurf of similar size is added to the
-	 * recombination, so the injection grows by the same factor; at most every consumed atom is injected. */
-	if ( five_on() && recstr(I,mat0,mat1) == NULL && (model(I,mat0,mat1) & RECOM) && vloc != 0.0 && vmax > 0.0 ) {
-	    double grow = Krat(I,mat0,mat1) * pow( vloc / vmax, Kpow(I,mat0,mat1) );
-	    if ( grow > 0.0 ) yield *= 1.0 + 1.0 / grow;
-	    if ( yield > 1.0 ) yield = 1.0;
-	}
-	tmp = - bval->dela[Sisol] * vmole(I,mat0,mat1) * yield;
+	tmp = - bval->dela[Sisol] * vmole(I,mat0,mat1) * theta(I,mat0,mat1) * vpow;
 	right_side(row, sol, bval->rhs, tmp);
     }
 
@@ -543,15 +542,17 @@ struct call_str *cs;
 
 	/* interstitials bound in boron clusters (BCL, diffuse/active.c): d(I + cl.n BCL)/dt = flux */
 	{
+	    extern int act_kinetic, bcl_dI_n;
 	    extern double cl_n, *bcl_dI, *bcl_dB, *bcl_dP;
 	    int cb = imptosol[BCL], bs = imptosol[B];
+	    int have_bcl_d = act_kinetic && bcl_dI != NULL && bcl_dI_n >= nn;
 	    if ( cb != -1 && cl_n > 0.0 && mat == Si ) {
 		/* Jacobian: the clustered amount grows with I (S in D_B); same weight as the new-time term */
-		if ( bcl_dI ) a[is][is][i] += cl_n * cpl * cs->nco[i] * bcl_dI[i];
+		if ( have_bcl_d ) a[is][is][i] += cl_n * cpl * cs->nco[i] * bcl_dI[i];
 		/* (2026-12-02, audit S4) and with the boron total and Psi (I*(Psi), n/ni in D_B) */
-		if ( bcl_dB && bs >= 0 && blktype[is][bs] != B_NONE )
+		if ( have_bcl_d && bcl_dB && bs >= 0 && blktype[is][bs] != B_NONE )
 		    a[is][bs][i] += cl_n * cpl * cs->nco[i] * bcl_dB[i];
-		if ( bcl_dP && ps >= 0 && blktype[is][ps] != B_NONE )
+		if ( have_bcl_d && bcl_dP && ps >= 0 && blktype[is][ps] != B_NONE )
 		    a[is][ps][i] += cl_n * cpl * cs->nco[i] * bcl_dP[i];
 		if ( cs->type == TR || cs->type == BE )
 		    rhs[is][i] -= cl_n * cpl * ( cs->nco[i] * cs->new[cb][i] - cs->oco[i] * cs->old[cb][i] );
@@ -568,8 +569,10 @@ struct call_str *cs;
 	 * (Mannino et al., APL 76, 855 (2000); Pelaz et al., APL 74, 3657 (1999)).  Jacobian: d BCLI / d I
 	 * through S and through BCL (bcl_dI, diffuse/active.c). */
 	{
+	    extern int act_kinetic, bcl_dI_n;
 	    extern double cl_mmax, cl_sh, cl_kex, *bcl_dI;
 	    int cb = imptosol[BCL], ci = imptosol[BCLI];
+	    int have_bcl_d = act_kinetic && bcl_dI != NULL && bcl_dI_n >= nn;
 	    if ( cb != -1 && ci != -1 && cl_mmax > 0.0 && mat == Si ) {
 		double S = cs->new[is][i] / equil[is][i], m = cl_mmax * S / (S + cl_sh);
 		double dmdI = cl_mmax * cl_sh / ((S + cl_sh) * (S + cl_sh)) / equil[is][i];
@@ -577,17 +580,17 @@ struct call_str *cs;
 		double e = cl_kex > 0.0 ? exp( -cl_kex * cs->new_del ) : 0.0;
 		double *oc = (cs->type == TR || cs->type == BE) ? cs->old[ci] : cs->mid[ci];
 		double cn = ieq + (oc[i] - ieq) * e;
-		double dcdI = (1.0 - e) * (dmdI * bcl + m * (bcl_dI ? bcl_dI[i] : 0.0));
+		double dcdI = (1.0 - e) * (dmdI * bcl + m * (have_bcl_d ? bcl_dI[i] : 0.0));
 		extern double *bcl_dB, *bcl_dP;
 		int bs = imptosol[B];
 		cs->new[ci][i] = cn;
 		a[is][is][i] += cpl * cs->nco[i] * dcdI;
 		/* (2026-12-02, audit S4) through BCL(B total) and Psi: S = I / I*(Psi), BCL(Psi) */
-		if ( bcl_dB && bs >= 0 && blktype[is][bs] != B_NONE )
+		if ( have_bcl_d && bcl_dB && bs >= 0 && blktype[is][bs] != B_NONE )
 		    a[is][bs][i] += cpl * cs->nco[i] * (1.0 - e) * m * bcl_dB[i];
 		if ( ps >= 0 && blktype[is][ps] != B_NONE )
 		    a[is][ps][i] += cpl * cs->nco[i] * (1.0 - e)
-				    * ( - dmdI * S * dequ[is][i] * bcl + m * (bcl_dP ? bcl_dP[i] : 0.0) );
+				    * ( - dmdI * S * dequ[is][i] * bcl + m * (have_bcl_d && bcl_dP ? bcl_dP[i] : 0.0) );
 		if ( cs->type == TR || cs->type == BE )
 		    rhs[is][i] -= cpl * ( cs->nco[i] * cn - cs->oco[i] * cs->old[ci][i] );
 		else if ( cs->type == BDF )
@@ -598,13 +601,15 @@ struct call_str *cs;
 
 	/* interstitials bound in phosphorus clusters (PCL / PCLI, method five.stream only; Keys 2001) */
 	if ( five_on() && mat == Si ) {
+	    extern int act_kinetic, pcl_dI_n;
 	    extern double pcl_n, pcl_mmax, pcl_sh, pcl_kex, *pcl_dI, *pcl_dP_tot, *pcl_dPsi;
 	    int cp = imptosol[PCL], cpi = imptosol[PCLI], ps_p = imptosol[P];
+	    int have_pcl_d = act_kinetic && pcl_dI != NULL && pcl_dI_n >= nn;
 	    if ( cp != -1 && pcl_n > 0.0 ) {
-		if ( pcl_dI ) a[is][is][i] += pcl_n * cpl * cs->nco[i] * pcl_dI[i];
-		if ( pcl_dP_tot && ps_p >= 0 && blktype[is][ps_p] != B_NONE )
+		if ( have_pcl_d ) a[is][is][i] += pcl_n * cpl * cs->nco[i] * pcl_dI[i];
+		if ( have_pcl_d && pcl_dP_tot && ps_p >= 0 && blktype[is][ps_p] != B_NONE )
 		    a[is][ps_p][i] += pcl_n * cpl * cs->nco[i] * pcl_dP_tot[i];
-		if ( pcl_dPsi && ps >= 0 && blktype[is][ps] != B_NONE )
+		if ( have_pcl_d && pcl_dPsi && ps >= 0 && blktype[is][ps] != B_NONE )
 		    a[is][ps][i] += pcl_n * cpl * cs->nco[i] * pcl_dPsi[i];
 		if ( cs->type == TR || cs->type == BE )
 		    rhs[is][i] -= pcl_n * cpl * ( cs->nco[i] * cs->new[cp][i] - cs->oco[i] * cs->old[cp][i] );
@@ -619,14 +624,14 @@ struct call_str *cs;
 		double e = pcl_kex > 0.0 ? exp( -pcl_kex * cs->new_del ) : 0.0;
 		double *oc = (cs->type == TR || cs->type == BE) ? cs->old[cpi] : cs->mid[cpi];
 		double cn = ieq + (oc[i] - ieq) * e;
-		double dcdI = (1.0 - e) * (dmdI * pcl + m * (pcl_dI ? pcl_dI[i] : 0.0));
+		double dcdI = (1.0 - e) * (dmdI * pcl + m * (have_pcl_d ? pcl_dI[i] : 0.0));
 		cs->new[cpi][i] = cn;
 		a[is][is][i] += cpl * cs->nco[i] * dcdI;
-		if ( pcl_dP_tot && ps_p >= 0 && blktype[is][ps_p] != B_NONE )
+		if ( have_pcl_d && pcl_dP_tot && ps_p >= 0 && blktype[is][ps_p] != B_NONE )
 		    a[is][ps_p][i] += cpl * cs->nco[i] * (1.0 - e) * m * pcl_dP_tot[i];
 		if ( ps >= 0 && blktype[is][ps] != B_NONE )
 		    a[is][ps][i] += cpl * cs->nco[i] * (1.0 - e)
-				    * ( - dmdI * S * dequ[is][i] * pcl + m * (pcl_dPsi ? pcl_dPsi[i] : 0.0) );
+				    * ( - dmdI * S * dequ[is][i] * pcl + m * (have_pcl_d && pcl_dPsi ? pcl_dPsi[i] : 0.0) );
 		if ( cs->type == TR || cs->type == BE )
 		    rhs[is][i] -= cpl * ( cs->nco[i] * cn - cs->oco[i] * cs->old[cpi][i] );
 		else if ( cs->type == BDF )

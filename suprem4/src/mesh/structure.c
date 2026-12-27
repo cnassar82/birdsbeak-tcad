@@ -143,6 +143,7 @@ struct par_str *param;
 
 	create_db( (nn==0) );
 	{ extern void geometry_core_reset(void); geometry_core_reset(); }   /* (2026-12-02, audit C2) loaded structure: no stale core state */
+	{ extern void five_reset_loops(void); five_reset_loops(); }         /* loaded structure: no stale loop classes */
 
 	/* Diagnostic (geometry core WP6a cross-validation): report the checks
 	 * SUPREM applies to trial motions on the structure just loaded.

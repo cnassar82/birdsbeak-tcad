@@ -90,6 +90,7 @@ struct par_str *param;
 	by_nd = TRUE;
     }
     create_db( by_nd );
+    { extern void five_reset_loops(void); five_reset_loops(); }
 
     /* create the pointers for the new impurity */
     /*if we got to n_imp, then add a new one*/

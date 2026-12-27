@@ -23,7 +23,8 @@ extern void five_assemble(struct call_str *cs);
 extern void five_start(double temp, int equilibrium, int cont);
 extern void five_mark_regrown(const char *grow);
 extern double five_loop_se(int i, double s311_v, double sloop_v);
+extern void five_reset_loops(void);
 extern void five_ramp(double told, double tnew, double *n);
-extern double five_cluster_switch(int i, double from, double to);   /* active.c */
+extern double five_cluster_switch(int i, double from, double to, double dpsi);   /* active.c */
 extern int  five_time_val();
 #endif

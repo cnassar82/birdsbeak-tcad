@@ -19,6 +19,7 @@
 #include "matrix.h"
 #include "material.h"
 #include "diffuse.h"
+#include "fivestream.h"
 
 /*definitions for impurity constants as a function of material*/
 		/*pre exp constant with neutral V*/
@@ -129,6 +130,10 @@ double *rhsnm;
 struct call_str *cs;
 {
     int i, k, bt = imptosol[BTRP];
+    /* five.stream: boron bound in B-I clusters (BCL) is not there for the traps */
+    extern int act_kinetic, bcl_dI_n;
+    extern double cl_ac, *bcl_dI, *bcl_dB, *bcl_dP;
+    int bc = five_on() && act_kinetic && cl_ac > 0.0 && bcl_dI != NULL && bcl_dI_n >= nn ? imptosol[BCL] : -1, sI_ = imptosol[I], sP_ = imptosol[Psi];
     double *L, ch, e, c1, c2 = 0.0, c3 = 0.0, gam;
     if ( bt < 0 ) return;
     L = (double *) calloc( nn, sizeof(double) );
@@ -150,7 +155,9 @@ struct call_str *cs;
     for ( i = 0; i < nn; i++ ) {
 	double C, seq, dseq, s0, sn, ds;
 	if ( L[i] <= 0.0 || nd[i]->mater != Si ) { cs->new[bt][i] = 0.0; continue; }
-	C = cs->new[sol][i] > 0.0 ? cs->new[sol][i] : 0.0;
+	C = cs->new[sol][i];
+	if ( bc >= 0 ) C -= cs->new[bc][i];
+	if ( C < 0.0 ) C = 0.0;
 	s0 = (cs->type == BDF) ? cs->mid[bt][i] : cs->old[bt][i];
 	if ( b_trap_h0 > 0.0 ) {
 	    double kT = kb * cs->temp, h = b_trap_h0 * exp( -b_trap_hE / kT ), r = b_trap_r0 * exp( b_trap_rE / kT );
@@ -170,7 +177,12 @@ struct call_str *cs;
 	    ds = (1.0 - e) * dseq;
 	}
 	cs->new[bt][i] = sn;
-	a[sol][sol][i] += c1 * L[i] * ds;
+	if ( bc >= 0 ) {
+	    a[sol][sol][i] += c1 * L[i] * ds * (1.0 - bcl_dB[i]);
+	    if ( sI_ >= 0 && blktype[sol][sI_] != B_NONE ) a[sol][sI_][i] -= c1 * L[i] * ds * bcl_dI[i];
+	    if ( sP_ >= 0 && blktype[sol][sP_] != B_NONE ) a[sol][sP_][i] -= c1 * L[i] * ds * bcl_dP[i];
+	}
+	else a[sol][sol][i] += c1 * L[i] * ds;
 	if ( cs->type == BDF )
 	    rhs[sol][i] -= c1 * L[i] * sn - c2 * L[i] * cs->mid[bt][i] + c3 * L[i] * cs->old[bt][i];
 	else
