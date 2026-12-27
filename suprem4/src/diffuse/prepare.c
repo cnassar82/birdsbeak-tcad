@@ -30,6 +30,7 @@
 #include "matrix.h"
 #include "skel.h"
 #include "mesh_trial.h"
+#include "fivestream.h"
 
 #define Alloc(P,O,N) if(P) free(P); P = scalloc( O, N);
 #define Free(P)      if(P) free(P); P=0;
@@ -361,7 +362,28 @@ diff_blocks()
 			case V   :
 			case Psi :  blktype[i][j] = blck;
 				    break;
-			default  :  blktype[i][j] = B_NONE;
+			default  :  blktype[i][j] = IS_PAIR(imp2) ? blck : B_NONE;
+				    break;
+			}
+			if (i == j) blktype[i][j] = blck;
+		    }
+		    break;
+
+	/* pairs: reactions with A, I, V and the other pair; chrg_block_set writes I, V and Psi columns */
+	case AsI : case AsV : case PI_ : case PV : case SbI : case SbV : case BI : case BV :
+		    for(j = 0; j < n_imp; j++) {
+			imp2 = soltoimp[j];
+			switch( imp2 ) {
+			case I   :
+			case V   :
+			case Psi :  blktype[i][j] = blck;
+				    break;
+			case As  :
+			case P   :
+			case Sb  :
+			case B   :  blktype[i][j] = B_DIAG;
+				    break;
+			default  :  blktype[i][j] = IS_PAIR(imp2) ? B_DIAG : B_NONE;
 				    break;
 			}
 			if (i == j) blktype[i][j] = blck;
@@ -387,6 +409,8 @@ diff_blocks()
 			case Sb  :
 			case P   :  if ( methdata.defmodel == FULLCPL )
 					blktype[i][j] = blck;
+				    else if ( five_on() )
+					blktype[i][j] = B_DIAG;
 				    else
 					blktype[i][j] = B_NONE;
 				    break;
@@ -401,7 +425,7 @@ diff_blocks()
 				    else
 					blktype[i][j] = blck;
 				    break;
-			default  :  blktype[i][j] = B_NONE;
+			default  :  blktype[i][j] = IS_PAIR(imp2) ? B_DIAG : B_NONE;
 				    break;
 			}
 			if ((i == j) && (methdata.defmodel != FERMI))

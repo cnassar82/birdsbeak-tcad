@@ -1,0 +1,203 @@
+#!/usr/bin/env python3
+"""The experimental models after Hollauer's thesis: `method five.stream` and `method eta`.
+
+five.stream (diffuse/fivestream.c)
+  1. dilute boron without damage diffuses as with two.dim, inert and in dry O2, and keeps its dose;
+eta (oxide/eta_ox.c)
+  2. flat wet growth follows the exact Deal-Grove law of SUPREM's own coefficients;
+  3. flat growth hardly feels the stress terms (a flat film grows free of stress);
+  4. LOCOS: a bird's beak; stress makes it shorter; with iso.strain (one mechanical solve) the false
+     pressure stops the oxidation, the reason for the thesis' second solve;
+  5. a poly gate oxidizes as with compress, and keeps its phosphorus;
+both
+  6. they run together, and a deck can switch back to the old models.
+"""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import math
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from suprem_env import suprem_env
+
+BORON, PHOSPHORUS = 5, 3            # solution numbers
+OXIDE, SILICON, POLY = 1, 3, 4      # materials
+
+ONE_D = """option quiet
+method {m} vertical grid.oxide=0.01
+line x loc=0 spac=0.02 tag=l
+line x loc=0.02 spac=0.02 tag=r
+line y loc=0 spac=0.004 tag=t
+line y loc=0.4 spac=0.02
+line y loc=2 spac=0.2
+line y loc=20 spac=3 tag=b
+region silicon xlo=l xhi=r ylo=t yhi=b
+boundary exposed xlo=l xhi=r ylo=t yhi=t
+boundary backside xlo=l xhi=r ylo=b yhi=b
+initialize orient=100 phosphorus conc=1e14
+deposit oxide thick=0.01 divisions=3
+implant boron dose=1e13 energy=35 pearson
+structure outfile=start.str
+diffuse time=20 temp=1000 {gas}
+structure outfile=end.str
+quit
+"""
+BOX = """option quiet
+line x loc={x0} spac=0.08 tag=l
+line x loc=0 spac=0.02
+line x loc={x1} spac=0.08 tag=r
+line y loc=0 spac=0.02 tag=t
+line y loc=0.3 spac=0.04
+line y loc=1.5 spac=0.3 tag=b
+region silicon xlo=l xhi=r ylo=t yhi=b
+boundary exposed xlo=l xhi=r ylo=t yhi=t
+boundary backside xlo=l xhi=r ylo=b yhi=b
+initialize orient=100 boron conc=1e15
+"""
+WIDE = BOX.format(x0=-0.6, x1=0.6)
+MASK = "deposit oxide thick=0.02 divisions=2\ndeposit nitride thick=0.15 divisions=3\netch nitride left p1.x=0\n"
+END = "structure outfile=end.str\nquit\n"
+STRESS = "oxide Vc=300 Vr=12.5 Vd=75 stress.dep=true\n"
+FLAT = WIDE + "deposit oxide thick=0.02 divisions=2\n{s}method eta grid.oxide=0.03\ndiffuse time=6 temp=1000 weto2\n" + END
+LOCOS = WIDE + MASK + "{s}method eta {o} grid.oxide=0.03\ndiffuse time=6 temp=1000 weto2\n" + END
+GATE = BOX.format(x0=-0.3, x1=0.3) + """deposit oxide thick=0.01 divisions=2
+deposit poly thick=0.12 divisions=5 phosphorus conc=1e19
+etch poly left p1.x=0
+structure outfile=start.str
+method {m} grid.oxide=0.02
+diffuse time=5 temp=950 weto2
+""" + END
+SWITCH = WIDE + "implant boron dose=1e13 energy=30 pearson\n" + MASK + """structure outfile=start.str
+method five.stream eta grid.oxide=0.03
+diffuse time=3 temp=1000 weto2
+structure outfile=middle.str
+method two.dim vertical
+diffuse time=3 temp=1000 weto2
+""" + END
+
+DECKS = {f"{m} {gas}": ONE_D.format(m=m, gas=gas) for m in ("two.dim", "five.stream") for gas in ("nitrogen", "dryo2")}
+DECKS.update({"flat": FLAT.format(s=""), "flat stress": FLAT.format(s=STRESS), "locos": LOCOS.format(s="", o=""),
+              "locos stress": LOCOS.format(s=STRESS, o=""), "locos iso": LOCOS.format(s=STRESS, o="iso.strain"),
+              "gate eta": GATE.format(m="eta layer.width=0.003"), "gate compress": GATE.format(m="compress"), "switch": SWITCH})
+
+
+class Structure:
+    """points, triangles and node values of a SUPREM structure file (um, cm-3)"""
+    def __init__(self, path):
+        self.at, self.regions, self.triangles, self.values, names = {}, {}, [], {}, []
+        for line in open(path):
+            p = line.split()
+            if not p:
+                continue
+            if p[0] == "c":
+                self.at[int(p[1])] = (float(p[2]), float(p[3]))
+            elif p[0] == "r":
+                self.regions[int(p[1])] = int(p[2])
+            elif p[0] == "t":
+                self.triangles.append((self.regions[int(p[2])], [int(q) for q in p[3:6]]))
+            elif p[0] == "s":
+                names = [int(q) for q in p[2:]]
+            elif p[0] == "n":
+                self.values[int(p[1]) + 1, int(p[2])] = dict(zip(names, map(float, p[3:])))
+
+    def integral(self, material, species=None):
+        """area (um2), or dose per length (um2 cm-3) of a species; material None: all"""
+        total = 0.0
+        for m, t in self.triangles:
+            if material not in (None, m):
+                continue
+            (x0, y0), (x1, y1), (x2, y2) = (self.at[q] for q in t)
+            area = abs((x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0)) / 2
+            total += area * (1 if species is None else sum(self.values[q, m][species] for q in t) / 3)
+        return total
+
+    def oxide(self, x):
+        """oxide thickness (nm) on the vertical line x"""
+        total = 0.0
+        for m, t in self.triangles:
+            p = [self.at[q] for q in t]
+            if m != OXIDE or not min(q[0] for q in p) <= x < max(q[0] for q in p):
+                continue
+            cut = [a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]) for a, b in ((p[0], p[1]), (p[1], p[2]), (p[2], p[0]))
+                   if min(a[0], b[0]) <= x < max(a[0], b[0])]
+            total += max(cut) - min(cut)
+        return 1e3 * total
+
+    def depth(self, species, level):
+        """deepest crossing of a concentration in silicon (um)"""
+        p = sorted((self.at[q][1], v[species]) for (q, m), v in self.values.items() if m == SILICON)
+        for (y0, c0), (y1, c1) in reversed(list(zip(p, p[1:]))):
+            if c0 >= level > c1 > 0:
+                return y0 + (y1 - y0) * math.log(c0 / level) / math.log(c0 / c1)
+        return float("nan")
+
+
+def deal_grove(minutes, start):
+    """wet growth on <100> at 1000 C with the coefficients of modelrc (nm)"""
+    kt = 8.617e-5 * 1273.15
+    b, a = 7.0 * math.exp(-0.78 / kt), 7.0 * math.exp(-0.78 / kt) / (0.595 * 2.95e6 * math.exp(-2.05 / kt))
+    x = start * 1e-3
+    return 1e3 * (math.sqrt(a * a / 4 + x * x + a * x + b * minutes) - a / 2)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--binary", type=Path, required=True)
+    binary = parser.parse_args().binary.resolve()
+    environment = dict(suprem_env(binary), OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1")      # several runs at once
+    failures = []
+
+    def check(ok, text):
+        print(("ok    " if ok else "FAIL  ") + text)
+        if not ok:
+            failures.append(text)
+
+    with tempfile.TemporaryDirectory(prefix="hollauer_") as work:
+        def run(name):
+            folder = Path(work) / name.replace(" ", "_")
+            folder.mkdir()
+            result = subprocess.run([str(binary)], input=DECKS[name], text=True, cwd=folder, env=environment,
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300, errors="replace")
+            if result.returncode or not (folder / "end.str").exists():
+                raise SystemExit(f"FAIL  {name}: exit {result.returncode}\n{result.stdout[-1500:]}")
+            return {p.stem: Structure(p) for p in folder.glob("*.str")}
+
+        with ThreadPoolExecutor(5) as pool:
+            order = sorted(DECKS, key=lambda name: (name != "gate eta", "eta" not in DECKS[name]))      # longest first
+            r = dict(zip(order, pool.map(run, order)))
+
+    for gas in ("nitrogen", "dryo2"):
+        old, new = r[f"two.dim {gas}"]["end"], r[f"five.stream {gas}"]["end"]
+        d0, d1 = old.depth(BORON, 1e16), new.depth(BORON, 1e16)
+        check(abs(d1 / d0 - 1) < 0.02, f"five.stream, {gas}: boron depth at 1e16 {d1:.4f} um, two.dim {d0:.4f}")
+        a, b = r[f"five.stream {gas}"]["start"].integral(None, BORON), new.integral(None, BORON)
+        check(abs(b / a - 1) < 0.01, f"five.stream, {gas}: boron dose changes by {100 * (b / a - 1):+.2f} %")
+
+    flat, exact = r["flat"]["end"].oxide(-0.31), deal_grove(6, 20)
+    check(abs(flat / exact - 1) < 0.02, f"eta, flat: {flat:.1f} nm, Deal-Grove {exact:.1f}")
+    pressed = r["flat stress"]["end"].oxide(-0.31)
+    check(abs(pressed / flat - 1) < 0.05, f"eta, flat with stress terms: {pressed:.1f} nm")
+    free, stress, iso = (r[n]["end"] for n in ("locos", "locos stress", "locos iso"))
+    line = [free.oxide(x) for x in (-0.31, 0.01, 0.06, 0.11, 0.51)]
+    check(all(a > b for a, b in zip(line, line[1:])) and abs(line[-1] - 20) < 1, "eta, LOCOS: oxide " + " ".join(f"{v:.1f}" for v in line) + " nm from the open field to under the nitride")
+    check(stress.oxide(0.06) - 20 < 0.6 * (free.oxide(0.06) - 20), f"eta, LOCOS: 60 nm under the mask {free.oxide(0.06):.1f} nm, with stress {stress.oxide(0.06):.1f}")
+    check(iso.oxide(-0.31) < 0.6 * stress.oxide(-0.31), f"eta, LOCOS: open field {stress.oxide(-0.31):.1f} nm, with isotropic expansion {iso.oxide(-0.31):.1f}")
+
+    lost = {m: r[f"gate {m}"]["start"].integral(POLY) - r[f"gate {m}"]["end"].integral(POLY) for m in ("eta", "compress")}
+    check(abs(lost["eta"] / lost["compress"] - 1) < 0.08, f"poly gate: consumes {lost['eta']:.5f} um2, compress {lost['compress']:.5f}")
+    a, b = (r["gate eta"][s].integral(None, PHOSPHORUS) for s in ("start", "end"))
+    check(abs(b / a - 1) < 0.015, f"poly gate: phosphorus changes by {100 * (b / a - 1):+.2f} %")
+
+    s = r["switch"]
+    a, b, c = (s[n].integral(None, BORON) for n in ("start", "middle", "end"))
+    check(max(abs(b / a - 1), abs(c / a - 1)) < 0.01, f"five.stream + eta, then two.dim + vertical: boron {100 * (b / a - 1):+.2f} %, {100 * (c / a - 1):+.2f} %")
+    check(s["end"].oxide(-0.31) > s["middle"].oxide(-0.31) + 10, f"oxide grows on after the switch: {s['middle'].oxide(-0.31):.1f} -> {s['end'].oxide(-0.31):.1f} nm")
+    print("FAILED: %d" % len(failures) if failures else "all checks pass")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

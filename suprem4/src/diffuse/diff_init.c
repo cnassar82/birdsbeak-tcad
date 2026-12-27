@@ -21,6 +21,7 @@
 #include "material.h"
 #include "diffuse.h"
 #include "check.h"
+#include "fivestream.h"
 
 extern time_val();
 extern double Bdiff_coeff();
@@ -375,6 +376,8 @@ diffuse_init()
     impur[DAM].algebc = NULL;
     impur[DAM].time_val = NULL;
     impur[DAM].block_set = IVblock_set;
+
+    five_register();
 
     /*Gold*/
     impur[Au].diff_coeff = Audiff_coeff;

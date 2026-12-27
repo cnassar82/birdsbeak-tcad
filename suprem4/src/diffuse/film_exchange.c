@@ -368,7 +368,10 @@ static void oxide_slip(int i, double **chem, double slip[2])
     j = node_mat(i, Si);			/* the point moves with this node (point_vel) */
     if (j == -1) j = node_mat(i, Poly);
     if (j == -1) return;
+    {	extern int eta_consumed(int, double, double, double, double, double *, double *); double cx, cy;
+	if (!eta_consumed(nd[j]->mater, 0.0, 0.0, 0.0, 0.0, &cx, &cy))
     if (chem[v[0]][i] * chem[v[0]][j] + chem[v[1]][i] * chem[v[1]][j] >= 0.0) return;	/* as moving_bound */
+    }
     for (k = 0; k < 2; k++) slip[k] = chem[v[k]][j] - chem[v[k]][i];
 }
 

@@ -104,6 +104,8 @@ oxide_vel (temp, ornt, oxhow, dt)
                   else flow_recovered++; }
             }
 		break;
+	case O_ETA: { extern int eta_growth(float, double); eta_growth( temp, dt); }
+		break;
 	default:
 	    fprintf( stderr, "Unknown oxide model!\n");
 	    WipeVel();

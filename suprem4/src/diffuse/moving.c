@@ -41,6 +41,8 @@ double tfrac;	/* (2026-12-02, audit S3) fraction of dt at which pt->cord current
     int ysol, xsol, dsol;
     double oldln[2], midln[2], newln[2];
     int head, tail, hdnd, tlnd, nbr;
+    int ride; double cx, cy;
+    extern int eta_consumed(int, double, double, double, double, double *, double *);
     /* (2026-12-02, audit S3) the stage geometries are projected from the CURRENT
      * coordinates (at tfrac*dt) along the linear trial motion: old at 0, mid at
      * scale*dt, new at dt.  The former code assumed tfrac = 1 for every call,
@@ -67,7 +69,10 @@ double tfrac;	/* (2026-12-02, audit S3) fraction of dt at which pt->cord current
 		nx2 = pt[i]->nd[k];
 
 		/*if the dot product of the velocities is negative - growing interface*/
-		if ( ((nd[nx1]->sol[ysol] * nd[nx2]->sol[ysol]) +
+		/*poly that rides on the oxide (method eta): always, with the velocity against the oxide*/
+		ride = mode == TWOD && (nd[nx1]->mater == SiO2 || nd[nx2]->mater == SiO2) &&
+		       eta_consumed( nd[nx1]->mater == SiO2 ? nd[nx2]->mater : nd[nx1]->mater, 0.0, 0.0, 0.0, 0.0, &cx, &cy);
+		if ( ride || ((nd[nx1]->sol[ysol] * nd[nx2]->sol[ysol]) +
 		     (nd[nx1]->sol[xsol] * nd[nx2]->sol[xsol])) < 0.0) {
 
 		    /*make nx2 be the SiO2 material*/
@@ -123,6 +128,12 @@ double tfrac;	/* (2026-12-02, audit S3) fraction of dt at which pt->cord current
 						mid[ysol][nx1] * midln[1]);
 			new[dsol][nx1] = 0.5 * (new[xsol][nx1] * newln[0] + 
 						new[ysol][nx1] * newln[1]);
+			if (ride) {
+			    int m = nd[nx1]->mater;
+			    eta_consumed( m, old[xsol][nx1], old[ysol][nx1], old[xsol][nx2], old[ysol][nx2], &cx, &cy); old[dsol][nx1] = 0.5 * (cx * oldln[0] + cy * oldln[1]);
+			    eta_consumed( m, mid[xsol][nx1], mid[ysol][nx1], mid[xsol][nx2], mid[ysol][nx2], &cx, &cy); mid[dsol][nx1] = 0.5 * (cx * midln[0] + cy * midln[1]);
+			    eta_consumed( m, new[xsol][nx1], new[ysol][nx1], new[xsol][nx2], new[ysol][nx2], &cx, &cy); new[dsol][nx1] = 0.5 * (cx * newln[0] + cy * newln[1]);
+			}
 			break;
 		    
 		    case ONED :

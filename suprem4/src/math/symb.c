@@ -159,6 +159,11 @@ struct par_str *param;
 	impur[V].flags = DIFFUSING | MOBILE;
 	methdata.defmodel = FULLCPL;
     }
+    if ( TURNEDON( param, "five.stream")) {
+	impur[I].flags = DIFFUSING | MOBILE;
+	impur[V].flags = DIFFUSING | MOBILE;
+	methdata.defmodel = FIVESTR;
+    }
 
     /*do we need to solve poisson*/
     impur[Psi].flags = PSEUDO | DIFFUSING | MOBILE | STEADY | LOCKSTEP;
@@ -172,6 +177,16 @@ struct par_str *param;
 	if( TURNEDON( param, "vertical")) oxide_model = O_VERTICAL;
 	if( TURNEDON( param, "compress")) oxide_model = O_ELASTIC;
 	if( TURNEDON( param, "viscous")) oxide_model = O_VISCOUS;
+	if( TURNEDON( param, "eta"))     oxide_model = O_ETA;
+    }
+
+    else if( TURNEDON( param, "eta")) fprintf( stderr, "method eta is for 2D structures: 1D oxidation stays vertical\n");
+
+    {   /* reaction layer of method eta (oxide/eta_ox.c) */
+	extern double eta_width, eta_hw; extern int eta_iso;
+	if( is_specified( param, "layer.width")) eta_width = 1e-4*get_float( param, "layer.width");
+	if( is_specified( param, "layer.mesh"))  eta_hw = get_float( param, "layer.mesh");
+	if( is_specified( param, "iso.strain"))  eta_iso = get_bool( param, "iso.strain");
     }
 
     if( is_specified( param, "grid.oxide")){

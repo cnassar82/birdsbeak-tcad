@@ -37,6 +37,7 @@
 #include "defect.h"
 #include "time_control.h"
 #include "expr.h"
+#include "fivestream.h"
 
 #define DAMP 0.9
 
@@ -103,6 +104,7 @@ static void ramp_track_defects(float old_temp, float new_temp)
         }
         free(eq_old[k]);
     }
+    if (nn <= arr_alloc_nn) five_ramp(old_temp, new_temp, noni_use);
     /* Track equilibrium trap occupancy Tfrac(T) across temperature ramps so
      * bulk traps do not dump spurious interstitials during ramp-up. */
     if (imptosol[T] >= 0) {
@@ -158,6 +160,8 @@ int cont;
     dt_ramp = (ramping && ramp_dt > 0.0) ? (ramp_dt / fabs(dTdt)) : MAXFLOAT;
     cur_temp = temp;
 
+
+    { extern void eta_card(double); eta_card( total + time ); }	/* method eta: how far the layer will move */
 
     /*initialize the equilibrium defect concentrations*/
     err = start_step( temp, cont, (cont && prev_temp > 0) ? prev_temp : temp );
@@ -703,6 +707,7 @@ float from;	/*temperature the defects are in equilibrium with (K)*/
 	get_Cstar( V, nn, temp, noni, new[is], dequ[is] );
 	for(i = 0; i < nn; i++) nd[i]->sol[is] = new[is][i];
     }
+    if ( five_on() && (!cont || five_fresh()) ) five_start( temp, !damage_read && !cont );
     is = imptosol[T];
     if(is != -1 && !cont )
 	for(i = 0; i < nn; i++) nd[i]->sol[is] = Tfrac(nd[i]->mater);
@@ -715,6 +720,7 @@ float from;	/*temperature the defects are in equilibrium with (K)*/
 	    int save_om = oxide_model;
 	    if (oxide_model == O_ELASTIC ||
 		oxide_model == O_VISCOUS ||
+		oxide_model == O_ETA ||
 		oxide_model == O_VISCOEL) {
 		oxide_model = O_VERTICAL;
 		faked_vertical = 1;
@@ -879,7 +885,7 @@ double oxide_relative_dt(int ix, int iy)
     const double floor_cm = 1e-7;
     int i, j, ns = 0;
     float (*surf)[2];
-    if (frac <= 0 || oxide_model != O_VERTICAL || ix < 0 || iy < 0) return MAXFLOAT;
+    if (frac <= 0 || (oxide_model != O_VERTICAL && oxide_model != O_ETA) || ix < 0 || iy < 0) return MAXFLOAT;
     surf = malloc(sizeof(*surf) * (np > 0 ? np : 1));
     if (!surf) return MAXFLOAT;
     for (i = 0; i < np; i++) {

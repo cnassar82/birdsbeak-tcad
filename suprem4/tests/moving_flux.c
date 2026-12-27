@@ -11,6 +11,13 @@
 #include "material.h"
 #include "impurity.h"
 
+/* oxide/eta_ox.c: only a gate that rides on the oxide (method eta) answers 1 */
+int eta_consumed(int mater, double vsx, double vsy, double vox, double voy, double *cx, double *cy)
+{
+    (void)mater; (void)vsx; (void)vsy; (void)vox; (void)voy; (void)cx; (void)cy;
+    return 0;
+}
+
 int main(void)
 {
     struct pt_str points[4]={0}, *pp[4];

@@ -30,6 +30,7 @@
 #include "matrix.h"
 #include <string.h>
 #include "charged_flux.h"
+#include "fivestream.h"
 
 #ifndef ardent
 #define pragma define
@@ -89,6 +90,7 @@ double *vacan;			/*scaled vacancy conc*/
 
     /*call the diffusivity routine to get the data*/
     impur[imp].diff_coeff(temp, chem, equil, noni, idf, vdf, iprt, vprt);
+    if ( five_on() ) five_mask( imp, temp, idf, vdf, iprt, vprt );	/* the pairs carry this flux */
 
     /*compute the pair terms for each model type*/
     /*interstitials first*/
@@ -185,6 +187,7 @@ double *vacan;			/*scaled vacancy conc*/
 
     /*call the diffusivity routine to get the data*/
     impur[imp].diff_coeff(temp, chem, equil, noni, idf, vdf, iprt, vprt);
+    if ( five_on() ) five_mask( imp, temp, idf, vdf, iprt, vprt );	/* the pairs carry this flux */
 
     /*interstitials first*/
     /*$dir no_recurrence*/

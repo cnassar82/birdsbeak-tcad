@@ -28,6 +28,7 @@
 #include "material.h"
 #include "diffuse.h"
 #include "matrix.h"
+#include "fivestream.h"
 
 extern float form_eval();
 
@@ -633,6 +634,7 @@ struct par_str *param;
 
     /*if imp listed than we have coupling coefficients*/
     if ( (imp != -1) ) {
+	if ( mat == Si ) five_card( V, imp, param );	/* pair.0 ... of method five.stream */
 	Fetch( Kcpl(V,mat,imp,CN), "neu.0" );
 	Fetch( Kcpl(V,mat,imp,CM), "neg.0" );
 	Fetch( Kcpl(V,mat,imp,CDM), "dneg.0" );

@@ -151,7 +151,7 @@ DIFFUSESRCS = diffuse/Antimony.c diffuse/Arsenic.c diffuse/Beryllium.c \
 	diffuse/Selenium.c diffuse/Silicon.c diffuse/Tin.c \
 	diffuse/Trap.c diffuse/Vacancy.c diffuse/Zinc.c \
 	diffuse/active.c diffuse/sper.c diffuse/block_set.c diffuse/defect.c \
-	diffuse/diff_init.c diffuse/diffuse.c diffuse/film_exchange.c diffuse/movie.c \
+	diffuse/diff_init.c diffuse/diffuse.c diffuse/film_exchange.c diffuse/fivestream.c diffuse/movie.c \
 	diffuse/moving.c diffuse/norm.c diffuse/poly.c \
 	diffuse/predep.c diffuse/prepare.c diffuse/setup.c \
 	diffuse/solve.c diffuse/solve_time.c diffuse/species.c \
@@ -163,7 +163,7 @@ DIFFUSEOBJS = diffuse/Antimony.o diffuse/Arsenic.o diffuse/Beryllium.o \
 	diffuse/Selenium.o diffuse/Silicon.o diffuse/Tin.o \
 	diffuse/Trap.o diffuse/Vacancy.o diffuse/Zinc.o \
 	diffuse/active.o diffuse/sper.o diffuse/block_set.o diffuse/defect.o \
-	diffuse/diff_init.o diffuse/diffuse.o diffuse/film_exchange.o diffuse/movie.o \
+	diffuse/diff_init.o diffuse/diffuse.o diffuse/film_exchange.o diffuse/fivestream.o diffuse/movie.o \
 	diffuse/moving.o diffuse/norm.o diffuse/poly.o \
 	diffuse/predep.o diffuse/prepare.o diffuse/setup.o \
 	diffuse/solve.o diffuse/solve_time.o diffuse/species.o \
@@ -217,11 +217,11 @@ MISCOBJS = misc/bsd.o misc/cpu.o misc/echo.o misc/get.o misc/man.o \
 	misc/reader.o misc/sint.o
 
 OXIDESRCS = oxide/FEbc.c oxide/FEconvert.c oxide/Oxidant.c oxide/coeffox.c \
-	oxide/elast.c oxide/erfit.c oxide/mater.c oxide/oxgrow.c \
+	oxide/elast.c oxide/erfit.c oxide/eta_ox.c oxide/mater.c oxide/oxgrow.c \
 	oxide/oxide_vel.c oxide/oxrate.c oxide/triox.c oxide/vert.c \
 	oxide/viscous.c oxide/oxide_repair.c oxide/geometry_core.c
 OXIDEOBJS = oxide/FEbc.o oxide/FEconvert.o oxide/Oxidant.o oxide/coeffox.o \
-	oxide/elast.o oxide/erfit.o oxide/mater.o oxide/oxgrow.o \
+	oxide/elast.o oxide/erfit.o oxide/eta_ox.o oxide/mater.o oxide/oxgrow.o \
 	oxide/oxide_vel.o oxide/oxrate.o oxide/triox.o oxide/vert.o \
 	oxide/viscous.o oxide/oxide_repair.o oxide/geometry_core.o
 

@@ -27,6 +27,7 @@
 #include "impurity.h"
 #include "matrix.h"
 #include "mesh_trial.h"
+#include "fivestream.h"
 
 extern double timed_trbdf();
 static double timed_backward_euler(double delta, float temp);
@@ -349,7 +350,7 @@ static double timed_backward_euler(double delta, float temp)
     for (k=0;k<tm_nsol;k++) {
         imp=soltoimp[tm_sol[k]];
         if (!IS_PSEUDO(imp) && impur[imp].time_val!=time_val
-            && impur[imp].time_val!=Itime_val && impur[imp].time_val!=Vtime_val)
+            && impur[imp].time_val!=Itime_val && impur[imp].time_val!=Vtime_val && !IS_PAIR(imp))
             panic("BE requires generic chemical time terms or algebraic pseudo species");
     }
     oarea=salloc(double,(ned>nn)?ned:nn);

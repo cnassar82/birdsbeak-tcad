@@ -187,7 +187,7 @@ Oboundary (s, bval)
     /*special case when mat1 is silicon (or polysilicon) and mat0 is oxide*/
     /* Polysilicon reacts only in the compress model (TSUPREM-4: COMPRESS,
      * VISCOUS, VISCOELA; here compress), keeping other models unchanged. */
-    if ((mat1 == Si || (mat1 == Poly && oxide_model == O_ELASTIC)) && mat0 == SiO2) {
+    if ((mat1 == Si || (mat1 == Poly && (oxide_model == O_ELASTIC || oxide_model == O_ETA))) && mat0 == SiO2) {
 	extern int Orr_poly;
 	
 	/*to compute the reaction rate, need the orientation.*/
@@ -236,7 +236,7 @@ Oboundary (s, bval)
 	
     }
     /*disallow update to gas or silicon side*/
-    if (mat1 == Si || (mat1 == Poly && oxide_model == O_ELASTIC) || mat1 == GAS) {
+    if (mat1 == Si || (mat1 == Poly && (oxide_model == O_ELASTIC || oxide_model == O_ETA)) || mat1 == GAS) {
 	clear_row(row1, sol);
 	left_side (row1, sol, 1.0);
 	right_side(row1, sol, bval->rhs, 0.0);

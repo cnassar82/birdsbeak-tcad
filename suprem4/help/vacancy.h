@@ -181,3 +181,15 @@ PARAMETERS
         Pre-exponential constant for transport cm/s
     Trn.E              float    (default=0.0)
         Activation energy for transport
+    pair.0             float    
+        method five.stream: pairing constant with the dopant on the card, pre-exponential, cm3
+    pair.E             float    
+        binding energy of the pair, eV
+    pair.rc            float    
+        capture radius of the pairing reaction, cm
+    pair.bar           float    
+        barrier of the pairing reaction, eV
+    rec.rc             float    
+        capture radius of the recombination through the pair, cm
+    rec.bar            float    
+        barrier of the recombination through the pair, eV

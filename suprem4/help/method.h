@@ -101,6 +101,8 @@ PARAMETERS
         full 2d steady state solution
     full.cpl           boolean  [defectm]
         full 2d with completer defect dopant pairing
+    five.stream        boolean  [defectm]
+        experimental: dopants, dopant-interstitial and dopant-vacancy pairs, interstitials and vacancies solved as separate species with their reactions (doc/hollauer_models_20261227.md)
     oxidem             switch   (default=1)
         Switch parameter `oxidem`.
     erfc               boolean  [oxidem]
@@ -117,6 +119,14 @@ PARAMETERS
         assume the oxide is compressible
     viscous            boolean  [oxidem]
         assume the oxide is viscous
+    eta                boolean  [oxidem]
+        experimental: diffuse-interface oxidation of silicon and polysilicon with visco-elastic stress, 2D structures only; stress terms Vc, Vr, Vd of the oxide card (doc/hollauer_models_20261227.md)
+    layer.width        float    (default=0.005)
+        method eta: width of the reaction layer, microns; at most a quarter of the oxide between poly and silicon
+    layer.mesh         float    (default=1.0)
+        method eta: element size in the reaction layer over its width
+    iso.strain         boolean  (default=false)
+        method eta: new oxide expands equally in all directions; its false pressure stops stress-dependent oxidation
     grid.oxide         float    (default=0.1)
         oxide spacing to use in the field region, in microns
     redo.oxide         float    (default=10)

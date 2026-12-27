@@ -34,6 +34,7 @@
 #include "material.h"
 #include "expr.h"
 #include "material_domain.h"
+#include "fivestream.h"
 
 
 /************************************************************************
@@ -81,6 +82,7 @@ int diffuse( char *par, struct par_str *param )
 		if ( cl_ac > 0.0 && cl_mmax > 0.0 && imptosol[BCL] != -1 && imptosol[BCLI] == -1 ) add_impurity( BCLI, 0.0, -1 ); }
 	}
     }
+    five_species();	/* dopant-defect pair fields (method five.stream) */
     cont = is_specified( param, "cont" ) && get_bool( param, "cont" );
     has_temp   = is_specified( param, "temp" );
     has_time   = is_specified( param, "time" );

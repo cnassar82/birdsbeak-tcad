@@ -86,6 +86,16 @@ typedef double (* PTR_DBLFNC)();
 #define	iG   47		/*Generic impurity*/
 #define	iGa  48		/*Generic active concentration*/
 
+/*dopant-interstitial and dopant-vacancy pairs of method five.stream (cm-3, silicon only; diffuse/fivestream.c)*/
+#define AsI 51
+#define AsV 52
+#define PI_ 53		/*phosphorus-interstitial; PI is 3.14159*/
+#define PV  54
+#define SbI 55
+#define SbV 56
+#define BI  57
+#define BV  58
+
 extern double charge();
 
 /*set up an array of pointer from solution numbers to impurity number*/
@@ -173,6 +183,7 @@ EXTERN int bcnum;
 #define O_ERF1     5
 #define O_ERF2     6
 #define O_ERFG     7
+#define O_ETA      8	/*diffuse interface (oxide/eta_ox.c)*/
 EXTERN int oxide_model;
 
 /*the following are definitions used in the impurity routine so that future
@@ -208,4 +219,5 @@ extern double get_area();
 #define FERMI    0x02	
 #define SSTATE   0x04
 #define FULLCPL  0x08
+#define FIVESTR  0x10	/*explicit dopant-defect pairs (diffuse/fivestream.c)*/
 

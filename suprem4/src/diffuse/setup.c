@@ -31,6 +31,7 @@
 #include "material.h"
 #include "impurity.h"
 #include "matrix.h"
+#include "fivestream.h"
 
 #ifdef ALLIANT
 extern int setup_2d();
@@ -80,6 +81,9 @@ double *rhs2;		/*the two norm of the right hand side*/
 	setup_2d(bs, cs.temp, cs.nsol, cs.sol, inter, vacan, cs.new, cs.newa,
 		       equil, cs.nco, bval, bcnum );
     }
+
+    /*dopant-defect pairs: fluxes and reactions (method five.stream), in the time dependent system only*/
+    if ( five_on() && cs.type != SS ) five_assemble( &cs );
 
     /*compute the time terms*/
     for(bi = 0; bi < cs.nsol; bi++) {
@@ -183,8 +187,12 @@ double del;
 	    bval[i].dela[1] = chem[ imptosol[DELA] ][nx2];
 	    if ( (nd[nx2]->mater == Si) || (nd[nx2]->mater == Poly)
 					|| (nd[nx2]->mater == GaAs) ) {
+		extern int eta_consumed(int, double, double, double, double, double *, double *); double cx, cy;
 		bval[i].vel[0] = chem[imptosol[XVEL]][nx2];
 		bval[i].vel[1] = chem[imptosol[YVEL]][nx2];
+		if (nd[nx1]->mater == SiO2 && eta_consumed(nd[nx2]->mater, bval[i].vel[0], bval[i].vel[1], chem[imptosol[XVEL]][nx1], chem[imptosol[YVEL]][nx1], &cx, &cy)) {
+		    bval[i].vel[0] = cx; bval[i].vel[1] = cy;	/* a gate that rides on the oxide (method eta) */
+		}
 	    }
 	    else {
 		bval[i].vel[0] = chem[imptosol[XVEL]][nx1];

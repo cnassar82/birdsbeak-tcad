@@ -67,6 +67,7 @@ int type;
     case YVEL :
     case T    :
     case I311 :
+    case AsI  : case AsV : case PI_ : case PV : case SbI : case SbV : case BI : case BV :
     case DAM  :
     case Au   :
     case Sxx  :
@@ -428,6 +429,13 @@ struct tok_str *tok;
     else if (substring( "oxygen", s)){
 	tok->type = SOLVAL;
 	tok->value.ival = OXY;
+	return(0);
+    }
+    else if ( !strcmp(s,"asi") || !strcmp(s,"asv") || !strcmp(s,"pi") || !strcmp(s,"pv") ||
+	      !strcmp(s,"sbi") || !strcmp(s,"sbv") || !strcmp(s,"bi") || !strcmp(s,"bv") ) {	/* pairs, exact names */
+	tok->type = SOLVAL;
+	tok->value.ival = s[0] == 'a' ? AsI : s[0] == 'p' ? PI_ : s[0] == 's' ? SbI : BI;
+	if ( s[strlen(s)-1] == 'v' ) tok->value.ival++;
 	return(0);
     }
     else if (substring( "i311", s)){
