@@ -49,19 +49,28 @@ static const int pairs[2][N_FIVE] = { { AsI, PI_, SbI, BI }, { AsV, PV, SbV, BV 
 static const int defect[2] = { I, V };
 
 struct pair_par five_par[2][N_FIVE];
-static int fresh = 0;                   /* pair fields were created by this diffuse card */
-static char *regrown_flag = NULL;       /* nodes regrown by SPER at the start of this diffuse card */
-static int regrown_nn = 0;
+static int fresh = 0;                   /* pair fields were created and not filled yet */
 
-void five_mark_regrown(int n, const char *grow)
+/* Silicon that just regrew from an amorphous layer (diffuse/sper.c) starts its anneal with the defects at thermal
+ * equilibrium (five_start).  Until then it is marked by empty point-defect fields: V <= 1 cm-3 is no other state of
+ * silicon.  The mark stays with the node through renumbering, remeshing, a skipped low-temperature step and a saved
+ * structure; free interstitials of a later implant add to it. */
+#define V_REGROWN 1.0
+
+void five_mark_regrown(const char *grow)
 {
-    free(regrown_flag);
-    regrown_flag = NULL;
-    regrown_nn = 0;
-    if (n <= 0 || !grow) return;
-    regrown_flag = salloc(char, n);
-    memcpy(regrown_flag, grow, (size_t)n);
-    regrown_nn = n;
+    int i, d, m;
+    if (!five_on()) return;
+    for (i = 0; i < nn; i++) if (grow[i]) {
+        for (m = 0; m < 2; m++) if (imptosol[defect[m]] != -1) nd[i]->sol[imptosol[defect[m]]] = 0;
+        for (d = 0; d < N_FIVE; d++) for (m = 0; m < 2; m++)
+            if (imptosol[pairs[m][d]] != -1) nd[i]->sol[imptosol[pairs[m][d]]] = 1;
+    }
+}
+
+static int is_regrown(int i)
+{
+    return imptosol[V] != -1 && nd[i]->mater == Si && nd[i]->sol[imptosol[V]] <= V_REGROWN;
 }
 
 int five_on(void) { return methdata.defmodel == FIVESTR; }
@@ -148,7 +157,6 @@ static int has_pairs(int m, int d)
 void five_species(void)
 {
     int d, m, i;
-    fresh = 0;
     for (d = 0; d < N_FIVE; d++) for (m = 0; m < 2; m++) {
         int s = pairs[m][d], k;
         if (five_on() && imptosol[dop[d]] != -1) {
@@ -159,7 +167,7 @@ void five_species(void)
             lose_impurity(s);
         }
     }
-    if (!five_on()) return;
+    if (!five_on()) { fresh = 0; return; }
     if (IS_PSEUDO(I) || IS_PSEUDO(V)) panic("method five.stream needs time-dependent defects");
     printf("five-stream diffusion: experimental, pairing and reaction rates are not calibrated\n");
 }
@@ -189,11 +197,24 @@ static void add_reaction(int i, double area, const int *sol, const int *st, doub
     }
 }
 
+/* length of the interfaces to another material at every silicon node (cm; 1 in one dimension) */
+static double *interface_length(void)
+{
+    double *len = (double *)calloc((size_t)nn + 1, sizeof(double));
+    int k, side;
+    if (!len) panic("five.stream: out of memory");
+    for (k = 0; k < bcnum; k++)
+        for (side = 0; side < 2; side++)
+            if (bval[k].mat[side] == Si && bval[k].mat[!side] != Si) len[bval[k].nx[side]] += bval[k].cpl;
+    return len;
+}
+
 /* fluxes of the pairs (into the pair's row and the dopant's row) and all reactions; called once per do_setup */
 void five_assemble(struct call_str *cs)
 {
     int d, m, i, is = imptosol[I], vs = imptosol[V], ps = imptosol[Psi];
     double *idf, *vdf, *iprt, *vprt, *val, *lval, *sq, *dval[MAXIMP], *zero, *dp, *dpsi, *K[2], *dK[2], *Dp[2], *dDp[2];
+    double *itf = interface_length(), *ks[2], *dks[2];
     double kT = kb * cs->temp;
 
     idf = salloc(double, nn + 1); vdf = salloc(double, nn + 1); iprt = salloc(double, nn + 1); vprt = salloc(double, nn + 1);
@@ -202,6 +223,7 @@ void five_assemble(struct call_str *cs)
     for (m = 0; m < 2; m++) {
         K[m] = salloc(double, nn + 1); dK[m] = salloc(double, nn + 1);
         Dp[m] = salloc(double, nn + 1); dDp[m] = salloc(double, nn + 1);
+        ks[m] = salloc(double, nn + 1); dks[m] = salloc(double, nn + 1);
     }
     for (i = 0; i < nn; i++) zero[i] = 0;
 
@@ -224,7 +246,7 @@ void five_assemble(struct call_str *cs)
             for (i = 0; i < nn; i++) {
                 double c;
                 if (nd[i]->mater != Si || !on[m]) {
-                    df[i] = pr[i] = K[m][i] = dK[m][i] = Dp[m][i] = dDp[m][i] = dp[i] = dpsi[i] = 0;
+                    df[i] = pr[i] = K[m][i] = dK[m][i] = Dp[m][i] = dDp[m][i] = dp[i] = dpsi[i] = ks[m][i] = dks[m][i] = 0;
                     val[i] = sq[i] = 1; lval[i] = 0;
                     a[s][s][i] += PAIR_K * cs->nco[i];
                     newb[s][i] += PAIR_K * cs->nco[i] * (1.0 - cs->new[s][i]);
@@ -234,6 +256,10 @@ void five_assemble(struct call_str *cs)
                 c = 1 / (K[m][i] * equil[x][i]);
                 Dp[m][i] = df[i] * c;
                 dDp[m][i] = (pr[i] - df[i] * (dK[m][i] / K[m][i] + dequ[x][i] / equil[x][i])) * c;
+                /* pairs reaching an interface come apart there at the rate they arrive, D_pair / rc, without the
+                 * bulk barrier; K x that rate is the way back (same equilibrium as in the bulk) */
+                ks[m][i] = itf[i] * df[i] / (equil[x][i] * q->rc);
+                dks[m][i] = itf[i] * (pr[i] - df[i] * dequ[x][i] / equil[x][i]) / (equil[x][i] * q->rc);
                 val[i] = cs->new[s][i] * c;
                 lval[i] = log(val[i] > 0 ? val[i] : 1e-300);
                 sq[i] = sqrt(val[i] > 0 ? val[i] : 0);
@@ -266,21 +292,21 @@ void five_assemble(struct call_str *cs)
             if (on[0]) {                                        /* A + I <-> AI */
                 static const int st[NVAR] = { 0, 1, 0, -1, 0, 0 };
                 double dk, f1 = A * ci - ai / K[0][i];
-                k = k1[0] * capture(0, d, noni[i], cs->temp, &dk);
+                k = k1[0] * capture(0, d, noni[i], cs->temp, &dk) + ks[0][i] / ar;
                 r = k * f1;
                 for (c = 0; c < NVAR; c++) dr[c] = k * ci * dA[c];
                 dr[I_] += k * A; dr[AI_] -= k / K[0][i];
-                dr[PSI_] += k * ai / (K[0][i] * K[0][i]) * dK[0][i] + k1[0] * dk * f1;
+                dr[PSI_] += k * ai / (K[0][i] * K[0][i]) * dK[0][i] + (k1[0] * dk + dks[0][i] / ar) * f1;
                 add_reaction(i, ar, sol, st, r, dr);
             }
             if (on[1]) {                                        /* A + V <-> AV */
                 static const int st[NVAR] = { 0, 0, 1, 0, -1, 0 };
                 double dk, f2 = A * cv - av / K[1][i];
-                k = k1[1] * capture(1, d, noni[i], cs->temp, &dk);
+                k = k1[1] * capture(1, d, noni[i], cs->temp, &dk) + ks[1][i] / ar;
                 r = k * f2;
                 for (c = 0; c < NVAR; c++) dr[c] = k * cv * dA[c];
                 dr[V_] += k * A; dr[AV_] -= k / K[1][i];
-                dr[PSI_] += k * av / (K[1][i] * K[1][i]) * dK[1][i] + k1[1] * dk * f2;
+                dr[PSI_] += k * av / (K[1][i] * K[1][i]) * dK[1][i] + (k1[1] * dk + dks[1][i] / ar) * f2;
                 add_reaction(i, ar, sol, st, r, dr);
             }
             if (on[0] && k3[0] > 0) {                           /* AI + V <-> A */
@@ -318,7 +344,8 @@ void five_assemble(struct call_str *cs)
         }
     }
     free(idf); free(vdf); free(iprt); free(vprt); free(val); free(lval); free(sq); free(zero); free(dp); free(dpsi);
-    for (m = 0; m < 2; m++) { free(K[m]); free(dK[m]); free(Dp[m]); free(dDp[m]); }
+    for (m = 0; m < 2; m++) { free(K[m]); free(dK[m]); free(Dp[m]); free(dDp[m]); free(ks[m]); free(dks[m]); }
+    free(itf);
 }
 
 /* time terms of a pair field: area x dC/dt with the new area, so silicon consumed by an oxide takes its pairs
@@ -397,13 +424,65 @@ static void partition(int i, double temp, int keep_free)
 }
 
 /* Connected-pocket dislocation loop classifier (Sentaurus LoopEvolution Eqs. 327, 330, 331).
- * Computed once per diffuse sequence in five_start() so every node in a connected damage pocket
+ * Computed at the start of an anneal in five_start() so every node in a connected damage pocket
  * shares one spatially uniform Gibbs-Thomson equilibrium supersaturation S_loop (no node-to-node
- * positive-feedback pileup, and dissolving loops never revert to {311} during an anneal). */
+ * positive-feedback pileup, and dissolving loops never revert to {311} during the anneal and its
+ * `continue` cards).  loop_cpeak: {311} peak of the pocket, 0 outside, -1 outside silicon. */
 static double *loop_wd = NULL;
 static double *loop_wc = NULL;
 static double *loop_cpeak = NULL;
+static struct nd_str **loop_nd = NULL;  /* the nodes the classes belong to, and where they are */
+static double *loop_x = NULL, *loop_y = NULL;
 static int loop_nn = 0;
+
+static void loop_place(void)
+{
+    int i;
+    free(loop_nd); free(loop_x); free(loop_y);
+    loop_nd = (struct nd_str **) calloc(nn, sizeof *loop_nd);
+    loop_x = (double *) calloc(nn, sizeof(double));
+    loop_y = (double *) calloc(nn, sizeof(double));
+    if (!loop_nd || !loop_x || !loop_y) panic("five.stream: out of memory");
+    for (i = 0; i < nn; i++) {
+        loop_nd[i] = nd[i];
+        loop_x[i] = pt[nd[i]->pt]->cord[0];
+        loop_y[i] = mode == ONED ? 0 : pt[nd[i]->pt]->cord[1];
+    }
+    loop_nn = nn;
+}
+
+/* the mesh was renumbered or changed during an anneal: every silicon node takes the classes of the nearest old one
+ * (they are uniform in a pocket).  Classifying again would use the half-dissolved {311} peak. */
+static void loop_remap(void)
+{
+    double *wd = (double *) calloc(nn, sizeof(double)), *wc = (double *) calloc(nn, sizeof(double));
+    double *cp = (double *) calloc(nn, sizeof(double));
+    int i, j, any = 0;
+    if (!wd || !wc || !cp) panic("five.stream: out of memory");
+    for (j = 0; j < loop_nn; j++) if (loop_cpeak[j] > 0) any = 1;
+    if (any) for (i = 0; i < nn; i++) if (nd[i]->mater == Si) {
+        double x = pt[nd[i]->pt]->cord[0], y = mode == ONED ? 0 : pt[nd[i]->pt]->cord[1], best = 1e300;
+        int k = -1;
+        if (i < loop_nn && loop_nd[i] == nd[i] && loop_cpeak[i] >= 0) k = i;
+        else for (j = 0; j < loop_nn; j++) if (loop_cpeak[j] >= 0) {
+            double dx = loop_x[j] - x, dy = loop_y[j] - y, r = dx * dx + dy * dy;
+            if (r < best) { best = r; k = j; }
+        }
+        if (k >= 0) { wd[i] = loop_wd[k]; wc[i] = loop_wc[k]; cp[i] = loop_cpeak[k]; }
+    }
+    for (i = 0; i < nn; i++) if (nd[i]->mater != Si) cp[i] = -1;
+    free(loop_wd); free(loop_wc); free(loop_cpeak);
+    loop_wd = wd; loop_wc = wc; loop_cpeak = cp;
+    loop_place();
+}
+
+static int loop_moved(void)
+{
+    int i;
+    if (loop_nn != nn) return 1;
+    for (i = 0; i < nn; i++) if (loop_nd[i] != nd[i]) return 1;
+    return 0;
+}
 
 static int uf_find(int *par, int x)
 {
@@ -417,6 +496,7 @@ static void five_loop_init(void)
     int i, t, j, k, c3 = imptosol[I311], ds = imptosol[DAM];
     int *par;
     double *cmax, *dmax, cthr;
+    extern double amorph_thr;
 
     free(loop_wd); free(loop_wc); free(loop_cpeak);
     loop_wd = NULL; loop_wc = NULL; loop_cpeak = NULL; loop_nn = 0;
@@ -425,7 +505,7 @@ static void five_loop_init(void)
     loop_wd = (double *) calloc(nn, sizeof(double));
     loop_wc = (double *) calloc(nn, sizeof(double));
     loop_cpeak = (double *) calloc(nn, sizeof(double));
-    loop_nn = nn;
+    loop_place();
 
     par = (int *) malloc(nn * sizeof(int));
     cmax = (double *) calloc(nn, sizeof(double));
@@ -444,7 +524,7 @@ static void five_loop_init(void)
     }
     for (t = 0; t < ne; t++) {
         int v[3], nv = 0;
-        for (j = 0; j < 3; j++) {
+        for (j = 0; j < num_vert(t); j++) {
             int p = tri[t]->nd[j];
             if (p >= 0 && p < nn && nd[p]->mater == Si && cmax[p] > cthr)
                 v[nv++] = p;
@@ -459,11 +539,22 @@ static void five_loop_init(void)
                 }
             }
         }
+        /* a pocket next to regrown silicon (damage gone there): the edge of the amorphous layer lies in this
+         * element, and the damage there is amorph.thr, whatever the nearest node happens to hold */
+        for (j = 0; ds >= 0 && amorph_thr > 0.0 && j < num_vert(t); j++) for (k = 0; k < num_vert(t); k++) {
+            int a_ = tri[t]->nd[j], b_ = tri[t]->nd[k];
+            if (j == k || nd[a_]->mater != Si || nd[b_]->mater != Si || cmax[a_] <= cthr) continue;
+            if (nd[b_]->sol[ds] < 0.01 * nd[a_]->sol[ds] && nd[a_]->sol[ds] > 0.25 * amorph_thr) {
+                int r = uf_find(par, a_);
+                if (amorph_thr > dmax[r]) dmax[r] = amorph_thr;
+            }
+        }
     }
     for (i = 0; i < nn; i++) {
         int r;
         double wd = 0.0, wc = 0.0, cm, dm;
-        if (nd[i]->mater != Si || cmax[i] <= cthr) continue;
+        if (nd[i]->mater != Si) { loop_cpeak[i] = -1; continue; }
+        if (cmax[i] <= cthr) continue;
         r = uf_find(par, i);
         cm = cmax[r]; dm = dmax[r];
         if (loop_dmin > 0.0 && dm > 0.0) {
@@ -486,7 +577,7 @@ double five_loop_se(int i, double s311_v, double sloop_v)
     extern double loop_cmin;
     double wd, wc, w, se_t1, se_loop;
     if (!five_on() || sloop_v <= 0.0) return s311_v;
-    if (loop_nn != nn) five_loop_init();
+    if (loop_wd && (i == 0 || i >= loop_nn || loop_nd[i] != nd[i]) && loop_moved()) loop_remap();
     if (!loop_wd || i < 0 || i >= loop_nn) return s311_v;
     wd = loop_wd[i];
     wc = loop_wc[i];
@@ -503,15 +594,19 @@ double five_loop_se(int i, double s311_v, double sloop_v)
 }
 
 /* start of a diffuse card, after the defects are initialised (start_step): the pairing reactions are fast
- * against the first time step, so the pairs start at local equilibrium with the defects of the node */
-void five_start(double temp, int equilibrium)
+ * against the first time step, so the pairs start at local equilibrium with the defects of the node.  A `continue`
+ * card keeps its pairs and loops; only silicon that regrew since the last one starts afresh. */
+void five_start(double temp, int equilibrium, int cont)
 {
     extern int arr_alloc_nn, act_kinetic;
     extern double act_dt;
-    int i, j, save_kin = act_kinetic;
+    int i, j, d, m, any = 0, is = imptosol[I], vs = imptosol[V], save_kin = act_kinetic;
     double save_dt = act_dt;
     if (!five_on() || nn > arr_alloc_nn) return;
-    five_loop_init();
+    cont = cont && !fresh;
+    if (!cont) five_loop_init();
+    for (i = 0; i < nn; i++) any |= is_regrown(i);
+    if (cont && !any) return;
     /* Recompute olda and noni from the post-init_dev state with kinetic activation at act_dt = 0,
      * matching what the first time step will see (start_step's earlier olda used act_kinetic = 0
      * and pre-init_dev Psi, which caused a huge step-1 jump when act.tau or high pair.E was active). */
@@ -522,33 +617,25 @@ void five_start(double temp, int equilibrium)
     get_active(TRUE, (float)temp, old, net, NULL, olda, equil, dequ);
     act_kinetic = save_kin;
     act_dt = save_dt;
-    {
-        /* Sentaurus diffPreProcess (Eq. 381-382): silicon that just regrew from an amorphous layer
-         * starts with I and V at thermal equilibrium for the local post-SPER n/ni, avoiding a
-         * pre-implant vacancy deficit inside heavily doped regrown layers. */
-        int is = imptosol[I], vs = imptosol[V], d, m;
-        int has_re = (regrown_flag != NULL && regrown_nn == nn);
-        for (i = 0; i < nn; i++) if (nd[i]->mater == Si) {
-            if (has_re && regrown_flag[i]) {
-                if (is >= 0) { nd[i]->sol[is] = equil[is][i]; if (new[is]) new[is][i] = equil[is][i]; }
-                if (vs >= 0) { nd[i]->sol[vs] = equil[vs][i]; if (new[vs]) new[vs][i] = equil[vs][i]; }
-                for (d = 0; d < N_FIVE; d++) for (m = 0; m < 2; m++) {
-                    int ps = imptosol[pairs[m][d]];
-                    if (ps >= 0) { nd[i]->sol[ps] = 1.0; if (new[ps]) new[ps][i] = 1.0; }
-                }
-                partition(i, temp, 1);
-            } else {
-                partition(i, temp, equilibrium);
+    for (i = 0; i < nn; i++) if (nd[i]->mater == Si) {
+        /* Sentaurus diffPreProcess (Eq. 381-382): regrown silicon starts with I and V at thermal equilibrium for the
+         * local n/ni after the regrowth, not with the vacancy deficit the doping had before the implant */
+        if (is_regrown(i)) {
+            double x = nd[i]->sol[is] > V_REGROWN ? nd[i]->sol[is] : 0;       /* of an implant after the regrowth */
+            nd[i]->sol[is] = equil[is][i] + x;
+            nd[i]->sol[vs] = equil[vs][i];
+            if (new[is]) new[is][i] = nd[i]->sol[is];
+            if (new[vs]) new[vs][i] = nd[i]->sol[vs];
+            for (d = 0; d < N_FIVE; d++) for (m = 0; m < 2; m++) {
+                int ps = imptosol[pairs[m][d]];
+                if (ps >= 0) { nd[i]->sol[ps] = 1.0; if (new[ps]) new[ps][i] = 1.0; }
             }
-        }
-        free(regrown_flag);
-        regrown_flag = NULL;
-        regrown_nn = 0;
+            partition(i, temp, 1);
+        } else if (!cont)
+            partition(i, temp, equilibrium);
     }
     fresh = 0;
 }
-int five_fresh(void) { return five_on() && fresh; }
-
 /* a temperature step moves the equilibrium part of the pairs with I*, V* and the pairing constants, as
  * ramp_track_defects does for the free defects; the excess stays */
 void five_ramp(double told, double tnew, double *n)

@@ -67,6 +67,32 @@ PARAMETERS
         solid solubility prefactor, cm-3
     trap.cmax.E        float    [NEW]
         solid solubility activation, eV
+    trap.fi            float    [NEW]
+        interstitial weighting of pair-driven trapping (five.stream, 0 = off)
+    hcd.cref           float    [NEW]
+        high-concentration diffusion reference electron density, cm-3 (0 = off)
+    hcd.cpow           float    [NEW]
+        high-concentration diffusion enhancement exponent
+    pcl.ac             float    [NEW]
+        P cluster capture radius, cm (0 = off)
+    pcl.fac            float    [NEW]
+        P cluster threshold C_enh / n_i (used when pcl.c0 = 0)
+    pcl.c0             float    [NEW]
+        P cluster threshold C_enh prefactor, cm-3 (0 = use pcl.fac x n_i)
+    pcl.cE             float    [NEW]
+        P cluster threshold C_enh activation energy, eV (Keys 2001: 0.9)
+    pcl.tau.0          float    [NEW]
+        P cluster dissolution time prefactor, s (0 = use phosphorus act.tau)
+    pcl.tau.E          float    [NEW]
+        P cluster dissolution activation energy, eV (default 4.0)
+    pcl.n              float    [NEW]
+        fixed interstitials bound per clustered P atom
+    pcl.mmax           float    [NEW]
+        max interstitials per clustered P, cl.mmax S/(S+pcl.sh) (0 = off)
+    pcl.sh             float    [NEW]
+        supersaturation I/I* at which P clusters are half filled
+    pcl.kex            float    [NEW]
+        exchange rate of P cluster interstitial content, 1/s (0 = local equilibrium)
     act.poly           float    [NEW]
         active limit in poly, cm-3
     material           switch   (default=1)

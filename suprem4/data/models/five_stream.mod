@@ -21,14 +21,15 @@
 #   - Boron-interstitial clusters (BICs) with simultaneous formation and thermal dissolution
 #     (cl.ac, cl.fac, cl.tau; Pelaz 1999 / Mirabella 2004).
 #   - Interstitial surface recombination preserving modelrc's oxidizing Ksurf * Krat * Cstar
-#     product at 1100 C so well drive-in OED is unchanged.
+#     product at every temperature, so OED is that of method two.dim (Carroll & Sturm theta).
 
 method five.stream
 
-# Point defects: interstitials (Keys/Michel Cstar & inert Ksurf; Krat scaled to preserve 1100 C OED)
+# Point defects: interstitials (Keys/Michel Cstar & inert Ksurf; Krat keeps modelrc's Ksurf * Krat * Cstar at every
+# temperature, so theta gives the same OED as with method two.dim)
 interst silicon Cstar.0=5.45005e17 Cstar.E=1.11691
-interst silicon /oxide Ksurf.0=2.5000e-3 Ksurf.E=0.0 Krat.0=3.7320e8 Krat.E=1.9522
-interst silicon /gas   Ksurf.0=2.5000e-3 Ksurf.E=0.0 Krat.0=3.7320e8 Krat.E=1.9522
+interst silicon /oxide Ksurf.0=2.5000e-3 Ksurf.E=0.0 Krat.0=1.8671e10 Krat.E=2.4153
+interst silicon /gas   Ksurf.0=2.5000e-3 Ksurf.E=0.0 Krat.0=1.8671e10 Krat.E=2.4153
 
 # Vacancies: realistic D_V and C_V* conserving SUPREM's D_V * C_V* = 3.025e22 exp(-4.003/kT)
 vacancy silicon D.0=1.0 D.E=1.80 Cstar.0=3.025e22 Cstar.E=2.203
@@ -52,7 +53,7 @@ phosphorus ss.temp=1000 ss.conc=1.40e20
 phosphorus ss.temp=1100 ss.conc=1.82e20
 
 # Phosphorus interface trapping (Oh & Ward, IEDM 1998)
-phosphorus silicon trap.max=6.8e14 trap.h.0=0.715 trap.h.E=1.75 trap.r.0=4.0e-3 trap.r.E=0.37
+phosphorus silicon trap.max=1.4e14 trap.h.0=0.715 trap.h.E=1.75 trap.r.0=4.0e-3 trap.r.E=0.37
 
 # Phosphorus-interstitial clusters (PICs; Keys 2001 C_enh with Ea = 0.90 eV, tau(1050 C) = 25 s)
 phosphorus silicon pcl.ac=4.5e-8 pcl.fac=1.0 pcl.c0=1.8e23 pcl.cE=0.90 pcl.tau.0=1.4665e-14 pcl.tau.E=4.0 pcl.n=0.5 pcl.mmax=0.0

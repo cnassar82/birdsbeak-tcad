@@ -207,6 +207,9 @@ double *rhsnm;
 struct call_str *cs;
 {
     int i, k, pt = imptosol[PTRP];
+    /* five.stream: phosphorus bound in P-I clusters (PCL) is not there for the traps */
+    extern double pcl_ac, *pcl_dI, *pcl_dP_tot, *pcl_dPsi;
+    int pc = five_on() && pcl_ac > 0.0 && pcl_dI != NULL ? imptosol[PCL] : -1, sI_ = imptosol[I], sP_ = imptosol[Psi];
     double *L, ch, e, c1, c2 = 0.0, c3 = 0.0, gam;
     if ( pt < 0 ) return;
     L = (double *) calloc( nn, sizeof(double) );
@@ -229,7 +232,9 @@ struct call_str *cs;
     for ( i = 0; i < nn; i++ ) {
 	double C, seq, dseq, s0, sn, ds;
 	if ( L[i] <= 0.0 || nd[i]->mater != Si ) { cs->new[pt][i] = 0.0; continue; }
-	C = cs->new[sol][i] > 0.0 ? cs->new[sol][i] : 0.0;
+	C = cs->new[sol][i];
+	if ( pc >= 0 ) C -= cs->new[pc][i];
+	if ( C < 0.0 ) C = 0.0;
 	s0 = (cs->type == BDF) ? cs->mid[pt][i] : cs->old[pt][i];
 	if ( p_trap_h0 > 0.0 ) {
 	    /* d sigma/dt = A - B sigma, A = h C, B = h ((1 - r) C + r Cmax) / smax: exact over the stage at the new C */
@@ -272,7 +277,12 @@ struct call_str *cs;
 	    ds = (1.0 - e) * dseq;
 	}
 	cs->new[pt][i] = sn;
-	a[sol][sol][i] += c1 * L[i] * ds;
+	if ( pc >= 0 ) {
+	    a[sol][sol][i] += c1 * L[i] * ds * (1.0 - pcl_dP_tot[i]);
+	    if ( sI_ >= 0 && blktype[sol][sI_] != B_NONE ) a[sol][sI_][i] -= c1 * L[i] * ds * pcl_dI[i];
+	    if ( sP_ >= 0 && blktype[sol][sP_] != B_NONE ) a[sol][sP_][i] -= c1 * L[i] * ds * pcl_dPsi[i];
+	}
+	else a[sol][sol][i] += c1 * L[i] * ds;
 	if ( cs->type == BDF )
 	    rhs[sol][i] -= c1 * L[i] * sn - c2 * L[i] * cs->mid[pt][i] + c3 * L[i] * cs->old[pt][i];
 	else

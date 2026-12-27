@@ -136,6 +136,10 @@ Tests: `tests/run_hollauer_models.py`, checks 2, 10 and 11. Scripts, fits and th
 
 ## 9. Sentaurus-guided damage & clustering physics and unified `plus.n = 1` calibration (2026-12-27)
 
+> **Superseded by the audit (`five_stream_audit_20261227.md`).** The table below belongs to commit `492e605`. That version had almost no oxidation-enhanced diffusion below 1000 C, a
+> mesh-dependent hole in the phosphorus at the interface, and `trap.max` = 6.8e14 to compensate. The fixed model gives: CMOS161 p-well 1.32, n-well 1.07, N+ 1.33, P+ 1.59 (96 ohm/sq);
+> CMOS180 p-well 1.17, n-well 1.33, N+ 1.50, P+ 1.65 (96 ohm/sq); Keys 21.7 nm; Michel 23.9 nm. These are true 1D columns; v0.47 gives 1.30, 1.16, 1.48, 1.59 (76 ohm/sq); 1.16, 1.19, 1.52, 1.65 (77 ohm/sq).
+
 Reviewing the Sentaurus Process manual (`literature/sprocess_ug.pdf`, Ch. 3–4) and Keys (2001) identified the missing physics behind section 8's limits (the `plus.n = 0.058` / `plus.n = 0` hacks, high-C phosphorus on vacancies, and surface/shoulder overshoot):
 
 | Missing physics (Sentaurus / literature) | Implementation (`five.stream` only) | Files |

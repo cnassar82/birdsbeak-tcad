@@ -232,6 +232,36 @@ double *pcl_dP_tot = NULL;  /* d PCL / d P (total) */
 double *pcl_dPsi = NULL;    /* d PCL / d Psi */
 static int pcl_dI_n = 0;
 
+/* five.stream: nodes where clusters would form as soon as I exceeds I* (unclustered dopant above the limit c),
+ * per dopant (0 P, 1 B).  update_vars (solve.c) needs them, see five_cluster_switch. */
+static char *clus_node[2];
+static int clus_n[2];
+static void clus_mark( int k, int i, int on )
+{
+    if ( clus_n[k] < nn ) {
+	free( clus_node[k] );
+	clus_node[k] = (char *) calloc( nn + 1000, 1 );
+	clus_n[k] = nn + 1000;
+    }
+    clus_node[k][i] = on;
+}
+
+/* I at node i that update_vars may step to from `from` towards `to` (method five.stream).
+ * Cluster growth switches on at I = I* with a very steep slope that then levels off, and has none below: a Newton
+ * step across I* overshoots into the other branch and comes back, for ever (one n+ node, S = 0.935 / 1.103).
+ * Such a step stops just behind I*, where the next iteration sees the slope of that branch.  The converged
+ * solution is the same. */
+double five_cluster_switch( int i, double from, double to )
+{
+    double Ist;
+    if ( mat_nd(i) != Si || !((imptosol[PCL] != -1 && clus_n[0] > i && clus_node[0][i]) ||
+			      (imptosol[BCL] != -1 && clus_n[1] > i && clus_node[1][i])) ) return to;
+    Ist = equil[imptosol[I]][i];
+    if ( from <= Ist && to > Ist * (1.0 + 1.0e-10) ) return Ist * (1.0 + 1.0e-10);
+    if ( from > Ist && to < Ist * (1.0 - 1.0e-10) ) return Ist * (1.0 - 1.0e-10);
+    return to;
+}
+
 /* Simultaneous formation + dissolution backward-Euler step for TED clusters (method five.stream only):
  *   (cl - stored) / dt = 4 pi ac D_int (S - 1)_+ (u^2 - c^2)_+ - cl / tau,   u = tot - cl.
  * Unlike the two.dim if/else form, dissolution remains active at high temperature even while S > 1. */
@@ -320,6 +350,7 @@ static void boron_clusters( int j, int simple, float temp, double **chem, double
 	                       equil[is_I][i], ps >= 0 ? dequ[is_I][i] : 0.0,
 	                       tau, act_dt, &cl, &u, &du_dt, &du_dI, &du_dP );
 	    if ( ps < 0 ) du_dP = 0.0;
+	    clus_mark( 1, i, act_dt > 0.0 && cl_ac > 0.0 && tot - (stored < tot ? stored : tot) > c );
 	} else {
 	    if ( stored > tot ) {
 		/* (2026-12-02, audit S4) stored clamped to the total: cl = tot e^{-dt/tau} depends on tot */
@@ -405,7 +436,7 @@ static void phosphorus_clusters( int j, int simple, float temp, double **chem, d
 	double tot, stored, S, u, cl, du_dt = 1.0, du_dI = 0.0, du_dP = 0.0;
 	double Dint, dDint_dP, a_eq, w, x, L, sg, a, da_du;
 	pcl_dI[i] = pcl_dP_tot[i] = pcl_dPsi[i] = 0.0;
-	if ( mat_nd(i) != Si ) { chem[jc][i] = 0.0; continue; }
+	if ( mat_nd(i) != Si ) { chem[jc][i] = 0.0; clus_mark( 0, i, 0 ); continue; }
 	tot = chem[j][i]; stored = nd[i]->sol[jc]; if ( stored < 0.0 ) stored = 0.0;
 	S = chem[is_I][i] / equil[is_I][i];
 	Dint = Dix + noni[i] * (Dim + noni[i] * Did);
@@ -414,6 +445,7 @@ static void phosphorus_clusters( int j, int simple, float temp, double **chem, d
 	                   equil[is_I][i], ps >= 0 ? dequ[is_I][i] : 0.0,
 	                   tau, act_dt, &cl, &u, &du_dt, &du_dI, &du_dP );
 	if ( ps < 0 ) du_dP = 0.0;
+	clus_mark( 0, i, act_dt > 0.0 && tot - (stored < tot ? stored : tot) > c );
 	chem[jc][i] = cl;
 	pcl_dI[i] = - du_dI;
 	pcl_dP_tot[i] = 1.0 - du_dt;

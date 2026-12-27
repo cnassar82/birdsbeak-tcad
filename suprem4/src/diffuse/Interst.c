@@ -165,7 +165,7 @@ struct bound_str *bval;
     float vmax, Ovel(), Oss();
     double normal[2];
     int Osp = ((imptosol[H2O] == -1)?(O2):(H2O));
-    double vpow, tpow;
+    double vpow, tpow, yield;
     double K;
     int mat0 = bval->mat[0];
     int mat1 = bval->mat[1];
@@ -239,7 +239,16 @@ struct bound_str *bval;
 	    vpow = 0.0;
 
 	/*compute the injection term*/
-	tmp = - bval->dela[Sisol] * vmole(I,mat0,mat1) * theta(I,mat0,mat1) * vpow;
+	yield = theta(I,mat0,mat1) * vpow;
+	/* five.stream: theta belongs to the recombination of the growing interface, Ksurf Krat (v/vmax)^Kpow (its
+	 * measured supersaturation is theta v / (that x C*)).  An inert Ksurf of similar size is added to the
+	 * recombination, so the injection grows by the same factor; at most every consumed atom is injected. */
+	if ( five_on() && recstr(I,mat0,mat1) == NULL && (model(I,mat0,mat1) & RECOM) && vloc != 0.0 && vmax > 0.0 ) {
+	    double grow = Krat(I,mat0,mat1) * pow( vloc / vmax, Kpow(I,mat0,mat1) );
+	    if ( grow > 0.0 ) yield *= 1.0 + 1.0 / grow;
+	    if ( yield > 1.0 ) yield = 1.0;
+	}
+	tmp = - bval->dela[Sisol] * vmole(I,mat0,mat1) * yield;
 	right_side(row, sol, bval->rhs, tmp);
     }
 

@@ -707,7 +707,7 @@ float from;	/*temperature the defects are in equilibrium with (K)*/
 	get_Cstar( V, nn, temp, noni, new[is], dequ[is] );
 	for(i = 0; i < nn; i++) nd[i]->sol[is] = new[is][i];
     }
-    if ( five_on() && (!cont || five_fresh()) ) five_start( temp, !damage_read && !cont );
+    if ( five_on() ) five_start( temp, !damage_read && !cont, cont );
     is = imptosol[T];
     if(is != -1 && !cont )
 	for(i = 0; i < nn; i++) nd[i]->sol[is] = Tfrac(nd[i]->mater);

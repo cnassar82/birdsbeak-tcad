@@ -37,6 +37,10 @@ PARAMETERS
         supersaturation I/I* at which the clusters are half filled (Mannino 2000: ~1e4)
     cl.kex             float    [NEW]
         exchange rate of the cluster interstitial content, 1/s (0 = local equilibrium)
+    cl.tau.0           float    [NEW]
+        Float parameter `cl.tau.0`.
+    cl.tau.E           float    [NEW]
+        B cluster dissolution activation energy, eV (default 4.0)
     act.tau.0          float    [NEW]
         activation time constant prefactor, s (0 = instant)
     act.tau.E          float    [NEW]

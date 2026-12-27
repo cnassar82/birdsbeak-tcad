@@ -91,6 +91,18 @@ PARAMETERS
         Float parameter `dpos.0`.
     tpos.0             float    (default=0.0)
         Float parameter `tpos.0`.
+    pair.0             float    [NEW]
+        pairing constant prefactor of dopant and defect, cm3
+    pair.E             float    [NEW]
+        binding energy of the pair, eV
+    pair.rc            float    [NEW]
+        capture radius of the defect by the dopant, cm (default 5e-8)
+    pair.bar           float    [NEW]
+        barrier of the pairing reaction, eV (default 0)
+    rec.rc             float    [NEW]
+        capture radius of the pair and the opposite defect, cm (default 5e-8)
+    rec.bar            float    [NEW]
+        barrier of that recombination, eV (default 0)
     neu.E              float    (default=1.0)
         and the activation energy's
     neg.E              float    (default=0.0)
@@ -181,15 +193,3 @@ PARAMETERS
         Pre-exponential constant for transport cm/s
     Trn.E              float    (default=0.0)
         Activation energy for transport
-    pair.0             float    
-        method five.stream: pairing constant with the dopant on the card, pre-exponential, cm3
-    pair.E             float    
-        binding energy of the pair, eV
-    pair.rc            float    
-        capture radius of the pairing reaction, cm
-    pair.bar           float    
-        barrier of the pairing reaction, eV
-    rec.rc             float    
-        capture radius of the recombination through the pair, cm
-    rec.bar            float    
-        barrier of the recombination through the pair, eV

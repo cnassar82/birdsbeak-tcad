@@ -26,6 +26,7 @@
 #include "geom.h"
 #include "diffuse.h"
 #include "impurity.h"
+#include "fivestream.h"
 #include "material.h"
 #include "matrix.h"
 #include "defect.h"
@@ -48,6 +49,8 @@
 
 /*the amount of over solve needed for this inner loop*/
 #define NEWT 1.0
+static int nm_node[MAXIMP];		/* where the largest update is and how large, for SUPREM4_SOLVE_DIAG */
+static double nm_upd[MAXIMP];
 
 extern do_setup();
 
@@ -388,6 +391,10 @@ PTR_FNC do_setup;
             int jm = -1; double rm = 0;
             si = cs.sol[i];
             for(j = 0; j < nn; j++) if (fabs(rhs[si][j]) > rm) { rm = fabs(rhs[si][j]); jm = j; }
+            if (nm[si]*NEWT >= 1.0e-5)	/* the update that keeps the solve from converging */
+                fprintf(stderr,"[solve-diag]   imp=%d update norm=%.4g at node=%d mat=%d x=%.6f y=%.6f value=%.6g update=%.6g\n",
+                        soltoimp[si], nm[si]*NEWT, nm_node[si], mat_nd(nm_node[si]), cordinate(pt_nd(nm_node[si]),0)*1e4,
+                        cordinate(pt_nd(nm_node[si]),1)*1e4, cs.new[si][nm_node[si]], nm_upd[si]);
             if (jm >= 0 && rhsnm[si] > 1e-6 * rhs2 * rhs2)
                 fprintf(stderr,"[solve-diag]   imp=%d rhs2=%.4g max|rhs|=%.4g node=%d mat=%d x=%.6f y=%.6f value=%.4g\n",
                         soltoimp[si], rhsnm[si], rm, jm, mat_nd(jm), cordinate(pt_nd(jm),0)*1e4,
@@ -481,14 +488,14 @@ double **update;
 		}
 		else {
 		    /*normal updating*/
-		    vars[si][j] = tmp;
-		    tmp = update[si][j] / (LTE[imp] * vars[si][j] + ABE[imp]);
+		    /* five.stream pairs: a value held at its floor does not move, however far below it the solve points.
+		     * Counting the refused step kept the whole coupled solve from converging (one node, 1 cm-3). */
+		    double moved = IS_PAIR( imp ) ? tmp - vars[si][j] : update[si][j];
+		    vars[si][j] = imp == I && five_on() ? five_cluster_switch( j, vars[si][j], tmp ) : tmp;
+		    tmp = moved / (LTE[imp] * vars[si][j] + ABE[imp]);
 		}
 		/*norm calculation*/
-		if ( tmp > nm[si] )
-		    nm[si] = tmp;
-		else if ( - tmp > nm[si])
-		    nm[si] = - tmp;
+		if ( fabs(tmp) > nm[si] ) { nm[si] = fabs(tmp); nm_node[si] = j; nm_upd[si] = update[si][j]; }
 	    }
 	}
 	else {
@@ -504,10 +511,7 @@ double **update;
 		tmp = update[si][j] / (LTE[imp] * fabs(vars[si][j]) + ABE[imp]);
 
 		/*norm calculation*/
-		if ( tmp > nm[si] )
-		    nm[si] = tmp;
-		else if ( - tmp > nm[si])
-		    nm[si] = - tmp;
+		if ( fabs(tmp) > nm[si] ) { nm[si] = fabs(tmp); nm_node[si] = j; nm_upd[si] = update[si][j]; }
 	    }
 	}
     }

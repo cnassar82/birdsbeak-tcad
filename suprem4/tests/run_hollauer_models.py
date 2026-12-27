@@ -21,12 +21,24 @@ damage and pairing rate of five.stream
  10. amorphized silicon that regrows loses its stored implant interstitials (I311) with five.stream, below it they
      stay; with two.dim and fermi all of them stay (their plus.n is fitted that way);
  11. pair.bar slows the pairing of phosphorus in lightly doped silicon, hardly in n+ silicon, where half of the
-     interstitials are negative and attracted by P+.
+     interstitials are negative and attracted by P+;
+the parameter file data/models/five_stream.mod
+ 12. a buried boron marker feels the oxidation-enhanced diffusion of two.dim from 850 to 1100 C, dry and wet (the inert
+     surface recombination of the file once hid it below 1000 C);
+ 13. pairs come apart at an interface: phosphorus taken by the interface traps leaves no hole in the first node, and the
+     trapped dose does not depend on the mesh;
+ 14. the end-of-range loops of an amorphizing implant do not depend on the mesh;
+ 15. silicon that regrew in a skipped low-temperature step still starts its next anneal with the vacancies of thermal
+     equilibrium, also after a film deposition has changed the nodes;
+ 16. pairs at the solver's floor (1 cm-3, silicon without the dopant) do not keep a wet oxidation in 2D from converging;
+ 17. cluster growth, which switches on at the interstitial equilibrium, does not make the Newton iteration jump back and
+     forth between its two branches in n+ silicon.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import math
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -34,7 +46,7 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from suprem_env import suprem_env
 
-BORON, PHOSPHORUS, STORED, DAMAGE, BCL, PCL, P_ACT, B_ACT = 5, 3, 27, 50, 28, 59, 21, 23     # solution numbers
+VACANCY, BORON, PHOSPHORUS, STORED, DAMAGE, BCL, PCL, P_ACT, B_ACT, TRAPPED = 0, 5, 3, 27, 50, 28, 59, 21, 23, 30     # solution numbers
 FIVE_MOD = Path(__file__).resolve().parents[1] / "data/models/five_stream.mod"
 AMORPHOUS = 1.15e22                 # amorph.thr (cm-3)
 OXIDE, SILICON, POLY = 1, 3, 4      # materials
@@ -216,6 +228,81 @@ DECKS["five_mod psd"] = FIVE_SD.format(bg="phosphorus conc=3e16", mod=FIVE_MOD,
                                        imp="boron dose=3e15 energy=20 dualpearson angle=7 rotation=30 plus.n=1")
 DECKS["five_mod psd no_tau"] = DECKS["five_mod psd"].replace(
     f"source {FIVE_MOD}", f"source {FIVE_MOD}\nboron silicon cl.tau.0=0")
+GRID_1D = """option quiet
+mode one.dim
+method {m} vertical grid.oxide=0.01
+line x loc=0 spac={h} tag=t
+line x loc=0.4 spac={h}
+line x loc=1.6 spac=0.04
+line x loc=10 spac=1.5 tag=b
+region silicon xlo=t xhi=b
+boundary exposed xlo=t xhi=t
+boundary backside xlo=b xhi=b
+initialize orient=100 {bg}
+{mod}
+method {m}
+"""
+MARKER = GRID_1D + """implant boron dose=1e12 energy=80 pearson
+structure outfile=start.str
+diffuse time={t} temp={temp} {gas}
+structure outfile=end.str
+quit
+"""
+OED = {(850, "dryo2"): 120, (900, "dryo2"): 60, (900, "weto2"): 60, (1000, "dryo2"): 20, (1100, "dryo2"): 5}     # minutes
+for (temp, gas), t in OED.items():
+    for m in ("two.dim", "five.stream"):
+        for g in ("nitrogen", gas):
+            DECKS[f"marker {m} {temp} {t} {g}"] = MARKER.format(m=m, h=0.004, bg="boron conc=1e14", mod=f"source {FIVE_MOD}" if m == "five.stream" else "", t=t, temp=temp, gas=g)
+TRAPS = GRID_1D + "diffuse time=40 temp=850 dryo2\nstructure outfile=end.str\nquit\n"
+DECKS.update({f"traps {h}": TRAPS.format(m="five.stream", h=h, bg="phosphorus conc=3e17", mod=f"source {FIVE_MOD}") for h in (0.002, 0.008)})
+DECKS["pairs at the floor"] = f"""option quiet
+method five.stream vertical grid.oxide=0.02
+line x loc=0 spac=0.1 tag=l
+line x loc=0.2 spac=0.1 tag=r
+line y loc=0 spac=0.01 tag=t
+line y loc=0.3 spac=0.03
+line y loc=1.6 spac=0.08
+line y loc=4 spac=0.4
+line y loc=10 spac=1.5 tag=b
+region silicon xlo=l xhi=r ylo=t yhi=b
+boundary exposed xlo=l xhi=r ylo=t yhi=t
+boundary backside xlo=l xhi=r ylo=b yhi=b
+initialize boron conc=3e14 orient=100
+source {FIVE_MOD}
+implant phosphorus dose=1e13 energy=150 pearson plus.n=1
+diffuse time=30 temp=1000 nitrogen
+structure outfile=start.str
+diffuse time=2 temp=1000 weto2
+structure outfile=end.str
+quit
+"""
+DECKS["n+ strip"] = f"""option quiet
+method five.stream vertical grid.oxide=0.02
+line x loc=0 spac=0.02 tag=l
+line x loc=0.04 spac=0.02 tag=r
+line y loc=0 spac=0.004 tag=t
+line y loc=0.35 spac=0.008
+line y loc=1.5 spac=0.05
+line y loc=10 spac=1.5 tag=b
+region silicon xlo=l xhi=r ylo=t yhi=b
+boundary exposed xlo=l xhi=r ylo=t yhi=t
+boundary backside xlo=l xhi=r ylo=b yhi=b
+initialize orient=100 boron conc=5e16
+source {FIVE_MOD}
+deposit oxide thick=0.008 divisions=2
+implant phosphorus dose=3e15 energy=40 dualpearson angle=7 rotation=30 plus.n=1
+structure outfile=start.str
+diffuse time=0.1666666667 temp=900 nitrogen
+structure outfile=end.str
+quit
+"""
+DECKS["five_mod nsd coarse"] = DECKS["five_mod nsd"].replace("line x loc=0 spac=0.004", "line x loc=0 spac=0.006").replace("line x loc=0.35 spac=0.008", "line x loc=0.35 spac=0.006")
+WARM = "diffuse time=1 temp=900 nitrogen\n"                                                             # the defect fields exist
+LATER = "deposit oxide thick=0.02 divisions=3\nimplant boron dose=2e12 energy=10 pearson plus.n=1\n"     # new nodes, free interstitials
+for name, low in (("regrown film", ""), ("regrown 650 C, film", "diffuse time=30 temp=650 nitrogen\n")):
+    DECKS[name] = (DECKS["five_mod nsd"].replace("implant phos", WARM + "implant phos").replace("structure outfile=start.str\n", low + LATER + "structure outfile=start.str\n")
+                   .replace("diffuse time=0.1666666667 temp=900 nitrogen\n", "diffuse time=0.02 temp=900 nitrogen\nstructure outfile=early.str\ndiffuse time=0.1466666667 temp=900 nitrogen continue\n"))
+
 
 
 class Structure:
@@ -275,6 +362,20 @@ class Structure:
         x += p[0][0]
         return next(c0 + (c1 - c0) * (x - x0) / (x1 - x0) for (x0, c0), (x1, c1) in zip(p, p[1:]) if x0 <= x <= x1)
 
+    def spread(self, species, background):
+        """1D structure (mode one.dim): variance of a buried profile above the background (um2)"""
+        p = sorted((self.at[q][0], v[species] - background) for (q, m), v in self.values.items() if m == SILICON)
+        m = [sum((x1 - x0) * (c0 * x0 ** n + c1 * x1 ** n) / 2 for (x0, c0), (x1, c1) in zip(p, p[1:])) for n in range(3)]
+        return m[2] / m[0] - (m[1] / m[0]) ** 2
+
+    def depth_1d(self, species, level):
+        """1D structure (mode one.dim): deepest crossing of a concentration below the silicon surface (nm)"""
+        p = sorted((self.at[q][0], v[species]) for (q, m), v in self.values.items() if m == SILICON)
+        for (x0, c0), (x1, c1) in reversed(list(zip(p, p[1:]))):
+            if c0 >= level > c1 > 0:
+                return 1e3 * (x0 - p[0][0] + (x1 - x0) * math.log(c0 / level) / math.log(c0 / c1))
+        return float("nan")
+
     def column(self, *species):
         """1D structure (mode one.dim): values of the species at the silicon nodes, from the surface down"""
         return [[v[s] for s in species] for _, v in sorted((self.at[q][0], v) for (q, m), v in self.values.items() if m == SILICON)]
@@ -313,7 +414,7 @@ def main():
             folder = Path(work) / name.replace(" ", "_")
             folder.mkdir()
             try:
-                result = subprocess.run([str(binary)], input=DECKS[name], text=True, cwd=folder, env=environment, stdout=subprocess.PIPE,
+                result = subprocess.run([str(binary)], input=DECKS[name], text=True, cwd=folder, env=dict(environment, SUPREM4_SOLVE_DIAG="1"), stdout=subprocess.PIPE,
                                         stderr=subprocess.STDOUT, timeout=60 if name.startswith("closed") else 300, errors="replace")
             except subprocess.TimeoutExpired:
                 raise SystemExit(f"FAIL  {name}: does not finish")
@@ -396,6 +497,33 @@ def main():
           f"five_stream.mod P+ S/D (plus.n=1): BCL peak {psd_e.peak_1d(BCL):.2e}, active B peak {psd_e.peak_1d(B_ACT):.2e}, max I311 {psd_e.peak_1d(STORED):.2e}")
     check(psd_e.peak_1d(B_ACT) > 1.3 * psd_nt.peak_1d(B_ACT),
           f"five.stream simultaneous BIC dissolution (cl.tau): active B peak {psd_e.peak_1d(B_ACT):.2e} vs cl.tau=0 {psd_nt.peak_1d(B_ACT):.2e}")
+
+    for (temp, gas), t in OED.items():
+        gain = {}
+        for m in ("two.dim", "five.stream"):
+            grown = [r[f"marker {m} {temp} {t} {g}"]["end"].spread(BORON, 1e14) - r[f"marker {m} {temp} {t} {g}"]["start"].spread(BORON, 1e14)
+                     for g in (gas, "nitrogen")]
+            gain[m] = grown[0] / grown[1]
+        check(abs(gain["five.stream"] / gain["two.dim"] - 1) < 0.2,
+              f"five_stream.mod, {temp} C {gas}: boron marker diffuses x{gain['five.stream']:.2f} of inert, two.dim x{gain['two.dim']:.2f}")
+
+    fine, coarse = (r[f"traps {h}"]["end"].column(PHOSPHORUS, TRAPPED) for h in (0.002, 0.008))
+    check(min(q[0][0] / q[1][0] for q in (fine, coarse)) > 0.85 and abs(fine[0][1] / coarse[0][1] - 1) < 0.05,
+          f"five_stream.mod, interface traps: first node / next node {fine[0][0] / fine[1][0]:.2f} (2 nm mesh), {coarse[0][0] / coarse[1][0]:.2f} (8 nm); "
+          f"trapped {fine[0][1]:.2e}, {coarse[0][1]:.2e} cm-2")
+
+    fine, coarse = (r[name]["end"].depth_1d(PHOSPHORUS, 1e18) for name in ("five_mod nsd", "five_mod nsd coarse"))
+    check(abs(fine - coarse) < 5, f"five_stream.mod N+ S/D: 1e18 at {fine:.1f} nm on a 4 nm mesh, {coarse:.1f} nm on 6 nm")
+
+    direct, low = (r[name]["early"].at_depth(VACANCY, 0.04) for name in ("regrown film", "regrown 650 C, film"))
+    check(abs(low / direct - 1) < 0.1,
+          f"five.stream, regrown at 650 C, then a film and an implant: vacancies in the layer {low:.2e} cm-3, {direct:.2e} when it regrows in the anneal")
+
+    steps = r["pairs at the floor"]["_log"].count("\nSolving")
+    check(steps < 150, f"five_stream.mod, wet oxidation above silicon without phosphorus: finished in {steps} steps")
+
+    endless = [int(n) for n in re.findall(r"\[solve-diag\] rejected stage=\w+ iterations=(\d+)", r["n+ strip"]["_log"]) if int(n) > 10]
+    check(len(endless) <= 3, f"five_stream.mod, n+ strip: {len(endless)} solves given up after more than 10 iterations")
 
     print("FAILED: %d" % len(failures) if failures else "all checks pass")
     return 1 if failures else 0

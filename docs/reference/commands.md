@@ -1,7 +1,7 @@
 # SUPREM-IV Command Reference
 
 Auto-generated from `suprem4/src/data/suprem.key` by `docs/tools/gen_command_ref.py`.
-Covers **47 commands** (2 new commands and 235 new parameters tagged `NEW` relative to upstream SUPREM-IV.GS).
+Covers **47 commands** (2 new commands and 271 new parameters tagged `NEW` relative to upstream SUPREM-IV.GS).
 
 > **Tip:** In Bird's Beak TCAD Wafer Fab, most common commands can be inserted and edited through the process wizards. This reference documents the underlying card syntax for users editing decks directly.
 
@@ -231,6 +231,8 @@ Configure boron diffusivity, clustering, segregation, activation kinetics, and p
 | `cl.mmax` `NEW` | `float` | — | Float parameter `cl.mmax`. |
 | `cl.sh` `NEW` | `float` | — | supersaturation I/I* at which the clusters are half filled (Mannino 2000: ~1e4) |
 | `cl.kex` `NEW` | `float` | — | exchange rate of the cluster interstitial content, 1/s (0 = local equilibrium) |
+| `cl.tau.0` `NEW` | `float` | — | Float parameter `cl.tau.0`. |
+| `cl.tau.E` `NEW` | `float` | — | B cluster dissolution activation energy, eV (default 4.0) |
 | `act.tau.0` `NEW` | `float` | — | activation time constant prefactor, s (0 = instant) |
 | `act.tau.E` `NEW` | `float` | — | activation energy of the time constant, eV |
 | `act.thresh` `NEW` | `float` | — | concentration activated at once, cm-3 |
@@ -801,6 +803,10 @@ Configure silicon self-interstitial diffusion, recombination, and {311} cluster 
 | `s311.0` `NEW` | `float` | — | reversible {311} clusters (Stolk 1997 Eq. 15): interstitial level pinned at S_e I*, S_e = s311.0 exp(s311.E/kT) |
 | `s311.E` `NEW` | `float` | — | Float parameter `s311.E`. |
 | `s311.rc` `NEW` | `float` | — | Float parameter `s311.rc`. |
+| `sloop.0` `NEW` | `float` | — | dislocation loop equilibrium supersaturation prefactor (0 = off) |
+| `sloop.E` `NEW` | `float` | — | dislocation loop formation energy per atom, eV (default 0.50) |
+| `loop.dmin` `NEW` | `float` | — | implant damage threshold DAM for Type-II EOR loop nucleation, cm-3 (default 3.5e21) |
+| `loop.cmin` `NEW` | `float` | — | interstitial cluster threshold I311 for Type-I loop nucleation, cm-3 (0 = off) |
 | `material` | `switch` | `1` | material type |
 | `silicon` _(in `material`)_ | `boolean` | — | Select silicon material. |
 | `oxide` _(in `material`)_ | `boolean` | — | Select silicon dioxide (SiO2) material. |
@@ -844,6 +850,12 @@ Configure silicon self-interstitial diffusion, recombination, and {311} cluster 
 | `pos.0` | `float` | `0.0` | Float parameter `pos.0`. |
 | `dpos.0` | `float` | `0.0` | Float parameter `dpos.0`. |
 | `tpos.0` | `float` | `0.0` | Float parameter `tpos.0`. |
+| `pair.0` `NEW` | `float` | — | pairing constant prefactor of dopant and defect, cm3 |
+| `pair.E` `NEW` | `float` | — | binding energy of the pair, eV |
+| `pair.rc` `NEW` | `float` | — | capture radius of the defect by the dopant, cm (default 5e-8) |
+| `pair.bar` `NEW` | `float` | — | barrier of the pairing reaction, eV (default 0) |
+| `rec.rc` `NEW` | `float` | — | capture radius of the pair and the opposite defect, cm (default 5e-8) |
+| `rec.bar` `NEW` | `float` | — | barrier of that recombination, eV (default 0) |
 | `neu.E` | `float` | `1.0` | activation energy |
 | `neg.E` | `float` | `0.0` | Float parameter `neg.E`. |
 | `dneg.E` | `float` | `0.0` | Float parameter `dneg.E`. |
@@ -1102,6 +1114,7 @@ Configure numerical discretization, solvers, oxidation/diffusion models, and mes
 | `two.dim` _(in `defectm`)_ | `boolean` | — | full 2D numerical solution |
 | `steady` _(in `defectm`)_ | `boolean` | — | full 2d steady state solution |
 | `full.cpl` _(in `defectm`)_ | `boolean` | — | full 2d with completer defect dopant pairing |
+| `five.stream` _(in `defectm`)_ `NEW` | `boolean` | — | five-stream model: explicit dopant-defect pairs (experimental) |
 | `oxidem` | `switch` | `1` | Switch parameter `oxidem`. |
 | `erfc` _(in `oxidem`)_ | `boolean` | — | use the analytic oxide model |
 | `erf1` _(in `oxidem`)_ | `boolean` | — | or one of the others... |
@@ -1110,6 +1123,10 @@ Configure numerical discretization, solvers, oxidation/diffusion models, and mes
 | `vertical` _(in `oxidem`)_ | `boolean` | — | compute the oxidant concentration and assume vertical growth |
 | `compress` _(in `oxidem`)_ | `boolean` | — | assume the oxide is compressible |
 | `viscous` _(in `oxidem`)_ | `boolean` | — | assume the oxide is viscous |
+| `eta` _(in `oxidem`)_ `NEW` | `boolean` | — | diffuse-interface oxidation (experimental) |
+| `layer.width` `NEW` | `float` | `0.005` | width of the reaction layer, microns |
+| `layer.mesh` `NEW` | `float` | `1.0` | element size in the reaction layer over its width |
+| `iso.strain` `NEW` | `boolean` | `false` | expand equally in all directions (no second mechanical solve) |
 | `grid.oxide` | `float` | `0.1` | oxide spacing to use in the field region, in microns |
 | `redo.oxide` | `float` | `10` | percent change concentration before redoing flow |
 | `oxide.gdt` | `float` | `0.25` | maximum time step relative to grid change |
@@ -1289,6 +1306,19 @@ Configure phosphorus diffusivity, clustering, segregation, activation kinetics, 
 | `trap.r.E` `NEW` | `float` | — | detrap/trap ratio energy, eV, e/a = r.0 exp(+r.E/kT) (P: 0.37) |
 | `trap.cmax.0` `NEW` | `float` | — | solid solubility prefactor, cm-3 |
 | `trap.cmax.E` `NEW` | `float` | — | solid solubility activation, eV |
+| `trap.fi` `NEW` | `float` | — | interstitial weighting of pair-driven trapping (five.stream, 0 = off) |
+| `hcd.cref` `NEW` | `float` | — | high-concentration diffusion reference electron density, cm-3 (0 = off) |
+| `hcd.cpow` `NEW` | `float` | — | high-concentration diffusion enhancement exponent |
+| `pcl.ac` `NEW` | `float` | — | P cluster capture radius, cm (0 = off) |
+| `pcl.fac` `NEW` | `float` | — | P cluster threshold C_enh / n_i (used when pcl.c0 = 0) |
+| `pcl.c0` `NEW` | `float` | — | P cluster threshold C_enh prefactor, cm-3 (0 = use pcl.fac x n_i) |
+| `pcl.cE` `NEW` | `float` | — | P cluster threshold C_enh activation energy, eV (Keys 2001: 0.9) |
+| `pcl.tau.0` `NEW` | `float` | — | P cluster dissolution time prefactor, s (0 = use phosphorus act.tau) |
+| `pcl.tau.E` `NEW` | `float` | — | P cluster dissolution activation energy, eV (default 4.0) |
+| `pcl.n` `NEW` | `float` | — | fixed interstitials bound per clustered P atom |
+| `pcl.mmax` `NEW` | `float` | — | max interstitials per clustered P, cl.mmax S/(S+pcl.sh) (0 = off) |
+| `pcl.sh` `NEW` | `float` | — | supersaturation I/I* at which P clusters are half filled |
+| `pcl.kex` `NEW` | `float` | — | exchange rate of P cluster interstitial content, 1/s (0 = local equilibrium) |
 | `act.poly` `NEW` | `float` | — | active limit in poly, cm-3 |
 | `material` | `switch` | `1` | material type |
 | `silicon` _(in `material`)_ | `boolean` | — | Select silicon material. |
@@ -1777,6 +1807,12 @@ Configure silicon vacancy diffusion, equilibrium concentration, and recombinatio
 | `pos.0` | `float` | `0.0` | Float parameter `pos.0`. |
 | `dpos.0` | `float` | `0.0` | Float parameter `dpos.0`. |
 | `tpos.0` | `float` | `0.0` | Float parameter `tpos.0`. |
+| `pair.0` `NEW` | `float` | — | pairing constant prefactor of dopant and defect, cm3 |
+| `pair.E` `NEW` | `float` | — | binding energy of the pair, eV |
+| `pair.rc` `NEW` | `float` | — | capture radius of the defect by the dopant, cm (default 5e-8) |
+| `pair.bar` `NEW` | `float` | — | barrier of the pairing reaction, eV (default 0) |
+| `rec.rc` `NEW` | `float` | — | capture radius of the pair and the opposite defect, cm (default 5e-8) |
+| `rec.bar` `NEW` | `float` | — | barrier of that recombination, eV (default 0) |
 | `neu.E` | `float` | `1.0` | and the activation energy's |
 | `neg.E` | `float` | `0.0` | Float parameter `neg.E`. |
 | `dneg.E` | `float` | `0.0` | Float parameter `dneg.E`. |
