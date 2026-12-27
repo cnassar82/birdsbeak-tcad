@@ -6,6 +6,7 @@ All notable changes in Bird's Beak TCAD (Open TCAD up to v0.46) relative to upst
 
 - **`decks/rit_npn1991` is deleted.** It was no longer an example since v0.47.0, where the deck can still be found.
 - **Examples… menu:** UCB CMOS180 and RIT 100 nm Advanced CMOS no longer give a reason for being unsupported.
+- **`rit_subcmos2014` runs faster:** the PMOS source/drain anneal takes 11 minutes instead of 70. The activation kinetics of boron (`act.tau`) counted boron that had just diffused in as inactive until the next time step, and the solver rejected most of its steps there. The deck now switches them off while the wafer heats up and stays at 1000 °C, where boron activates within about 14 s, and on again for the ramp down. The PMOS threshold and drive current move by less than 1 mV and 0.1 %; the NMOS does not change.
 
 ## [0.47.0] — 2026-12-26
 

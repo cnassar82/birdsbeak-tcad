@@ -397,11 +397,16 @@ structure outfile=source_drain.str
 #%% cell id=annealed title="After the source/drain anneal"
 # PDF p.116: recipe 280 source/drain activation with continuous temperature ramps (t.final=).
 method fermi vertical grid.oxide=0.04 max.points=25000
+# Boron activates within ~14 s at 1000 C, so the heating and the hold need no activation kinetics (act.tau). With them the
+# solver rejected most steps in the P+ source/drain: 70 instead of 11 minutes for the PMOS, with the same threshold and current.
+boron silicon act.tau.0=0
 diffuse time=12 temp=800 nitrogen
 diffuse time=15 temp=800 nitrogen continue
 diffuse time=20 temp=800 t.final=1000 dryo2 continue
 diffuse time=20 temp=1000 dryo2 continue
 diffuse time=5 temp=1000 nitrogen continue
+# back on for the ramp down, where the active boron freezes in
+boron silicon act.tau.0=2e-15 act.tau.E=4.0 act.thresh=1e19
 diffuse time=40 temp=1000 t.final=800 nitrogen continue
 diffuse time=15 temp=800 nitrogen continue
 structure outfile=annealed.str
