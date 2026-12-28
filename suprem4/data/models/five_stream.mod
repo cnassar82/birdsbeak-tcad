@@ -58,7 +58,8 @@ phosphorus silicon trap.max=1.4e14 trap.h.0=0.715 trap.h.E=1.75 trap.r.0=4.0e-3 
 # Phosphorus-interstitial clusters (PICs; Keys 2001 C_enh with Ea = 0.90 eV, tau(1050 C) = 25 s)
 phosphorus silicon pcl.ac=4.5e-8 pcl.fac=1.0 pcl.c0=1.8e23 pcl.cE=0.90 pcl.tau.0=1.4665e-14 pcl.tau.E=4.0 pcl.n=0.5 pcl.mmax=0.0
 
-# Boron: calibrated diffusivity, transient activation, and BICs with high-T dissolution (tau(1050 C) = 0.55 s, Ea = 4.5 eV)
+# Boron: calibrated diffusivity, transient activation, and BICs with high-T dissolution (tau(1050 C) = 0.074 s, Ea = 4.5 eV).
+# act.* and cl.* were fitted 2026-12-28 to the CMOS180 P+ SRP alone (3e15 20 keV, 1050 C 5 s); the CMOS161 P+ SRP is a blind check.
 boron silicon Dix.0=0.347 Dix.E=3.46 Dip.0=0.41 Dip.E=3.46
-boron silicon act.tau.0=2.0e-15 act.tau.E=4.0 act.thresh=1.0e19
-boron silicon cl.ac=1.1e-8 cl.fac=4.5 cl.tau.0=4.0079e-18 cl.tau.E=4.5 cl.n=0.0 cl.mmax=0.0
+boron silicon act.tau.0=7.2e-15 act.tau.E=4.0 act.thresh=1.0e19
+boron silicon cl.ac=8.5e-9 cl.fac=11.6 cl.tau.0=5.35e-19 cl.tau.E=4.5 cl.n=0.0 cl.mmax=0.0
