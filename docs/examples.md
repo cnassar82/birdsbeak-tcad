@@ -17,7 +17,7 @@ All of them run directly inside **Bird's Beak TCAD Wafer Fab** (`tcad-fab`):
 
 Each report follows the same outline: the purpose and source of the flow, the process-flow table and the models used, then **one section per process step**: what the process document specifies for it (recipe, dose and energy, film thickness, with its page) next to the simulated cross-section of the devices after that step, and finally the electrical results and a scorecard against the reference data. The text lives in the deck as `#|` notes beside the cards, so editing the deck and rebuilding the report keeps the two in step.
 
-In Wafer Fab, devices run in parallel across your configured **Workers** and share common upstream segments. The runs behind the reports took between 11 minutes (RIT Advanced CMOS 100 nm) and 3¼ hours (UCB CMOS161, nine devices) on a 4-core GitHub runner; toggle off devices in **Devices** for a faster look.
+In Wafer Fab, devices run in parallel across your configured **Workers** and share common upstream segments. The runs behind the reports took between 11 minutes (RIT Advanced CMOS 100 nm) and 3 hours (UCB CMOS161, nine devices) on a 4-core GitHub runner; toggle off devices in **Devices** for a faster look.
 
 To change an electrical test, switch to the **Electrical** tab (or open `genius/<device>.inp`), edit it, and re-run: only the Genius tests run, reusing the cached process structure.
 
@@ -55,7 +55,7 @@ To change an electrical test, switch to the **Electrical** tab (or open `genius/
 - **Deck:** `decks/ucbcmos180/process.in`; **Genius files:** `genius/nmos.inp`, `genius/pmos.inp` (`IALM`, `vandort=on`, `poly_depletion=on`)
 - **Source:** L. Petho, A. Pongracz, *0.35 µm CMOS Process on Six-Inch Wafers, Baseline Report VI (CMOS180)*, UCB/EECS-2008-168 (Dec. 2008)
 - **Devices:** `nmos_l03`, `pmos_l03` ($W/L = 2.5/0.30\,\mu\text{m}$, default — matching Table 6 & Figs. 5–8), plus `nmos_l1`, `pmos_l1` ($L = 1.0\,\mu\text{m}$)
-- **Highlights:** Twin-well, dual-poly, Ti-silicided LOCOS CMOS flow. Since 23 December 2026 the gate drawn 0.30 µm is simulated 0.40 µm long (inferred from UCB's SEM photos and curves, not reported), with the series resistance and electrical width of CMOS161. Linear current against the measured curves at equal gate drive: NMOS +3 to +9 %, PMOS +12 to +15 %. The thresholds are 11 mV (NMOS) and about 3 mV (PMOS) below those of the measured curves; Table 6 gives larger ones (0.54 and −0.55 V, here 0.468 and −0.529 V). The process and mobility settings come from CMOS161. Not a blind test: the measured curves helped to choose the gate length.
+- **Highlights:** Twin-well, dual-poly, Ti-silicided LOCOS CMOS flow. Since 23 December 2026 the gate drawn 0.30 µm is simulated 0.40 µm long (inferred from UCB's SEM photos and curves, not reported), with the electrical width of CMOS161. Run of 28 December 2026: linear current against the measured curves at equal gate drive NMOS −7 to +4 %, PMOS +9 to +18 %. The PMOS threshold is within 7 mV of the measured curves at every body bias; the NMOS threshold is 39 mV low without body bias and 94 mV low at 3 V. Table 6 gives larger thresholds than the curves (0.54 and −0.55 V, here 0.464 and −0.532 V). The process and mobility settings come from CMOS161. Not a blind test: the measured curves helped to choose the gate length.
 - **Shipped HTML Report:** [UCB CMOS180 LOCOS Report](examples/ucbcmos180.html)
 
 ## 5. RIT 100 nm Advanced CMOS (Retrograde-Well Oxynitride CMOS)

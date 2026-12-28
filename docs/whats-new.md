@@ -12,6 +12,7 @@ Released on 28 December 2026.
 - **Wet oxides are thinner.** The wet oxidation rate at 1000 and 1100 °C is now fitted to oxides measured at RIT, which came out 9 to 17 % too thick before. The field oxide of UCB CMOS161, which was not part of the fit, is 8 % too thick instead of 25 %.
 - **The bird's beak is shorter** for the same reason, by more than the field oxide is thinner.
 - **Transistors change little:** thresholds by up to 8 mV in UCB CMOS161 at 0.4 µm, and by 1 to 3 mV in RIT Sub-CMOS and PMOS150. The manual has [the numbers and a line that brings the old rate back](diffusion-oxidation-models.md#how-fast-oxide-grows).
+- **UCB CMOS161 and CMOS180 were run again;** their reports and the website show the new results. At the shortest gates the PMOS thresholds are within 20 mV of UCB's tables, the NMOS thresholds about 75 mV below them. See [Validation](validation.md).
 - **1D runs:** `etch oxide dry` and `etch oxide isotropic` now remove the oxide. They did nothing before, without a message.
 
 ### Wafer Fab

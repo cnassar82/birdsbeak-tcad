@@ -20,7 +20,7 @@ It is named after the bird's beak, the tapered edge of the oxide that LOCOS isol
   <img src="pages/img/ucb161_nmos_sd_srp.png" alt="NMOS source/drain doping: this work, measured SRP and UCB TSUPREM-4" width="405">
   <img src="pages/img/ucb161_cmos_l04_idvg.png" alt="PMOS and NMOS ID-VG at 0.05 and 3.3 V: this work against measured" width="405">
 </p>
-<p align="center"><em>UC Berkeley CMOS161 with 0.4 µm gates (run of 24 Dec 2026). Top: the finished NMOS. Left: its source/drain doping; the simulated junction is about 0.03 µm deeper than the measured one. Right: transfer curves against the measurement; the simulated NMOS turns on too early. <a href="docs/validation.md">What matches and what does not</a>.</em></p>
+<p align="center"><em>UC Berkeley CMOS161 with 0.4 µm gates (run of 28 Dec 2026). Top: the finished NMOS. Left: its source/drain doping; the simulated junction is about 0.04 µm deeper than the measured one. Right: transfer curves against the measurement; the simulated NMOS turns on too early. <a href="docs/validation.md">What matches and what does not</a>.</em></p>
 
 ---
 

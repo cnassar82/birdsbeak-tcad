@@ -108,7 +108,7 @@ threshold. These runs switch off the damage only from the gate step on. The well
 - **PMOS ID-VDS knee at 0.4 µm:** restoring Canali (1975) velocity saturation tightened 0.4 µm PMOS high-drain currents from −5…−17 % to **−10.6 to +0.2 %** vs the card (and **−0.6 to +3.7 %** vs UCB's measured Fig. 17 at 2–4 V gate); the remaining −9 to −11 % dip at the knee (`|VD| = 1–2 V`) reflects the card's sharper BSIM3 saturation transition compared to UCB's measured curve.
 - **P⁺ junction:** the boron is 2.2 times too high at 85 to 120 nm. The new values do not change it.
 - **The PMOS series resistance (370 Ω·µm a side) is a fit.** The measured contact is about 40 Ω·µm.
-- The 2 µm transistors, the 5 µm wide ones and the threshold-implant split were not rerun.
+- The 5 µm wide transistors and the threshold-implant split were not rerun. The 1 and 2 µm transistors were, on 28 December 2026 with v0.48: against UCB's Fig. 18 the NMOS threshold is 49 and 22 mV low, the PMOS threshold 18 and 11 mV high.
 
 ## 4. The other UCB processes
 
@@ -122,6 +122,7 @@ printed gate length was chosen earlier with these curves.
 | PMOS threshold | −1 mV | −3 mV | **~−3 mV** (1D compensation) |
 | PMOS current at equal gate drive, 0.1 to 0.4 V | +9 to +13 % | +12 to +15 % | +12 to +15 % |
 
+- **Correction (28 December 2026):** the first complete run of the shipped deck after these changes, with v0.48, gives an NMOS threshold 39 to 45 mV below the measured curves, not 11, and 94 mV at 3 V body bias. The PMOS is within 7 mV at every body bias. Linear current at equal gate drive: NMOS −7 to +4 %, PMOS +9 to +18 %.
 - The pattern is the same as in CMOS161: the NMOS threshold is low, the PMOS is right.
 - The currents move 2 to 3 % further away, because the shorter spacer lowers the series resistance.
 - The PMOS keeps its 546 Ω·µm. The smaller CMOS161 resistance would raise a current that is already too high.

@@ -185,9 +185,9 @@
       directories by hand, you edit process steps as cells, define device cuts on a GDS layout, run split-lot DOEs with
       per-step caching, and inspect structures, doping profiles, and electrical results in one place.</p>
     <figure class="screenshot">
-      <img src="img/tcad_fab_wafer_flow.png" alt="Bird's Beak TCAD Wafer Fab in the browser: process recipe, wafer flow of nine devices, a transistor cross-section and its transfer curves" loading="lazy">
-      <figcaption><b>Berkeley's CMOS161 in the Wafer Fab:</b> the process recipe on the left, nine devices sharing their
-        steps in the wafer flow, and one transistor's cross-section, transfer curves and extracted values.</figcaption>
+      <img src="img/tcad_fab_wafer_flow.png" alt="Bird's Beak TCAD Wafer Fab in the browser: process recipe, wafer flow of three devices, a transistor cross-section and its transfer curves" loading="lazy">
+      <figcaption><b>Berkeley's CMOS161 in the Wafer Fab:</b> the process recipe on the left, three devices in the
+        wafer flow, and one transistor's cross-section, transfer curves and extracted values.</figcaption>
     </figure>
     <figure class="screenshot">
       <img src="img/layout_editor.png" alt="Layout editor of the Wafer Fab: the masks of a CMOS161 transistor with the gate selected and its corners listed" loading="lazy">
@@ -277,8 +277,8 @@
       </div>
     </div>
     <div class="callout">
-      <p><b>About the figures below.</b> They come from complete runs of the shipped examples in the Wafer Fab on
-        24 December 2026. <b>No process is fully calibrated yet:</b> that would take doping profiles, C–V, I<sub>D</sub>–V<sub>G</sub> and
+      <p><b>About the figures below.</b> They come from the shipped examples, run in the Wafer Fab with v0.48 on
+        28 December 2026. <b>No process is fully calibrated yet:</b> that would take doping profiles, C–V, I<sub>D</sub>–V<sub>G</sub> and
         I<sub>D</sub>–V<sub>D</sub> all matching at once. The tables say which numbers were fitted and which were only compared.</p>
     </div>
   </div>
@@ -289,8 +289,8 @@
     <p class="kicker">Focus example 1</p>
     <h2>UC Berkeley CMOS161: 0.4 µm twin-well CMOS</h2>
     <p class="lead">Berkeley published the full run sheet of CMOS161 along with doping profiles, gate C–V and transistor curves. We
-      recalibrated on it in December 2026, with oxidation-enhanced and transient enhanced diffusion switched on and
-      the inversion-layer mobility back at its published constants.</p>
+      recalibrated on it in December 2026, against the curves and against Berkeley's own SPICE model of these transistors, with
+      published constants for diffusion, boron segregation and mobility wherever there are any.</p>
     <figure>
       <img src="img/ucb161_nmos_l04_cross_section.png" alt="Simulated UCB CMOS161 NMOS with 0.4 micrometre gate, coloured by net doping" loading="lazy">
       <figcaption>Finished NMOS with a 0.4 µm gate: LOCOS field oxide, 8 nm gate oxide, TEOS spacers, and TiSi₂ on
@@ -299,25 +299,25 @@
     <div class="figs2">
       <figure>
         <img src="img/ucb161_channel_srp.png" alt="Doping against depth under the NMOS and PMOS gates: this work against Berkeley's spreading-resistance profiles" loading="lazy">
-        <figcaption>Doping under both gates against Berkeley's spreading-resistance profiles. The n-well matches within 5 % in dose; the p-well holds 36 % more boron than measured.</figcaption>
+        <figcaption>Doping under both gates against Berkeley's spreading-resistance profiles. The n-well matches within 4 % in dose; the p-well holds 26 % more boron than measured.</figcaption>
       </figure>
       <figure>
         <img src="img/ucb161_nmos_cv.png" alt="NMOS gate C-V: this work against Berkeley's measured curve" loading="lazy">
-        <figcaption>NMOS gate C–V (Fig. 10, 100 × 100 µm capacitor). Accumulation, which shows the 8 nm oxide, agrees within 2 %. In inversion the simulation rises 0.2 to 0.3 V early and ends 1.5 % too high.</figcaption>
+        <figcaption>NMOS gate C–V (Fig. 10, 100 × 100 µm capacitor). Accumulation, which shows the 8 nm oxide, agrees within 2 %. In inversion the simulation rises 0.2 to 0.3 V early and ends 2 % too high.</figcaption>
       </figure>
     </div>
     <figure>
       <img src="img/ucb161_cmos_l04_idvg.png" alt="PMOS and NMOS transfer curves of CMOS161 on a log axis against measured data" loading="lazy">
-      <figcaption>Transfer curves at L = 0.4 µm, |V<sub>DS</sub>| = 0.05 and 3.3 V (Figs. 11–12). The swing agrees within 7 %. The simulated NMOS turns on earlier than this transistor and carries 74 % more current at a 1 V gate and 4 to 8 % more from 2 V on; from a −1.5 V gate on the PMOS is 14 to 21 % low at −3.3 V drain.</figcaption>
+      <figcaption>Transfer curves at L = 0.4 µm, |V<sub>DS</sub>| = 0.05 and 3.3 V (Figs. 11–12). The swing agrees within 7 %. The simulated NMOS turns on about 0.08 V earlier than this transistor. At 3.3 V drain it carries 75 % more current at a 1 V gate and 2 to 6 % more from 2 V on; the PMOS is 11 to 21 % low at −3.3 V drain.</figcaption>
     </figure>
     <div class="figs2">
       <figure>
         <img src="img/ucb161_nmos_l04_idvd.png" alt="NMOS ID-VD family at VG 1 to 4 V: this work against measured" loading="lazy">
-        <figcaption>NMOS output curves (Fig. 17a): on average 6 %, 1 % and −4 % off at V<sub>G</sub> = 2, 3 and 4 V, but 34 % too high at 1 V.</figcaption>
+        <figcaption>NMOS output curves (Fig. 17a): on average 1 %, −1 % and −4 % off at V<sub>G</sub> = 2, 3 and 4 V, but 34 % too high at 1 V.</figcaption>
       </figure>
       <figure>
         <img src="img/ucb161_pmos_l04_idvd.png" alt="PMOS ID-VD family at VG -1 to -4 V: this work against measured" loading="lazy">
-        <figcaption>PMOS output curves (Fig. 17b): on average 2 %, 1 % and −3 % off at V<sub>G</sub> = −2, −3 and −4 V, and 11 % too high at −1 V.</figcaption>
+        <figcaption>PMOS output curves (Fig. 17b): on average −2 %, 1 %, 6 % and 5 % off at V<sub>G</sub> = −1, −2, −3 and −4 V.</figcaption>
       </figure>
     </div>
     <h3>Against Berkeley's measurements</h3>
@@ -325,30 +325,33 @@
     <table>
       <thead><tr><th>Quantity</th><th>Simulated</th><th>Measured</th><th>Difference</th><th>Fitted?</th></tr></thead>
       <tbody>
-        <tr><td>NMOS V<sub>T</sub>, L = 2 µm</td><td class="num">0.689 V</td><td class="num">0.671 V</td><td class="num ok">+18 mV</td><td>yes</td></tr>
-        <tr><td>PMOS V<sub>T</sub>, L = 2 µm</td><td class="num">−0.601 V</td><td class="num">−0.602 V</td><td class="num ok">1 mV</td><td>yes</td></tr>
-        <tr><td>NMOS V<sub>T</sub>, L = 0.4 µm</td><td class="num">0.627 V</td><td class="num">0.67 V</td><td class="num mid">−43 mV</td><td>no</td></tr>
-        <tr><td>PMOS V<sub>T</sub>, L = 0.4 µm</td><td class="num">−0.540 V</td><td class="num">−0.57 V</td><td class="num mid">30 mV</td><td>no</td></tr>
-        <tr><td>Swing, NMOS / PMOS</td><td class="num">87 / 85 mV/dec</td><td class="num">85 / 90 mV/dec</td><td class="num ok">+3 / −6 %</td><td>no</td></tr>
-        <tr><td>Drain current at 3.5 V drain, 4 V gate, NMOS / PMOS</td><td class="num">1018 / 497 µA</td><td class="num">1008 / 530 µA</td><td class="num ok">+1 / −6 %</td><td>partly</td></tr>
-        <tr><td>NMOS K = µC<sub>ox</sub></td><td class="num">93 µA/V²</td><td class="num">68 µA/V²</td><td class="num no">+36 %</td><td>partly</td></tr>
-        <tr><td>PMOS K = µC<sub>ox</sub></td><td class="num">31 µA/V²</td><td class="num">28 µA/V²</td><td class="num mid">+11 %</td><td>partly</td></tr>
-        <tr><td>Gate oxide</td><td class="num">7.8 nm</td><td class="num">8 nm</td><td class="num ok">−3 %</td><td>yes</td></tr>
-        <tr><td>Source/drain sheet resistance, N+ / P+</td><td class="num">56 / 74 Ω/sq</td><td class="num">40 / 80 Ω/sq</td><td class="num no">+41 / −8 %</td><td>no</td></tr>
-        <tr><td>N-well sheet resistance</td><td class="num">980 Ω/sq</td><td class="num">770 Ω/sq</td><td class="num no">+27 %</td><td>no</td></tr>
+        <tr><td>NMOS V<sub>T</sub>, L = 2 µm</td><td class="num">0.649 V</td><td class="num">0.671 V</td><td class="num mid">−22 mV</td><td>partly</td></tr>
+        <tr><td>PMOS V<sub>T</sub>, L = 2 µm</td><td class="num">−0.613 V</td><td class="num">−0.602 V</td><td class="num ok">−11 mV</td><td>partly</td></tr>
+        <tr><td>NMOS V<sub>T</sub>, L = 0.4 µm</td><td class="num">0.595 V</td><td class="num">0.67 V</td><td class="num no">−75 mV</td><td>partly</td></tr>
+        <tr><td>PMOS V<sub>T</sub>, L = 0.4 µm</td><td class="num">−0.561 V</td><td class="num">−0.57 V</td><td class="num ok">9 mV</td><td>yes</td></tr>
+        <tr><td>Swing, NMOS / PMOS</td><td class="num">86 / 84 mV/dec</td><td class="num">85 / 90 mV/dec</td><td class="num ok">+1 / −7 %</td><td>no</td></tr>
+        <tr><td>Drain current at 3.5 V drain, 4 V gate, NMOS / PMOS</td><td class="num">1051 / 535 µA</td><td class="num">1008 / 530 µA</td><td class="num ok">+4 / +1 %</td><td>partly</td></tr>
+        <tr><td>NMOS K = µC<sub>ox</sub></td><td class="num">81 µA/V²</td><td class="num">68 µA/V²</td><td class="num mid">+19 %</td><td>partly</td></tr>
+        <tr><td>PMOS K = µC<sub>ox</sub></td><td class="num">29 µA/V²</td><td class="num">28 µA/V²</td><td class="num ok">+2 %</td><td>partly</td></tr>
+        <tr><td>Gate oxide</td><td class="num">7.8 nm</td><td class="num">8 nm</td><td class="num ok">−2 %</td><td>yes</td></tr>
+        <tr><td>Source/drain sheet resistance, N+ / P+</td><td class="num">58 / 74 Ω/sq</td><td class="num">40 / 80 Ω/sq</td><td class="num no">+45 / −8 %</td><td>no</td></tr>
+        <tr><td>N-well sheet resistance</td><td class="num">989 Ω/sq</td><td class="num">770 Ω/sq</td><td class="num no">+28 %</td><td>no</td></tr>
       </tbody>
     </table>
     </div>
-    <p class="note">"Partly": the scattering charge, series resistance and width were fitted to the linear curves at 50 mV drain. Source: UC Berkeley Microlab, Baseline Report IV (CMOS161), UCB/ERL M05/15, 2005.</p>
+    <p class="note">"Partly": the gate length, scattering charge, series resistance and width were fitted to the linear curves at 50 mV drain, the NMOS threshold was in view when boron segregation was chosen, and the 2 µm thresholds were part of an earlier fit. Source: UC Berkeley Microlab, Baseline Report IV (CMOS161), UCB/ERL M05/15, 2005.</p>
 
     <h3>What doesn't match yet</h3>
     <ul>
-      <li><b>NMOS current at low gate voltage.</b> Berkeley's own transistor model says this lot's NMOS channel is electrically
-        0.50 µm long under its 0.4 µm gate. The simulated one is 0.33 µm, so it turns on earlier and carries more current.</li>
-      <li><b>NMOS threshold against gate length.</b> It falls by 62 mV from 2 to 0.4 µm in the simulation; on Berkeley's wafers it stays flat.</li>
+      <li><b>NMOS threshold and current at low gate voltage.</b> The threshold is 75 mV below Berkeley's table. Part of that is the
+        2.5 µm width of the measured transistor, which raises its threshold by 30 to 37 mV; a 2D cut does not have this effect.
+        Against Berkeley's SPICE model for a wide transistor the threshold is 11 mV low and the current at a 1 V gate 18 % high.</li>
+      <li><b>PMOS current at full drain voltage.</b> It is 11 to 21 % below the transfer curve but within 6 % of the output curves.
+        The two measured figures differ from each other by more than 10 %.</li>
+      <li><b>NMOS threshold against gate length.</b> It falls by 54 mV from 2 to 0.4 µm in the simulation; on Berkeley's wafers it stays flat.</li>
       <li><b>Gate C–V in inversion.</b> The simulated curve rises 0.2 to 0.3 V early. Berkeley does not give the measuring
-        frequency; a fast measurement would explain part of the shift, not all of it.</li>
-      <li><b>N⁺ source/drain and p-well.</b> The N⁺ sheet resistance is 41 % too high and the p-well holds too much boron.</li>
+        frequency; a measurement at 1 MHz would explain most of the shift.</li>
+      <li><b>N⁺ source/drain and p-well.</b> The N⁺ sheet resistance is 45 % too high and the p-well holds 26 % too much boron.</li>
       <li><b>Leakage.</b> The device model has no junction-defect leakage, so the simulated off-state current is far below the
         measured 1.2e-11 A/µm.</li>
     </ul>
@@ -362,7 +365,8 @@
     <p class="kicker">Focus example 2</p>
     <h2>UC Berkeley CMOS180: does the calibration carry over?</h2>
     <p class="lead">CMOS180 is the same laboratory's later 0.35 µm process on six-inch wafers. Its deck takes CMOS161's process
-      models, mobility, series resistance and electrical width as they are, with the contact resistance measured on CMOS180 itself.</p>
+      models, mobility and electrical width as they are. The series resistance is CMOS180's own measured contacts plus an extra
+      part fitted on CMOS161.</p>
     <div class="callout">
       <p><b>One thing was chosen with the measured curves in view: the gate length.</b> The gates are drawn 0.30 µm long.
         Simulated at that length, the transistors carried about twice the measured current. Berkeley's SEM photos,
@@ -381,16 +385,16 @@
     </div>
     <figure>
       <img src="img/ucb180_cmos_l03_idvg.png" alt="PMOS and NMOS transfer curves of CMOS180 on a log axis against measured data" loading="lazy">
-      <figcaption>Transfer curves at |V<sub>DS</sub>| = 0.05 and 3.3 V (Fig. 6). At a 1 V gate and 3.3 V drain the simulation carries 17 % (NMOS) and 23 % (PMOS) too much current; from 2 V on both are within 6 %. The measured NMOS current stops falling at about 25 nA near 0 V; the simulated one does not.</figcaption>
+      <figcaption>Transfer curves at |V<sub>DS</sub>| = 0.05 and 3.3 V (Fig. 6). At a 1 V gate and 3.3 V drain the simulation carries 23 % (NMOS) and 21 % (PMOS) too much current; from 2 V on both are within 7 %. The measured NMOS current stops falling at about 25 nA near 0 V; the simulated one does not.</figcaption>
     </figure>
     <div class="figs2">
       <figure>
         <img src="img/ucb180_nmos_l03_idvd.png" alt="CMOS180 NMOS ID-VD family at VG 1 to 4 V against measured" loading="lazy">
-        <figcaption>NMOS output curves (Fig. 7): on average 2, 7 and 9 % too low at V<sub>G</sub> = 2, 3 and 4 V, and 12 % too high at 1 V.</figcaption>
+        <figcaption>NMOS output curves (Fig. 7): on average 1, 4 and 5 % too low at V<sub>G</sub> = 2, 3 and 4 V, and 16 % too high at 1 V.</figcaption>
       </figure>
       <figure>
         <img src="img/ucb180_pmos_l03_idvd.png" alt="CMOS180 PMOS ID-VD family at VG -1 to -4 V against measured" loading="lazy">
-        <figcaption>PMOS output curves (Fig. 7): on average 3, 0 and −2 % off at V<sub>G</sub> = −2, −3 and −4 V, and 19 % too high at −1 V.</figcaption>
+        <figcaption>PMOS output curves (Fig. 7): on average 7 to 8 % too high at V<sub>G</sub> = −2, −3 and −4 V, and 16 % at −1 V.</figcaption>
       </figure>
     </div>
     <h3>Against Berkeley's Table 6 (W/L = 2.5/0.30 µm drawn)</h3>
@@ -398,21 +402,22 @@
     <table>
       <thead><tr><th>Quantity</th><th>Simulated</th><th>Measured</th><th>Difference</th></tr></thead>
       <tbody>
-        <tr><td>NMOS V<sub>T</sub></td><td class="num">0.490 V</td><td class="num">0.54 V</td><td class="num mid">−50 mV</td></tr>
-        <tr><td>PMOS V<sub>T</sub></td><td class="num">−0.515 V</td><td class="num">−0.55 V</td><td class="num mid">35 mV</td></tr>
-        <tr><td>Swing, NMOS / PMOS</td><td class="num">83 / 84 mV/dec</td><td class="num">79 / 85 mV/dec</td><td class="num ok">+5 / −2 %</td></tr>
-        <tr><td>Gate oxide</td><td class="num">7.55 nm</td><td class="num">7.7 nm</td><td class="num ok">−2 %</td></tr>
-        <tr><td>Source/drain sheet resistance, N+ / P+</td><td class="num">54 / 75 Ω/sq</td><td class="num">52 / 64 Ω/sq</td><td class="num mid">+3 / +16 %</td></tr>
-        <tr><td>Drain current at 3.5 V drain, 4 V gate, NMOS / PMOS</td><td class="num">1185 / 524 µA</td><td class="num">1240 / 560 µA</td><td class="num ok">−4 / −6 %</td></tr>
-        <tr><td>Drain current at 50 mV drain, 2 V gate, NMOS / PMOS</td><td class="num">31.5 / 11.1 µA</td><td class="num">33.5 / 10.1 µA</td><td class="num mid">−6 / +10 %</td></tr>
+        <tr><td>NMOS V<sub>T</sub></td><td class="num">0.464 V</td><td class="num">0.54 V</td><td class="num no">−76 mV</td></tr>
+        <tr><td>PMOS V<sub>T</sub></td><td class="num">−0.532 V</td><td class="num">−0.55 V</td><td class="num ok">18 mV</td></tr>
+        <tr><td>Swing, NMOS / PMOS</td><td class="num">81 / 83 mV/dec</td><td class="num">79 / 85 mV/dec</td><td class="num ok">+3 / −2 %</td></tr>
+        <tr><td>Gate oxide</td><td class="num">7.50 nm</td><td class="num">7.7 nm</td><td class="num ok">−3 %</td></tr>
+        <tr><td>Source/drain sheet resistance, N+ / P+</td><td class="num">58 / 75 Ω/sq</td><td class="num">52 / 64 Ω/sq</td><td class="num mid">+11 / +17 %</td></tr>
+        <tr><td>Drain current at 3.5 V drain, 4 V gate, NMOS / PMOS</td><td class="num">1285 / 580 µA</td><td class="num">1240 / 560 µA</td><td class="num ok">+4 / +4 %</td></tr>
+        <tr><td>Drain current at 50 mV drain, 2 V gate, NMOS / PMOS</td><td class="num">31.8 / 11.2 µA</td><td class="num">33.5 / 10.1 µA</td><td class="num mid">−5 / +11 %</td></tr>
       </tbody>
     </table>
     </div>
     <p class="note">Source: L. Petho and A. Pongracz, Baseline Report VI (CMOS180), UCB/EECS-2008-168, 2008.</p>
     <h3>What doesn't match yet</h3>
     <ul>
-      <li><b>Thresholds.</b> Both transistors turn on 35 to 50 mV too early compared with Table 6 (16 to 21 mV compared with the curves of Fig. 5).</li>
-      <li><b>PMOS linear current</b> is 6 to 19 % too high at equal gate drive, with CMOS161's series resistance and width.</li>
+      <li><b>NMOS threshold and body effect.</b> The threshold is 76 mV below Table 6 and 39 mV below the curves of Fig. 5. With 3 V on the
+        body the gap to those curves grows to 94 mV: the simulated body effect is too weak. The PMOS follows its curves within 7 mV at every body voltage.</li>
+      <li><b>PMOS current.</b> At 50 mV drain it is 9 to 18 % too high at equal gate drive, and the output curves are 7 to 16 % too high.</li>
       <li><b>The gate length</b> is our inference. A direct length measurement would settle it, and with it how much of this agreement is real.</li>
     </ul>
     <p>All curves are in the <a href="manual/examples/ucbcmos180.html">example report</a>.</p>
