@@ -467,7 +467,7 @@ class Structure:
 def deal_grove(minutes, start):
     """wet growth on <100> at 1000 C with the coefficients of modelrc (nm)"""
     kt = 8.617e-5 * 1273.15
-    b, a = 7.0 * math.exp(-0.78 / kt), 7.0 * math.exp(-0.78 / kt) / (0.595 * 2.95e6 * math.exp(-2.05 / kt))
+    b, a = 58.83 * math.exp(-1.057 / kt), 58.83 * math.exp(-1.057 / kt) / (0.595 * 2.95e6 * math.exp(-2.05 / kt))
     x = start * 1e-3
     return 1e3 * (math.sqrt(a * a / 4 + x * x + a * x + b * minutes) - a / 2)
 

@@ -4,6 +4,11 @@ All notable changes in Bird's Beak TCAD (Open TCAD up to v0.46) relative to upst
 
 ## [Unreleased]
 
+- **Wet oxides are thinner: new default for the parabolic wet oxidation rate** (`oxide wet par.l.0=172.3 par.h.0=58.83 par.h.e=1.057` in `modelrc`, before 283.333, 7.00 and 0.78). It is fitted to wet oxides measured at RIT at 1000 and 1100 °C, which the old rate made 9 to 17 % too thick; they are now within 2.5 %. Not part of the fit: RIT at 900 °C is 3 % too thin, and the UCB CMOS161 field oxide 8 % too thick (before 25 %).
+  - Field oxides: RIT Sub-CMOS 601 nm in place of 662 (target 600), UCB CMOS161 560 nm as grown in place of 652 (520 measured). The threshold voltages move by 1 to 2 mV in Sub-CMOS (L = 2 µm), 3 mV in PMOS150 and up to 8 mV in CMOS161 (L = 0.4 µm).
+  - The bird's beak of LOCOS gets shorter, more than the field oxide gets thinner: after 60 min at 1000 °C with a 20 nm pad oxide, the oxide 0.2 µm under the nitride is 30 % thinner.
+  - Worse than before: the oxide over the source and drain of PMOS150 (332 nm in place of 361, target 400).
+  - RIT 0.25 µm Advanced CMOS and UCB CMOS180 were not run with the new rate, and the reports of the examples are still from the old one. For the old results, put `oxide wet par.l.0=283.333 par.h.0=7.00 par.h.e=0.78` in the deck after the `method` card.
 - **`decks/rit_npn1991` is deleted.** It was no longer an example since v0.47.0, where the deck can still be found.
 - **Examples… menu:** UCB CMOS180 and RIT 100 nm Advanced CMOS no longer give a reason for being unsupported.
 - **`rit_subcmos2014` runs faster:** the PMOS source/drain anneal takes 11 minutes instead of 70. The activation kinetics of boron (`act.tau`) counted boron that had just diffused in as inactive until the next time step, and the solver rejected most of its steps there. The deck now switches them off while the wafer heats up and stays at 1000 °C, where boron activates within about 14 s, and on again for the ramp down. The PMOS threshold and drive current move by less than 1 mV and 0.1 %; the NMOS does not change. All four transistors take 2 h 47 min on a GitHub runner instead of 4 h 2 min, and the report is from that run.

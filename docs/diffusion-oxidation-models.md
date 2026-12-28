@@ -175,7 +175,8 @@ Each rate is a prefactor and an activation energy. `.l` applies below the break 
 |---|---|---|---|---|
 | $B$, dry | `oxide dry orient=111 par.h.0 par.h.e` | 12.87 µm²/min, 1.23 eV | > 0 | 1.7 to 2.8 × 10⁻⁴ µm²/min at 1000 °C; 1.0 to 2.2 eV |
 | $B/A$, dry | `oxide dry orient=111 lin.h.0 lin.h.e` | 1.04 × 10⁵ µm/min, 2.0 eV | > 0 | 7 to 9 × 10⁻⁴ µm/min† at 1000 °C on <100>; 1.5 to 2.8 eV |
-| $B$, wet, above 950 °C | `oxide wet par.h.0 par.h.e` | 7.0 µm²/min, 0.78 eV | > 0 | $B$ within 20 %† |
+| $B$, wet, up to 950 °C | `oxide wet par.l.0 par.l.e` | 172.3 µm²/min, 1.17 eV | > 0 | $B$ within 20 %† |
+| $B$, wet, above 950 °C | `oxide wet par.h.0 par.h.e` | 58.83 µm²/min, 1.057 eV | > 0 | $B$ within 20 %† |
 | $B/A$, wet, above 900 °C | `oxide wet orient=111 lin.h.0 lin.h.e` | 2.95 × 10⁶ µm/min, 2.05 eV | > 0 | $B/A$ within 20 %† |
 | <100> rate compared with <111> | `oxide orient=100 ori.fac` | 0.595 | > 0 | 0.46 to 0.6 |
 | Thin-oxide rate $C$, <100> | `oxide dry orient=100 thinox.0 thinox.e` | 2.7 nm/min at 1000 °C | ≥ 0 | 2 to 4 nm/min† at 1000 °C |
@@ -191,7 +192,7 @@ Three effects change the rate further, and are on by default:
 
 | Effect | Example from the simulator |
 |---|---|
-| **Heavy doping** speeds up $B/A$ (Ho and Plummer), mostly in n+ silicon and at low temperature | 20 min at 900 °C on 2 × 10²⁰ cm⁻³ phosphorus: 27 nm instead of 8.5 nm dry, 212 nm instead of 53 nm wet |
+| **Heavy doping** speeds up $B/A$ (Ho and Plummer), mostly in n+ silicon and at low temperature | 20 min at 900 °C on 2 × 10²⁰ cm⁻³ phosphorus: 27 nm instead of 8.5 nm dry, 170 nm instead of 51 nm wet |
 | **Partial pressure** of the oxidant, from `pressure=` or the gas flows | 10 % O₂ in N₂, 60 min at 1000 °C: 14 nm instead of 48 nm |
 | **Chlorine** in dry O₂, from `f.hcl=` | 3 % HCl, 60 min at 1000 °C: 62 nm instead of 48 nm |
 

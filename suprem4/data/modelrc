@@ -43,8 +43,11 @@ oxide  dry orient=100 thinox.0 =6.57e6     thinox.e =2.37   thinox.l=0.0069
 oxide  dry l.pdep  =0.75       p.pdep   =1.0
 
 #---------- the wet parabolic coefficient (double activated)
-oxide wet par.l.0 =283.333     par.l.e =1.17
-oxide wet par.h.0 =7.00        par.h.e =0.78    p.break=950.
+# Fitted to wet oxides measured at RIT (1000 C: 350, 353 and 494 nm; 1100 C: 651 nm), continuous at 950 C.
+# Up to v0.47: par.l.0=283.333, par.h.0=7.00 par.h.e=0.78 (9 to 17 % too thick at 1000-1100 C).
+# See suprem4/doc/hollauer_models_20261227.md.
+oxide wet par.l.0 =172.3       par.l.e =1.17
+oxide wet par.h.0 =58.83       par.h.e =1.057   p.break=950.
 
 #---------- the wet 111 linear coefficient (doubly activated)
 oxide wet orient=111  lin.l.0=3.45e4       lin.l.e=1.60

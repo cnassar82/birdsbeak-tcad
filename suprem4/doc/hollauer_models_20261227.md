@@ -78,6 +78,98 @@ LOCOS, 20 nm pad, 150 nm nitride, wet 1000 C; oxide thickness in nm against the 
 
 The thesis' main point is reproduced: with one mechanical solve (`iso.strain`) and the stress terms on, the false pressure stops the oxidation.
 
+### Full CMOS161 field oxidation (2026-12-27)
+
+Small cut of the CMOS161 LOCOS: 26.5 nm grown pad, 180 nm nitride, 120 min wet at 1000 C, 20 min N2, `two.dim`, open field 1.2 um wide to a reflecting side.
+Stress terms on: Vc=300, Vr=12.5, Vd=75 (published values, **not fitted**). No restarts, collapsed elements or lost cases; boron dose within 0.2 %.
+
+| After 120 min | `viscous` | `eta` | `viscous`, stress on | `eta`, stress on |
+|---|---|---|---|---|
+| Open field, 1.1 um from the nitride (nm) | 651 | 647 | 634 | 563 |
+| Mask edge (nm) | 576 | 580 | 315 | 234 |
+| 0.1 / 0.2 / 0.4 um under the nitride (nm) | 493 / 378 / 155 | 499 / 382 / 139 | 146 / 91 / 36 | 63 / 35 / 27 |
+| Oxide thicker than 53 / 100 nm up to (nm under the nitride) | 590 / 475 | 520 / 445 | 305 / 175 | 130 / 45 |
+| Run time (s) | 96 | 183 | 554 | 306 |
+
+- Stress terms off: the models agree within 8 nm down to 0.3 um under the nitride; only the thin tail of the beak is shorter with `eta`. Cause not known.
+- Stress terms on: flat oxide without nitride loses 2.4 % in `eta` (635 of 650 nm; `viscous` 648). The rest of the 13 % in the open field comes from the nitride. In
+  `viscous` the nitride costs about 2 % at the same place. Layer width 10 instead of 5 nm: 555 instead of 563 nm, 0.1 um under the nitride 59 instead of 63 nm.
+- Measured: field oxide 520 nm (their TSUPREM4 600; a comment in UCB's deck, report p. 56, no wafer or method given). The flat growth law gives 650 nm with the wet rates in `modelrc`, and the shipped deck grows 652 nm. This is the rate, not the flow model.
+- Measured, indirect: UCB's lost channel width (`ucb161_calibration_findings_20261223.md`, section 14) is 0.06-0.11 um per side (NMOS) and 0.21-0.30 (PMOS). It can include
+  mask bias and field implant spreading. With the stress terms off the beak is clearly longer in both models; with them on both fall in or near this range, so it does not choose between them.
+
+Decks and scripts: `~/.cache/open-tcad-eta-locos` (`locos.py`, `flat.py`, `width.py`, `analyse.py`, `strip.py`).
+
+### Wet oxidation rate against RIT and UCB (2026-12-27)
+
+**The fitted rate below is the default in `modelrc` since 2026-12-28.** In this section "now" means the rate up to v0.47. The decks and the example reports are unchanged.
+
+True 1D columns with the recipe's own dry and wet times. "B" is the parabolic wet rate (`par.l.0`, `par.h.0`), B/A kept.
+
+| Measured | Source | Measured (nm) | Now | B x0.85 | B x0.75 | B x0.65 |
+|---|---|---|---|---|---|---|
+| 900 C, 40 min, recipe 311 | `Bruce_Furnace.pdf` p. 26, 8 runs, sd 7.5 | 101.6 | +2 % | +1 % | -1 % | -2 % |
+| 1000 C, 55 min, recipe 336 | 100 nm thesis (Modeling...) p. 66-67, two runs of 5 points | 350, 353 | +15, +11 % | +9, +6 % | +4, +1 % | -1, -4 % |
+| 1000 C, 100 min | `Bruce_Furnace.pdf` p. 24, 18 runs, sd 29; recipe 350 inferred from time and target | 494 | +17 % | +10 % | +5 % | 0 % |
+| 1100 C, 65 min, recipe 406 | `Bruce_Furnace.pdf` p. 27, 9 runs, sd 12 | 651 | +9 % | +2 % | -4 % | -10 % |
+| UCB 1000 C, 120 min (not used to choose) | CMOS161 report p. 56 | 520 | +25 % | +18 % | +12 % | +6 % |
+
+The wet rate is too high at 1000 and 1100 C in both furnaces, and right at 900 C. The best factor is about 0.65-0.75 at 1000 C and 0.85 at 1100 C, so the activation energy
+has to change with it. A lower steam pressure alone does not work: 0.84 atm brings 1100 C to -1 % but 900 C to -12 %. A few soak times in the charts differ from the nominal ones (40 to 120 min
+in the well chart). Scripts: `~/.cache/open-tcad-eta-locos/wet`.
+
+**Fit and device test (as a card in copies of the decks).** `oxide wet par.l.0=172.3 par.h.0=58.83 par.h.e=1.057` (now 283.333, 7.00, 0.78): x0.675 at 1000 C, x0.811 at 1100 C, continuous at 950 C.
+Fitted: the 1000 and 1100 C rows above, within 2.5 %. Not fitted: 900 C -3 %, UCB +8 % (561 nm).
+
+0.4 um CMOS161 half devices, v0.47 program, this line the only change:
+
+| | v0.47 | fitted wet rate | UCB |
+|---|---|---|---|
+| Field oxide as grown (nm) | 652 | 560 | 520 |
+| Oxide thicker than 100 nm under the nitride edge, as grown (nm) | 480-485 | 375-380 | |
+| Boron under the NMOS field oxide, 200 nm deep, at the end (cm-3) | 4.6e16 | 5.3e16 | |
+| NMOS threshold error against the card, body 0 / 1 / 2 / 3 V (mV) | -41 / -21 / -47 / -45 | -44 / -24 / -50 / -47 | |
+| PMOS threshold error (mV) | +2 / +6 / +13 / +39 | +6 / +12 / +20 / +47 | |
+
+ID-VDS changes by at most 0.5 % at 2-4 V gate (1 V gate: NMOS +1.8 %, PMOS -1.9 %). Gate oxide the same (7.8 nm). Runs: `~/.cache/open-tcad-five-161/dev/v/*wetL04*`, deck `dev/deck/wetfit.in`.
+
+**RIT Sub-CMOS and PMOS150 with the fitted rate (copies of the decks, this line the only change).** "Now" is the shipped report, not a side-by-side run. The as-grown field oxide of
+Sub-CMOS is the measured 651 nm point of the fit, so that row is fitted; the thresholds and currents are not.
+
+| Sub-CMOS, L = 2 um | now | fitted wet rate | RIT |
+|---|---|---|---|
+| Field oxide after the nitride and pad oxide etch (nm) | 662 | 601 | 600 (target) |
+| NMOS VT (V) / drive current at 5 V gate, 4 V drain (uA/um) | 0.743 / 106.5 | 0.744 / 106.3 | 0.75 / 111 |
+| PMOS VT (V) / drive current (uA/um) | -1.427 / 49.2 | -1.429 / 49.1 | -2 / 33 (misprocessed VT-adjust mask) |
+
+| PMOS150, L = 20 um | now | fitted wet rate | RIT |
+|---|---|---|---|
+| Masking oxide, 65 min wet at 1100 C (nm) | 717 | 653 | 650 (target) |
+| Field oxide after the drive (nm) | 829 | 754 | 800 (target) |
+| Oxide over the source/drain, 20 min wet at 1100 C (nm) | 361 | 332 | 400 (target) |
+| Junction depth (um) / sheet resistance (ohm/sq) | 2.319 / 119 | 2.324 / 116 | 2 (RIT simulation) / 100 (target) |
+| VT (V) | -1.067 | -1.064 | -1.079 (measured) |
+| Peak gm, W = 200 um (uS) | 17.6 | 17.6 | 17.0 (measured) |
+| Drain current at 9.75 V drain, 10 / 6 / 2 V gate (uA/um) | not stored | 17.9 / 7.1 / 0.39 | 19.4 / 7.2 / 0.38 (measured) |
+
+Worse with the fitted rate: PMOS150 oxide over the source/drain (-10 to -17 %) and its field oxide after the drive (+4 to -6 %). RIT AdvCMOS and CMOS180 were not rerun.
+Runs: `~/.cache/open-tcad-eta-locos/subcmos/` (`runs`, `runs1`) and `pmos150/`.
+
+**Stray boron under a masking oxide (open, not caused by the rate).** `run_masking_oxide_implant.py` with other wet times for the masking oxide; highest boron in the masked silicon after the drive-in
+(1e5 right after the implant, substrate 4.4e14 cm-3):
+
+| Wet rate | Wet time (min) | Masking oxide (nm) | Boron (cm-3) |
+|---|---|---|---|
+| up to v0.47 | 52 / 58 / 65 / 75 | 633 / 673 / 716 / 775 | 5.5e13 / 4.1e9 / 4.5e9 / 6.8e12 |
+| fitted | 55 / 65 / 81 | 595 / 652 / 735 | 6.5e13 / 1.1e10 / 3.1e13 |
+
+It does not follow the oxide thickness, so it is numerical (the layers of the grown oxide are the first suspect; not looked into). The PMOS150 channel has 6e12 in the run above. The limit of the test went from
+1e10 to 1e11, because its one case moved from 4.5e9 to 1.05e10.
+
+**The bird's beak shrinks more than the field oxide.** 60 min wet at 1000 C, 20 nm pad, 100 nm nitride, no stress terms: field oxide 419 -> 367 nm (-12 %), at the nitride edge 356 -> 309 nm (-13 %),
+0.2 um under the nitride 177 -> 124 nm (-30 %), 0.4 um under it 50 -> 29 nm. The 3D code, which solves the oxidant transport on its own, shows the same: 52 -> 30 nm at 0.4 um. A smaller B with the same B/A
+means a lower oxidant diffusivity, and that shortens the reach under the pad.
+
 ### Limits
 
 - Stress reduces growth more than in `viscous`, and the difference grows with time: after 40 min with Vc=300 Vr=30 Vd=25, open field 245 against 318 nm,

@@ -144,7 +144,7 @@ Code: `process3d/oxidize.py`. Every substep is explicit geometry plus *linear* s
 | flat dry 1000 °C 60 min | 0.0492 µm (SUPREM-IV 1D 0.0482) |
 | moving boundary, B pile-down / P snowplow | Grove–Leistiko–Sah exact within 5 % (cell averages), dose to 1e-5 |
 | dry B 1e16 pile-down vs mesh/substeps | oxide dose 7.0–7.2e10 for h_if 0.1–2 nm, 8–19 substeps |
-| LOCOS, 20 nm pad, 100 nm nitride, wet 1000 °C 60 min | oxide thickness 0.6–1.4 µm within 2–10 % of SUPREM-IV 2D; edge 0.39 vs 0.36 µm (no stress retardation) |
+| LOCOS, 20 nm pad, 100 nm nitride, wet 1000 °C 60 min | oxide thickness 0.6–1.4 µm within 2–10 % of SUPREM-IV 2D; edge 0.34 vs 0.31 µm (no stress retardation; wet rate of 2026-12-28) |
 | OED, B 1e13 60 keV, dry 1000 °C 60 min | no OED = SUPREM `fermi` within 1 %; OED vs `two.dim` peak +6 %, tail −7…−13 % |
 
 Open: the SUPREM-IV dry pile-down reference itself moves 45 % with its oxide mesh (2 vs

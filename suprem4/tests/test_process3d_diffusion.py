@@ -84,7 +84,8 @@ def test_fermi_phosphorus_matches_suprem():
 
 # ----------------------------------------------------------------- oxidation
 def test_flat_deal_grove():
-    """Flat wet oxidation is exact Deal-Grove (SUPREM-IV 1D: 0.2546 um)."""
+    """Flat wet oxidation is exact Deal-Grove (SUPREM-IV 1D: 0.2271 um
+    with the wet rate of 2026-12-28 and grid.oxide=0.01; 0.2546 um before)."""
     st = flat_state()
     st.mesh.add_field("boron")[:] = 1e16
     oxidize(st, "weto2", lambda t: T1000, 1800.0, oed=False, **QUIET)
@@ -94,7 +95,7 @@ def test_flat_deal_grove():
     ks, x, top, _ = oxidizing_interface(st.stack)
     assert np.allclose(x, exact, rtol=1e-6), (x.min(), exact)
     assert np.allclose(top, SI_RATIO * exact, rtol=1e-6)
-    assert abs(exact / 0.2546 - 1) < 0.01
+    assert abs(exact / 0.2271 - 1) < 0.01
 
 
 def gls_exact(models, species, B, t, Cb):
@@ -161,12 +162,14 @@ def locos_state():
 
 def test_locos_birds_beak_matches_suprem():
     """20 nm pad, 100 nm nitride on x < 1, wet 1000 C 60 min. SUPREM-IV 2D (default
-    oxidation model) oxide thickness along x; the emulation has no fitted parameter."""
+    oxidation model) oxide thickness along x; the emulation has no fitted parameter.
+    The reference is SUPREM-IV with the wet rate of 2026-12-28 and SUPREM4_AUTO_REGRID=0; the rate before gave
+    0.0512, 0.0998, 0.1791, 0.2773, 0.3562, 0.4062 and 0.4172."""
     st, xc = locos_state()
     oxidize(st, "weto2", lambda t: T1000, 3600.0, oed=False, **QUIET)
     _, x, _, _ = oxidizing_interface(st.stack)
     x = x[:, 0]
-    suprem = {0.6: 0.0512, 0.7: 0.0998, 0.8: 0.1791, 0.9: 0.2773, 1.0: 0.3562, 1.2: 0.4062, 1.4: 0.4172}
+    suprem = {0.6: 0.0285, 0.7: 0.0564, 0.8: 0.1239, 0.9: 0.2230, 1.0: 0.3091, 1.2: 0.3583, 1.4: 0.3667}
     for xv, ref in suprem.items():
         got = np.interp(xv, xc, x)
         tol = 0.13 if xv < 0.65 else 0.10
