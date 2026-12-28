@@ -427,19 +427,20 @@ structure outfile=silicide.str
 #| ## Known differences
 #| - **2D vs W = 2.5 µm narrow-width shift.** UCB's W = 2.5 µm NMOS includes a +30 to +37 mV LOCOS narrow-width
 #|   `K3` threshold shift (and Fig. 12 is an additional +72 mV higher-VT die than UCB's own SPICE card). Against
-#|   the wide-device SPICE card (`K3 = 0`), 0.4 µm NMOS VT (`gm_max`) agrees within 9.9 mV RMS across VBS = 0 to −3 V
-#|   (−9 / +17 / −5 / 0 mV) with published Fair & Tsai (1978) boron segregation (`Seg.0 = 89.7, Seg.E = 0.64`),
+#|   the wide-device SPICE card (`K3 = 0`), 0.4 µm NMOS VT (`gm_max`) agrees within 11 mV RMS across VBS = 0 to −3 V
+#|   (−11 / +13 / −11 / −6 mV; run of 28 December 2026) with published Fair & Tsai (1978) boron segregation (`Seg.0 = 89.7, Seg.E = 0.64`),
 #|   published Slotboom/Klaassen `PolySi` BGN, and published Canali (1975) high-field velocity saturation.
 #| - **NMOS subthreshold slope vs SPICE card.** Simulation gives ~86 mV/dec at VBS = 0 (matching Table 8's 85 mV/dec
 #|   and Fig. 12/16's 86.6 mV/dec), whereas UCB's BSIM3 card sets `nfactor = 0` (78 mV/dec at 0.4 µm, 61 mV/dec at 1 µm).
-#|   At 0.4 µm, VD = 3.3 V subthreshold tracks the wide card closely while VD = 50 mV subthreshold sits ~20–38 mV low.
+#|   At 0.4 µm, VD = 3.3 V subthreshold tracks the wide card closely while VD = 50 mV subthreshold sits ~23–40 mV low.
 #| - **Gate C–V.** With `PolySi` BGN and Fair & Tsai `m = 0.16`, the 1 MHz C–V rms improves to 0.083 fF/µm² (residual
 #|   shifts −15 / −13 / +14 mV across accumulation / depletion / turn-on); the quasi-static curve plotted here omits
 #|   the 1 MHz lateral RC roll-off in the turn-on branch.
-#| - **PMOS body effect and series resistance.** At 0.4 µm, PMOS VT is within 2 mV at VBS = 0 and +3 / +11 / +37 mV at
-#|   VBS = 1 / 2 / 3 V; ID–VD matches Fig. 17 within ±4 % at VG = −2 to −4 V. The PMOS `contact_res` (370 Ω·µm a side)
+#| - **PMOS body effect and series resistance.** At 0.4 µm, PMOS VT is within 2 mV of the wide card at VBS = 0 and +5 / +15 / +45 mV at
+#|   VBS = 1 / 2 / 3 V; ID–VD is on average 1 to 6 % above Fig. 17 at VG = −2 to −4 V. The PMOS `contact_res` (370 Ω·µm a side)
 #|   is fitted; the measured contact resistance is ~40 Ω·µm.
 #| - **Profiles.** The p-well holds ~25–35 % more boron than SRP from 0.12–1.5 µm (surface 0–0.12 µm has a known UCB SRP
 #|   artifact; UCB C–V gives 2.1×10¹⁷). The P⁺ S/D profile has a ~2.2× shoulder at 85–120 nm.
+#| - **Field oxide.** 560 nm as grown against 520 nm measured, with the wet oxidation rate fitted to RIT oxides in v0.48.
 #| - **Not simulated:** PSG densification (900 °C 10 s, ~1 nm of dopant motion), contacts and metal.
 quit
