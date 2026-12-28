@@ -1,11 +1,27 @@
 # What's New
 
-## Bird's Beak TCAD v0.48
+## Bird's Beak TCAD v0.49
 
-Released on 28 December 2026.
+Released on 28 December 2026. It includes v0.48, which was not released separately.
 
 !!! warning "Update with the full installation"
-    Run `./install.sh`, not `./install.sh --update`. SUPREM-IV and its default parameters changed, and `--update` keeps the installed simulators. Your projects and settings stay, but saved runs become stale and run again. With Docker, the new image is enough.
+    Run `./install.sh`, not `./install.sh --update`. SUPREM-IV changed (in v0.48 its default parameters too), and `--update` keeps the installed simulators. Your projects and settings stay, but saved runs become stale and run again. With Docker, the new image is enough.
+
+- **SUPREM-IV is about 2 to 3 times as fast**, with the same models and parameters. Computing time of whole process flows on one core of a laptop:
+
+    | Process flow | v0.48 | v0.49 |
+    |---|---|---|
+    | UCB CMOS161, 1D PMOS source/drain | 52 s | 18 s |
+    | UCB CMOS161 NMOS, 0.4 µm | 14 min | 7 min |
+    | RIT Sub-CMOS NMOS, 2 µm | 29 min | 15 min |
+
+    The electrical tests in Genius take as long as before.
+
+- **Results change slightly.** From the same mesh, doping profiles agree with v0.48 within 0.5 %. After an oxidation the mesh itself can come out differently, and then profiles move more: by up to 16 nm in the UCB CMOS161 NMOS, where v0.48 moves by up to 10 nm with another version of its math library.
+- **Not compared yet:** threshold voltages and currents. The example reports and the website still show the v0.48 runs.
+- **Docker:** this is the last version also published under the old image name `open_tcad`. The new name is `ghcr.io/cnassar82/birdsbeak-tcad`.
+
+## Bird's Beak TCAD v0.48
 
 ### Results that change
 

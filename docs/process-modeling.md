@@ -69,7 +69,7 @@ For practical guidance on sizing grids, node budgets, `regrid` vs. `keep.grid`, 
 - **Furnace gas flows (new):** Instead of naming one ambient, give the flows `f.o2=`, `f.h2=`, `f.steam=`, `f.n2=`, `f.ar=` and `f.hcl=` (any consistent unit). The oxidant partial pressure follows from them, including pyrogenic steam ($2\,\text{H}_2 + \text{O}_2 \to 2\,\text{H}_2\text{O}$), and HCl sets the chlorine-enhanced oxidation; `pressure=` is then the total pressure.
 - **Solid-source predeposition (new):** `diffuse … boron gas.conc=7.5e19` holds the exposed silicon at a fixed surface concentration during the step, and `diffuse … phosphorus solid.sol` at the dopant's solid solubility: planar boron-nitride and phosphorus sources, or gas-phase predeposition. An oxidizing step after an inert predeposition works as in a real furnace.
 - **Low-temperature skip:** Diffusion is not solved in inert anneals below `SUPREM4_MIN_DIFFUSION_TEMP` (default `700 °C`, **Settings**): the dopants would not move, and the models underflow at sinter temperatures. Time still passes, and solid-phase regrowth and low-temperature activation still run (a 600 °C SPER activation works). Oxidations and predepositions are always solved.
-- **Solver:** The coupled diffusion system is solved with UMFPACK (AMD ordering, OpenMP assembly) and log-space concentration transfer between meshes.
+- **Solver:** The coupled diffusion system is solved with a sparse solver that keeps one dense block per mesh node (AMD ordering, OpenMP assembly); UMFPACK takes over where that does not reach its accuracy. Concentrations move between meshes in log space.
 
 ## Thermal Oxidation
 

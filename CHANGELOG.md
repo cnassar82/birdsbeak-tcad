@@ -2,7 +2,29 @@
 
 All notable changes in Bird's Beak TCAD (Open TCAD up to v0.46) relative to upstream **SUPREM-IV.GS (9433)** and **Genius Open-Source Edition (1.7.4)**.
 
-## [0.48.0] — 2026-12-28
+## [0.49.0] — 2026-12-28
+
+Includes v0.48, which was not released separately.
+
+**Updating from v0.47 or v0.48 needs the full `./install.sh`, not `./install.sh --update`:** SUPREM-IV changed, and `--update` keeps the installed simulators. Saved runs become stale with the new simulator, and their wafers run again. With Docker, the new image is enough.
+
+- **SUPREM-IV is about 2 to 3 times as fast on one core**, with the same models and parameters. Genius did not change, so the electrical tests take as long as before.
+  - CPU time of whole process flows against v0.48 (i5-1135G7, one core): UCB CMOS161 1D PMOS source/drain 18 s in place of 52, UCB CMOS161 NMOS (L = 0.4 µm) 430 s in place of 839, RIT Sub-CMOS NMOS (L = 2 µm) 923 s in place of 1721.
+  - Diffusion: a new sparse solver with one dense block per mesh node (`math/block_lu.c`), which uses the factors of the last Newton iteration again while that converges quickly. The oxide flow uses it too. A system it cannot solve to its accuracy goes to UMFPACK, as before.
+  - The flux of a dopant along a mesh edge is computed once, not again for the point defects.
+  - Geometry core: faster point search and edge flips. The mesh goes to the core and back as binary numbers in place of text.
+  - For comparison, the environment variables `SUPREM4_DIFF_SOLVER=umfpack`, `SUPREM4_FE_SOLVER=umfpack` and `SUPREM4_CORE_TEXT=1` bring back the earlier solvers and the text.
+- **Results change slightly.** From the same mesh, the doping profiles after the source/drain anneal of RIT Sub-CMOS agree with v0.48 within 0.5 %. A whole flow can differ more, because a different last digit gives a different mesh after an oxidation.
+  - UCB CMOS161 NMOS, whole flow: the profiles move by up to 16 nm. v0.48 itself moves by up to 10 nm with another version of its math library.
+  - RIT Sub-CMOS NMOS, whole flow: 2 to 10 % in the median. In one place, the phosphorus tail near 1e15 cm⁻³ at 650 nm depth, the two differ 14 times: the spacer etch made another mesh there.
+  - An oxide sealed under nitride: the oxidant in it now stays as it is. The earlier solver returned a wrong value there and went on in tiny time steps.
+  - **Threshold voltages and currents were not compared with v0.48, and the example reports and the website are still from v0.48.**
+- **Diagnostic switches:** `SUPREM4_DIAG_LIVE_TRIANGLES` and `SUPREM4_DEPOSIT_DUMP` are off with `0`, `off` or an empty value. Before, any value switched them on.
+- **Tests:** `run_block_lu.sh` (accuracy, and refusal of values that are not finite) and `run_mesh_handover.py` (binary mesh against text, damaged files).
+- **Docker:** v0.49 is the last version also published under the old image name `open_tcad`.
+- Measurements, checks and what was tried: `suprem4/doc/solver_speed_20261228.md`.
+
+## [0.48.0] — 2026-12-28 (not released separately)
 
 **Updating from v0.47 needs the full `./install.sh`, not `./install.sh --update`:** SUPREM-IV and its default parameters changed, and `--update` keeps the installed simulators. Saved runs become stale with the new simulator, and their wafers run again. With Docker, the new image is enough.
 
