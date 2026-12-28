@@ -1,13 +1,14 @@
-# Five-stream dopant diffusion and implant-damage physics (Open_TCAD, calibrated 2026-12-27).
+# Five-stream dopant diffusion and implant-damage physics (Bird's Beak TCAD, fitted 2026-12-27 and -28).
 # Use in a deck after 'initialize' and after any other model file:
-#     source <Open_TCAD>/suprem4/data/models/five_stream.mod
+#     source <birdsbeak-tcad>/suprem4/data/models/five_stream.mod
 # Uses physical plus.n=1 for all implants (no per-implant plus.n=0.058 or plus.n=0 hacks).
 #
 # Opt-in: nothing loads this file by itself, and the two.dim and fermi flows are byte-identical
 # to release/v0.47.  Do not switch back to two.dim later in the same deck: the cards below stay
 # in force for subsequent diffuse steps.
 #
-# Physics calibrated jointly against UCB CMOS161 & CMOS180 1D SRP (all 8 columns: nch, pch, nsd, psd,
+# Experimental, not calibrated: on UCB CMOS161 the PMOS threshold and current are worse than with two.dim.
+# Fitted jointly to UCB CMOS161 & CMOS180 1D SRP (all 8 columns: nch, pch, nsd, psd,
 # both surface 50-130 nm and deep tail/well 130-2000 nm), Keys 2001 (P 1e14 40 keV, 750 C), and
 # Michel 1987 (14 boron TED anneals, 800-1000 C):
 #   - Reversible {311} clusters (s311, Stolk 1997) + connected-pocket Type-I / Type-II EOR
@@ -58,7 +59,7 @@ phosphorus silicon trap.max=1.4e14 trap.h.0=0.715 trap.h.E=1.75 trap.r.0=4.0e-3 
 # Phosphorus-interstitial clusters (PICs; Keys 2001 C_enh with Ea = 0.90 eV, tau(1050 C) = 25 s)
 phosphorus silicon pcl.ac=4.5e-8 pcl.fac=1.0 pcl.c0=1.8e23 pcl.cE=0.90 pcl.tau.0=1.4665e-14 pcl.tau.E=4.0 pcl.n=0.5 pcl.mmax=0.0
 
-# Boron: calibrated diffusivity, transient activation, and BICs with high-T dissolution (tau(1050 C) = 0.55 s, Ea = 4.5 eV).
+# Boron: fitted diffusivity, transient activation, and BICs with high-T dissolution (tau(1050 C) = 0.55 s, Ea = 4.5 eV).
 # act.tau.0 was fitted 2026-12-28 to the CMOS180 P+ SRP alone (3e15 20 keV, 1050 C 5 s); the CMOS161 P+ SRP is a blind check.
 # With this act.tau.0 the P+ SRP no longer depends on the cl.* values, so it does not test them.
 boron silicon Dix.0=0.347 Dix.E=3.46 Dip.0=0.41 Dip.E=3.46

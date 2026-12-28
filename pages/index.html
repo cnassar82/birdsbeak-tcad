@@ -130,7 +130,7 @@
     <p class="kicker">Open-source process and device simulation</p>
     <h1>SUPREM is <span>back.</span></h1>
     <p class="tag">Bird's Beak TCAD revives Stanford's classic SUPREM-IV.GS process simulator as a modern 64-bit process and device simulation suite.</p>
-    <p>Draw a transistor in a GDS layout and write the fab process once. The <b>Wafer Fab</b> (<code>tcad-fab</code>)
+    <p>Draw a transistor in the browser's layout editor and write the fab process once. The <b>Wafer Fab</b> (<code>tcad-fab</code>)
        browser GUI runs SUPREM across CPU cores to build each device's cross-section (with experimental <b>2.5D</b> and
        <b>3D</b> support), then solves its I–V and C–V curves in Genius. Every calibration is checked against public
        process flows and measured silicon, and the parts that do not match yet are listed too.</p>
@@ -142,7 +142,7 @@
     <div class="facts">
       <div><b>1977</b>first SUPREM, Stanford</div>
       <div><b>1993</b>SUPREM-IV.GS, the last major Stanford version</div>
-      <div><b>2026</b>Bird's Beak TCAD v0.47</div>
+      <div><b>2026</b>Bird's Beak TCAD v0.48</div>
     </div>
   </div>
 </header>
@@ -189,10 +189,15 @@
       <figcaption><b>Berkeley's CMOS161 in the Wafer Fab:</b> the process recipe on the left, nine devices sharing their
         steps in the wafer flow, and one transistor's cross-section, transfer curves and extracted values.</figcaption>
     </figure>
+    <figure class="screenshot">
+      <img src="img/layout_editor.png" alt="Layout editor of the Wafer Fab: the masks of a CMOS161 transistor with the gate selected and its corners listed" loading="lazy">
+      <figcaption><b>New in v0.48, the layout editor:</b> draw the masks in the same page, or change those of a GDS file.
+        The red line is the cut that SUPREM simulates; here the gate of Berkeley's 0.4 µm NMOS is selected.</figcaption>
+    </figure>
     <div class="grid">
       <div class="card">
-        <h3>GDS layouts &amp; cuts</h3>
-        <p>Open a GDS cell, draw 1D, 2D, 2.5D, or 3D device cuts interactively, and generate every transistor from one shared process deck.</p>
+        <h3>Layout editor &amp; device cuts</h3>
+        <p>Draw the masks in the page or open your own GDS file, place 1D, 2D, 2.5D, or 3D device cuts on it, and build every transistor from one shared process deck.</p>
       </div>
       <div class="card">
         <h3>Live DOE split tree</h3>
@@ -231,6 +236,8 @@
           <li>Transient enhanced diffusion with {311} defects and boron clusters, plus temperature-adaptive ramp stepping.</li>
           <li>Dual-Pearson implant tables with tilt, SRIM damage, amorphization and solid-phase regrowth.</li>
           <li>Interface trapping of boron and phosphorus, polysilicon activation, and solid-source predeposition.</li>
+          <li>Wet oxidation rates fitted to oxides measured at RIT.</li>
+          <li>Two optional models, experimental and not calibrated: dopant–defect pair diffusion and diffuse-interface oxidation.</li>
         </ul>
       </div>
       <div class="card">
@@ -414,7 +421,7 @@
 
 <section id="process3d">
   <div class="wrap">
-    <p class="kicker">New in v0.4 · Experimental</p>
+    <p class="kicker">Experimental</p>
     <h2>2.5D and 3D: width effects and full-device simulation</h2>
     <p class="lead">Bird's Beak TCAD supports two ways to bring the third dimension into device simulation from the same
       process deck and GDS layout: <b>2.5D extrusion</b> (fast narrow-width modeling) and <b>full 3D process simulation</b>

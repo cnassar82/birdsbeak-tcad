@@ -32,6 +32,10 @@ A mask deck runs one case per **device**: a GDS cell and either a **1D point** (
 
 **Layout…** (DOE panel) or **Edit layout…** (Devices) opens the GDS file of the deck's devices: its cells and layers on the left, the drawing in the middle, and the numbers of what is selected on the right. The devices' cuts, points and windows are drawn in red.
 
+![Layout editor with the gate of the UCB CMOS161 NMOS selected](images/layout-editor.png)
+
+*The 0.4 µm NMOS of UCB CMOS161 with its gate selected. The masks that cover the whole cell are hidden.*
+
 - **Tools:** Select (V), Rectangle (R), Polygon (P), Label (T) and Ruler (M). New shapes go on the layer that is marked in the list; its checkbox hides a layer. Everything you draw or drag lands on the **Grid**.
 - **Select:** click a shape; click again for the one under it; Shift+click adds. Drag the selection to move it, or an edge or corner of a single shape to stretch it. A drag that starts elsewhere selects everything inside the box. A double click on an edge adds a corner.
 - **Exact sizes:** type them on the right. **Width X** and **Height Y** change a rectangle about its centre, so a gate length is one number.

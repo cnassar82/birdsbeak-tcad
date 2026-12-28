@@ -78,7 +78,8 @@ For practical guidance on sizing grids, node budgets, `regrid` vs. `keep.grid`, 
   - `vertical` — fast 1D-vertical oxide expansion (planar gate and re-oxidation steps).
   - `compress` / `viscous` — 2D mechanical flow that forms the LOCOS bird's beak. On nitride-masked LOCOS steps, `oxide stress.dep=false` improves the convergence of the viscous solver while keeping the bird's beak.
   - `erfc` — analytical approximation only; do not use it for masked LOCOS (it ignores nitride masks).
-- Polysilicon oxidizes only with `method compress`. With the other models, only silicon grows oxide in a re-oxidation step.
+  - `eta` *(experimental, 2D only)* — silicon turns into oxide inside a thin layer that moves with the front.
+- Polysilicon oxidizes only with `method compress` and `method eta`. With the other models, only silicon grows oxide in a re-oxidation step.
 
 [Diffusion and Oxidation Models](diffusion-oxidation-models.md) compares the models, with their equations and realistic parameter ranges.
 
@@ -88,7 +89,7 @@ Depositing titanium (`deposit titanium thick=0.03`) and annealing (`diffuse time
 
 ## Point Defects, TED, Activation, and Interface Trapping
 
-- **Diffusion models:** `method fermi` (equilibrium point defects), `method two.dim` / `full.cpl` (coupled interstitial/vacancy diffusion with oxidation-enhanced diffusion) and `method steady` (steady-state point defects, no TED). See [Diffusion and Oxidation Models](diffusion-oxidation-models.md#diffusion-models).
+- **Diffusion models:** `method fermi` (equilibrium point defects), `method two.dim` / `full.cpl` (coupled interstitial/vacancy diffusion with oxidation-enhanced diffusion) and `method steady` (steady-state point defects, no TED). `method five.stream` *(experimental)* solves the dopant–defect pairs as species of their own. See [Diffusion and Oxidation Models](diffusion-oxidation-models.md#diffusion-models).
 - **Reversible `{311}` TED:** On `interstitial` (`s311.0`, `s311.E`, `s311.rc`, or first-order `k311.0`, `k311.E`), paired with `implant plus.n=... i311.thr=...`. For boron, load the fitted settings in `suprem4/data/models/ted_boron.mod` ([Turning On TED](diffusion-oxidation-models.md#turning-on-ted)).
 - **Boron–interstitial clusters (BIC):** On `boron` (`cl.ac`, `cl.fac`, `cl.n`, `cl.mmax`, `cl.sh`, `cl.kex`).
 - **Activation kinetics:** `act.tau.0`, `act.tau.E` and `act.thresh` on `boron`, `phosphorus`, `arsenic` and `antimony` relax high-concentration active doping toward solid solubility during short RTAs.

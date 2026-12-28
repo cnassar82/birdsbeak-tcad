@@ -1,5 +1,30 @@
 # What's New
 
+## Bird's Beak TCAD v0.48
+
+Released on 28 December 2026.
+
+!!! warning "Update with the full installation"
+    Run `./install.sh`, not `./install.sh --update`. SUPREM-IV and its default parameters changed, and `--update` keeps the installed simulators. Your projects and settings stay, but saved runs become stale and run again. With Docker, the new image is enough.
+
+### Results that change
+
+- **Wet oxides are thinner.** The wet oxidation rate at 1000 and 1100 °C is now fitted to oxides measured at RIT, which came out 9 to 17 % too thick before. The field oxide of UCB CMOS161, which was not part of the fit, is 8 % too thick instead of 25 %.
+- **The bird's beak is shorter** for the same reason, by more than the field oxide is thinner.
+- **Transistors change little:** thresholds by up to 8 mV in UCB CMOS161 at 0.4 µm, and by 1 to 3 mV in RIT Sub-CMOS and PMOS150. The manual has [the numbers and a line that brings the old rate back](diffusion-oxidation-models.md#how-fast-oxide-grows).
+- **1D runs:** `etch oxide dry` and `etch oxide isotropic` now remove the oxide. They did nothing before, without a message.
+
+### Wafer Fab
+
+- **Layout editor:** draw and edit the masks in the browser. **Layout…** in the DOE panel opens the GDS file of a deck, with its layers, cells and device cuts. See [Layout editor](wafer-fab.md#layout-editor).
+- **New project…** asks one thing: a new layout, or your own GDS file. A new layout starts with an NMOS transistor, its process, and three devices ready to run. It replaces the 1D and plain 2D templates; projects made from them still work. [Getting Started](getting-started.md) uses it.
+- **RIT Sub-CMOS runs faster:** all four transistors take 2 h 47 min on a GitHub runner instead of 4 h 2 min, with the same results.
+
+### Experimental process models
+
+- **`method five.stream`** solves dopant–defect pairs, dislocation loops and dopant clusters. **`method eta`** oxidizes inside a thin moving layer, polysilicon too.
+- Both are off by default and **not calibrated**. On UCB CMOS161, `five.stream` is slightly better than the default for the NMOS and worse for the PMOS. See [Experimental Models](diffusion-oxidation-models.md#experimental-models).
+
 ## Bird's Beak TCAD v0.47
 
 Released on 26 December 2026. It includes v0.46, which was not released separately.

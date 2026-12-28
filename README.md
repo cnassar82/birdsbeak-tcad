@@ -7,7 +7,7 @@
 
 **Bird's Beak TCAD** is an open-source semiconductor process and device simulation suite. Its main interface is **Bird's Beak TCAD Wafer Fab** (`tcad-fab`), a browser GUI that connects a 64-bit **SUPREM-IV** process simulator with the **Genius** finite-volume device simulator.
 
-Define a process once with a GDS layout and a single mask-driven deck, simulate every transistor and test structure in parallel, run I–V and quasi-static C–V sweeps, extract parameters (*V*<sub>t</sub>, *S*, DIBL, γ, *I*<sub>on</sub>/*I*<sub>off</sub>, *R*<sub>s</sub>, *X*<sub>j</sub>, *t*<sub>ox</sub>), and generate self-contained HTML reports comparing your runs against measured data.
+Draw the masks in the browser or bring your own GDS layout, define the process once in a single mask-driven deck, simulate every transistor and test structure in parallel, run I–V and quasi-static C–V sweeps, extract parameters (*V*<sub>t</sub>, *S*, DIBL, γ, *I*<sub>on</sub>/*I*<sub>off</sub>, *R*<sub>s</sub>, *X*<sub>j</sub>, *t*<sub>ox</sub>), and generate self-contained HTML reports comparing your runs against measured data.
 
 It is named after the bird's beak, the tapered edge of the oxide that LOCOS isolation grows under its nitride mask. Up to v0.46 it was called **Open TCAD**.
 
@@ -50,8 +50,8 @@ See [INSTALL.md](INSTALL.md) for full details, manual build steps, and troublesh
 ### First run in Wafer Fab (`tcad-fab`)
 
 1. Launch **Bird's Beak TCAD Wafer Fab** (`tcad-fab` or from your desktop application menu).
-2. Click **Examples…** and open one of the shipped technology projects (for example, **RIT Advanced CMOS 2014** or **UCB CMOS 161**).
-3. Click **Devices…** in the DOE panel to inspect the GDS cells and 1D points, 2D cuts, 2.5D devices *(experimental)*, or 3D windows *(experimental)*.
+2. Click **New project…** for a small NMOS process with its layout, ready to run in a few minutes, or **Examples…** for one of the shipped technology projects (for example, **UCB CMOS 161**).
+3. Click **Layout…** in the DOE panel to draw and edit the masks, and **Devices…** to inspect the GDS cells and 1D points, 2D cuts, 2.5D devices *(experimental)*, or 3D windows *(experimental)*.
 4. Set **Workers** in the DOE panel to run wafers and tests in parallel across CPU cores, then click **▶ Run wafers**.
 5. Click finished nodes to inspect structures in the docked Viewer, or switch to **Results** to view deck checks and extracted electrical metrics.
 
@@ -88,12 +88,12 @@ Thirteen mask-driven process decks ship in `decks/examples.json` (`process.in` +
 
 ## Key Capabilities
 
-- **Bird's Beak TCAD Wafer Fab (`tcad-fab`):** Browser GUI showing your process deck as editable cells next to a live DOE split tree. Includes **Process Wizards**, a GDS **Devices…** editor (1D points, 2D cuts, and experimental 2.5D/3D devices), an **Electrical** test editor, a docked 2D/3D **Viewer** (with current and E-field vector overlays), cross-wafer comparison, a **Results** table with CSV export, and an **HTML Report** generator. Completed nodes are cached on disk and restart cleanly at DOE splits.
+- **Bird's Beak TCAD Wafer Fab (`tcad-fab`):** Browser GUI showing your process deck as editable cells next to a live DOE split tree. Includes **Process Wizards**, a GDS **layout editor**, a **Devices…** editor (1D points, 2D cuts, and experimental 2.5D/3D devices), an **Electrical** test editor, a docked 2D/3D **Viewer** (with current and E-field vector overlays), cross-wafer comparison, a **Results** table with CSV export, and an **HTML Report** generator. Completed nodes are cached on disk and restart cleanly at DOE splits.
 - **Parallel Execution:** Set **Workers** per deck (bounded by a shared cross-deck slot limit defaulting to your CPU core count) to run SUPREM-IV segments and Genius tests across cores. Heavy 3D jobs have their own concurrency limit (`fab_slots_3d`, default `1`).
 - **2.5D & 3D Simulation *(experimental)*:**
   - **2.5D:** Extrude a 2D cut into a 3D device mesh (either uniform or shaped across the width by orthogonal width cuts for bird's beak and narrow-width effects) and solve it in 3D Genius.
   - **3D:** Run a rectangular GDS window directly through `process3d`, mesh it for Genius, and run 3D electrical tests.
-- **Modernized 64-bit SUPREM-IV:** New C++ geometry and meshing core (`CDT` + `Mmg2d`), node-budget coarsening (`method max.points=...`), thin-film mesh preservation, and an AMD + UMFPACK finite-element solver. Physics updates include continuous `diffuse` temperature ramps (`t.final`, `t.rate`, `max.dtemp`), dual-Pearson and tilted implants, reversible `{311}` TED, activation kinetics (`act.tau.0/E`, `act.poly`), P/B interface trapping, implant damage with amorphization and SPER, solid-source predeposition, furnace gas flows, titanium salicide, and calibrated 2026 defaults (`calibrated_2026.mod`).
+- **Modernized 64-bit SUPREM-IV:** New C++ geometry and meshing core (`CDT` + `Mmg2d`), node-budget coarsening (`method max.points=...`), thin-film mesh preservation, and an AMD + UMFPACK finite-element solver. Physics updates include continuous `diffuse` temperature ramps (`t.final`, `t.rate`, `max.dtemp`), dual-Pearson and tilted implants, reversible `{311}` TED, activation kinetics (`act.tau.0/E`, `act.poly`), P/B interface trapping, implant damage with amorphization and SPER, solid-source predeposition, furnace gas flows, titanium salicide, and calibrated 2026 defaults (`calibrated_2026.mod`). Two experimental, uncalibrated models are optional: dopant–defect pair diffusion (`method five.stream`) and diffuse-interface oxidation (`method eta`).
 - **Modernized Genius:** Compiles cleanly on current Linux (PETSc 3.24+, OpenMPI, CGNS 4.5, GCC 15) with a built-in native `.vtu` writer (no VTK 5.8 needed), calibrated IALM inversion-layer mobility, and corrected van Dort quantum-mechanical threshold shift. The Wafer Fab drives MOSFET (*I*<sub>D</sub>–*V*<sub>G</sub>, *I*<sub>D</sub>–*V*<sub>D</sub>, *BV*<sub>DSS</sub>), MOS capacitor (quasi-static *C*–*V*), and bipolar (Gummel, *I*<sub>C</sub>–*V*<sub>CE</sub>) sweeps with automatic parameter extraction.
 
 ---

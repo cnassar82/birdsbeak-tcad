@@ -1,6 +1,6 @@
 # Diffusion and Oxidation Models
 
-SUPREM-IV has four models for how dopants diffuse and seven for how oxide grows. This page explains what each one solves, when to use it, and what range its parameters can realistically have. The dopant diffusivities themselves are on the [Calibration Parameters](calibration-parameters.md) page.
+SUPREM-IV has four models for how dopants diffuse and seven for how oxide grows, plus one [experimental model](#experimental-models) of each kind. This page explains what each one solves, when to use it, and what range its parameters can realistically have. The dopant diffusivities themselves are on the [Calibration Parameters](calibration-parameters.md) page.
 
 You choose both with the `method` card, one option of each kind:
 
@@ -19,7 +19,7 @@ The choice stays active until another `method` card changes it. Without one, SUP
 | Short anneal after an implant | `two.dim` with `plus.n` on the implant | Implant damage speeds up diffusion |
 | Gate, pad or screen oxide on a flat surface | `vertical` | Growth is one-dimensional |
 | LOCOS, trench liner | `viscous` | Oxide flows around the corner |
-| Oxide on polysilicon (gate reoxidation) | `compress` | The only model that oxidizes polysilicon |
+| Oxide on polysilicon (gate reoxidation) | `compress` | The only standard model that oxidizes polysilicon |
 
 As on the calibration page, a **hard limit** is where the model or the physics breaks, and a **realistic range** is the span of published values and simulator defaults. A dagger (†) marks an engineering estimate.
 
@@ -72,11 +72,11 @@ These 1D runs show how far boron reaches, measured at 10¹⁷ cm⁻³:
 |---|---|---|---|
 | As implanted | 256 nm | 256 nm | 196 nm |
 | `fermi` | 319 nm | 319 nm | 196 nm |
-| `two.dim` | 319 nm | 342 nm | 725 nm |
+| `two.dim` | 319 nm | 384 nm | 725 nm |
 | `steady` | 319 nm | stopped with an error | 196 nm |
-| `full.cpl` | 319 nm | 342 nm | 745 nm |
+| `full.cpl` | 319 nm | 384 nm | 745 nm |
 
-The first two columns use 10¹³ cm⁻² at 50 keV, and the last uses 10¹⁴ cm⁻² at 30 keV, both with `pearson`.
+The first two columns use 10¹³ cm⁻² at 50 keV, and the last uses 10¹⁴ cm⁻² at 30 keV, both with `pearson`. Depths are measured from the original silicon surface.
 
 - **In an inert anneal all four agree**, so `fermi` is enough.
 - **During oxidation** `two.dim` adds the OED that `fermi` misses.
@@ -123,7 +123,7 @@ Below that dose they are free from the start. Two optional models refine this:
 
     These runs start from the measured as-implanted profile. If you simulate the implant, use `dualpearson`, which includes the channeling tail: it gives a 123 nm shift for the 800 °C anneal, against 119 nm measured. Plain `pearson` leaves the tail out and gives 213 nm.
 
-    These settings are for boron in inert anneals. They have not been checked during oxidation or for other dopants. The UCB CMOS161 deck uses the point-defect values from the LDD implant on, where every anneal is in nitrogen, and not before. They also weaken oxidation-enhanced diffusion (at 1000 °C in dry O₂, from 22 to 14 nm of extra boron depth in 30 min), which is why they are not the default. Do not use them in steps that oxidize.
+    These settings are for boron in inert anneals. They have not been checked during oxidation or for other dopants. The UCB CMOS161 deck uses the point-defect values from the LDD implant on, where every anneal is in nitrogen, and not before. They also weaken oxidation-enhanced diffusion (at 1000 °C in dry O₂, from 65 to 44 nm of extra boron depth in 30 min), which is why they are not the default. Do not use them in steps that oxidize.
 
 ### Point-Defect Parameters
 
@@ -163,9 +163,16 @@ One nanometre of silicon becomes 2.2 nm of oxide, so about 45 % of the oxide thi
 | <100> silicon at 1000 °C | $B$ | $B/A$ | Oxide after 60 min |
 |---|---|---|---|
 | Dry O₂ | 1.7 × 10⁻⁴ µm²/min | 7.5 × 10⁻⁴ µm/min | 48 nm |
-| Steam | 5.7 × 10⁻³ µm²/min | 1.3 × 10⁻² µm/min | 411 nm |
+| Steam | 3.9 × 10⁻³ µm²/min | 1.3 × 10⁻² µm/min | 358 nm |
 
-The simulator matches this equation within 1 % from 900 to 1100 °C, dry and wet.
+The simulator matches this equation within 1.5 % from 900 to 1100 °C, dry and wet.
+
+!!! note "Wet oxides are thinner since v0.48"
+    The default $B$ for steam above 950 °C was fitted to wet oxides measured at RIT at 1000 and 1100 °C (350, 353, 494 and 651 nm), which the old value made 9 to 17 % too thick. They are now within 2.5 %. Not used in the fit: RIT's 102 nm at 900 °C comes out 3 % too thin, and the 520 nm field oxide of UCB CMOS161 8 % too thick (25 % before). To get the old results back, put this after the `method` card:
+
+    ```text
+    oxide wet par.l.0=283.333 par.h.0=7.00 par.h.e=0.78
+    ```
 
 ### Growth-Rate Parameters
 
@@ -192,7 +199,7 @@ Three effects change the rate further, and are on by default:
 
 | Effect | Example from the simulator |
 |---|---|
-| **Heavy doping** speeds up $B/A$ (Ho and Plummer), mostly in n+ silicon and at low temperature | 20 min at 900 °C on 2 × 10²⁰ cm⁻³ phosphorus: 27 nm instead of 8.5 nm dry, 170 nm instead of 51 nm wet |
+| **Heavy doping** speeds up $B/A$ (Ho and Plummer), mostly in n+ silicon and at low temperature | 20 min at 900 °C on 2 × 10²⁰ cm⁻³ phosphorus: 27 nm instead of 9 nm dry, 164 nm instead of 52 nm wet |
 | **Partial pressure** of the oxidant, from `pressure=` or the gas flows | 10 % O₂ in N₂, 60 min at 1000 °C: 14 nm instead of 48 nm |
 | **Chlorine** in dry O₂, from `f.hcl=` | 3 % HCl, 60 min at 1000 °C: 62 nm instead of 48 nm |
 
@@ -211,16 +218,16 @@ This table compares them on a LOCOS edge: 60 min in steam at 1000 °C, with 20 n
 
 | Model | Field oxide | Oxide 0.1 µm under the mask | Oxide 0.2 µm under the mask | Run time |
 |---|---|---|---|---|
-| `vertical` | 420 nm | 275 nm | 177 nm | 16 s |
-| `compress` | 421 nm | 290 nm | 188 nm | 10 s |
-| `viscous` | 421 nm | 297 nm | 190 nm | 16 s |
-| `viscous` with stress | 420 nm | 207 nm | 129 nm | 73 s |
-| `erfc` | 431 nm | 86 nm | 43 nm | 8 s |
+| `vertical` | 368 nm | 223 nm | 124 nm | 7 s |
+| `compress` | 369 nm | 236 nm | 132 nm | 6 s |
+| `viscous` | 368 nm | 241 nm | 130 nm | 8 s |
+| `viscous` with stress | 369 nm | 152 nm | 82 nm | 38 s |
+| `erfc` | 369 nm | 66 nm | 33 nm | 5 s |
 
 - **The field oxide does not depend on the model**, so choose the model for the shape at the edges.
 - **Stress matters more than the flow model here.** The first three models give nearly the same bird's beak, and only stress makes it shorter.
 - **`erfc` and the other formulas do not see the nitride in your structure.** They take the mask edge from `oxide mask.edge=` and the starting thickness from `oxide initial=`. Use them for rough estimates only.
-- **`compress` is the only choice for poly.** After 20 min in steam at 900 °C it grew 72 nm on polysilicon. The others left the poly unchanged.
+- **`compress` is the only standard choice for poly.** After 20 min in steam at 900 °C it grew 69 nm on polysilicon. The others left the poly unchanged. The experimental [`eta`](#eta-diffuse-interface-oxidation) model oxidizes poly too.
 
 ### Stress During Oxidation
 
@@ -249,7 +256,7 @@ They are the reaction at the silicon surface, the diffusion of oxidant through t
 | `Dlim`, largest speed-up of diffusion in tension | 1.0 | ≥ 1 | 1.0 to 1.2 |
 | Oxide viscosity (`material oxide visc.0 visc.E`) at 1000 °C | 1.8 × 10¹⁴ poise wet, 6.4 × 10¹⁶ dry | > 0 | 10¹⁴ to 10¹⁵† wet, 10¹⁵ to 10¹⁷† dry |
 
-- **It is off by default**, and the LOCOS run took about four times as long with it on. The table above used `Vr=15 Vd=25`.
+- **It is off by default**, and the LOCOS run took about five times as long with it on. The table above used `Vr=15 Vd=25`.
 - **Fit `Vr` and `Vd` to a measured bird's beak** and keep `Vc` fixed. The published values for `Vr` and `Vd` differ from tool to tool because they absorb errors of the flow model.
 - The TSUPREM-4 defaults are `Vc=300 Vr=15 Vd=75 Vt=0`, with a limit of 1.2 [2].
 
@@ -262,6 +269,59 @@ These change accuracy and speed, not physics:
 | `grid.oxide` | 0.1 µm | Thickness of each new oxide layer. Use a quarter of the final oxide or less; the decks use 0.02 to 0.05 |
 | `oxide.rel` | 1e-6 | Tolerance of the `viscous` solver. The decks use 1e-2 for speed |
 | `oxide.gdt` | 0.25 | Largest time step, as a fraction of the time to grow one layer |
+
+## Experimental Models
+
+Two models follow the thesis of C. Hollauer [7]. They are off by default, **they are not calibrated**, and no example deck uses them. Use them to study the physics, not to predict a device.
+
+You choose them on the `method` card like the others, and you can use one without the other:
+
+```text
+method five.stream viscous
+method two.dim eta
+```
+
+### `five.stream`: Dopant–Defect Pairs
+
+The other models assume that dopants and defects pair up and come apart instantly. `five.stream` solves the pairs as species of their own, beside the dopant, the interstitials and the vacancies. That matters when the pairs are not at equilibrium, at high concentration and in short anneals. It also adds:
+
+- **Dislocation loops** (`interst silicon sloop.0=… loop.dmin=… loop.cmin=…`), which form where the implant damage was high and hold interstitials longer than {311} defects do.
+- **Phosphorus–interstitial clusters** (`phosphorus silicon pcl.ac=…`), and boron clusters that dissolve again (`boron silicon cl.tau.0=…`).
+
+With the default parameters it gives nearly the results of `two.dim`: 319, 384 and 701 nm in the table [above](#what-difference-it-makes). Its own parameters are in a file that you load after `initialize`. The file also switches the model on:
+
+```text
+source <birdsbeak-tcad>/suprem4/data/models/five_stream.mod
+```
+
+With the file the last value becomes 297 nm. Set `plus.n=1` on the implants, and do not switch back to `two.dim` later in the same deck, because the values of the file stay in force.
+
+| Compared with measurements | `two.dim` with the values of the UCB decks | `five.stream` with its file |
+|---|---|---|
+| UCB CMOS161 N+ source/drain profile, error factor (1.00 is perfect; used in the fit) | 1.48 | 1.33 |
+| UCB CMOS161 P+ source/drain profile, error factor (not used for the boron activation time) | 1.59 | 1.38 |
+| UCB CMOS161 P+ sheet resistance, about 80 Ω/sq measured | 76 Ω/sq | 105 Ω/sq |
+| PMOS threshold at 0.4 µm against UCB's SPICE card, no body bias | +2 mV | −26 mV |
+| PMOS drain current at 0.4 µm, 1 to 4 V gate | −4 to +8 % | +4 to +14 % |
+
+The NMOS thresholds at 0.4 and 1 µm come out 8 to 15 mV closer to the card. The PMOS is worse, so the example decks keep `two.dim`. The solver is also slower: the 1D runs of the table above took two to five times as long as with `two.dim`.
+
+### `eta`: Diffuse-Interface Oxidation
+
+In the other models silicon turns into oxide at a sharp line. In `eta` it does so inside a thin layer, 5 nm wide by default, where the oxidant diffuses, reacts and makes the material swell at the same time. The layer moves through a fine mesh of its own. The model runs in 2D only; 1D structures keep `vertical`.
+
+The growth rates are the ones above, so a flat wet oxide is the same within 1 %. On the LOCOS edge of the table [above](#how-the-oxide-moves):
+
+| Model | Field oxide | Oxide 0.1 µm under the mask | Oxide 0.2 µm under the mask | Run time |
+|---|---|---|---|---|
+| `eta` | 363 nm | 240 nm | 123 nm | 53 s |
+| `eta` with stress | 335 nm | 96 nm | 41 nm | 86 s |
+
+- **Polysilicon oxidizes too:** 68 nm in 20 min of steam at 900 °C, against 69 nm with `compress`.
+- **Stress slows the growth more than in `viscous`**, also in the open field, and the difference grows with time. Which of the two is closer to a real wafer is not known. Never set `Vr` or `Vd` without `Vc`.
+- **`layer.width`** on the `method` card is the width of the layer. Keep it below a quarter of the thinnest oxide between poly and silicon; a warning tells you when it is not.
+
+`suprem4/doc/hollauer_models_20261227.md` and `suprem4/doc/five_stream_audit_20261227.md` have all the checks, and the errors found in the printed equations.
 
 ## Which Models the Example Decks Use
 
@@ -286,3 +346,4 @@ The equations come from the simulator source code, and the simulated values from
 4. H. Z. Massoud, J. D. Plummer and E. A. Irene, "Thermal oxidation of silicon in dry oxygen," *J. Electrochem. Soc.* 132, 2685 (1985).
 5. S. Matsumoto et al., [Determination of diffusivities of Si self-diffusion and Si self-interstitials using isotopically enriched single- or multi-³⁰Si epitaxial layers](https://www.cambridge.org/core/journals/mrs-online-proceedings-library-archive/article/abs/determination-of-diffusivities-of-si-selfdiffusion-and-si-selfinterstitials-using-isotopically-enriched-singleor-multi30si-epitaxial-layers/004881138ACD51DE12621207B7D2700C), MRS Proceedings.
 6. C. P. Ho and J. D. Plummer, "Si/SiO₂ interface oxidation kinetics: a physical model for the influence of high substrate doping levels," *J. Electrochem. Soc.* 126, 1516 and 1523 (1979).
+7. C. Hollauer, [Modeling of Thermal Oxidation and Stress Effects](https://www.iue.tuwien.ac.at/phd/hollauer/), Ph.D. thesis, TU Wien (2007).

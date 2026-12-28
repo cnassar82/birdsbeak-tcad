@@ -2,7 +2,9 @@
 
 All notable changes in Bird's Beak TCAD (Open TCAD up to v0.46) relative to upstream **SUPREM-IV.GS (9433)** and **Genius Open-Source Edition (1.7.4)**.
 
-## [Unreleased]
+## [0.48.0] — 2026-12-28
+
+**Updating from v0.47 needs the full `./install.sh`, not `./install.sh --update`:** SUPREM-IV and its default parameters changed, and `--update` keeps the installed simulators. Saved runs become stale with the new simulator, and their wafers run again. With Docker, the new image is enough.
 
 - **Wet oxides are thinner: new default for the parabolic wet oxidation rate** (`oxide wet par.l.0=172.3 par.h.0=58.83 par.h.e=1.057` in `modelrc`, before 283.333, 7.00 and 0.78). It is fitted to wet oxides measured at RIT at 1000 and 1100 °C, which the old rate made 9 to 17 % too thick; they are now within 2.5 %. Not part of the fit: RIT at 900 °C is 3 % too thin, and the UCB CMOS161 field oxide 8 % too thick (before 25 %).
   - Field oxides: RIT Sub-CMOS 601 nm in place of 662 (target 600), UCB CMOS161 560 nm as grown in place of 652 (520 measured). The threshold voltages move by 1 to 2 mV in Sub-CMOS (L = 2 µm), 3 mV in PMOS150 and up to 8 mV in CMOS161 (L = 0.4 µm).
@@ -18,6 +20,8 @@ All notable changes in Bird's Beak TCAD (Open TCAD up to v0.46) relative to upst
   - Findings: `suprem4/doc/hollauer_models_20261227.md` and `suprem4/doc/five_stream_audit_20261227.md`.
 - **1D runs (`mode one.dim`): `etch oxide dry` and `etch oxide isotropic` remove the oxide now.** Up to v0.47 they did nothing, without a message.
 - **`decks/rit_npn1991` is deleted.** It was no longer an example since v0.47.0, where the deck can still be found.
+- **Tests on Linux and Windows:** `tests/gui/drive_new_project.py` makes a project in the browser, edits its layout, runs its 1D devices and opens a GDS file as a second project. It runs on every push, on Linux and in Edge on Windows. A second workflow, `native-install.yml`, tests the native installations: v0.47 upgraded on Ubuntu, and the WSL2 installer on Windows.
+- **Manual:** *Diffusion and Oxidation Models* describes the two experimental models. Its comparison tables were made again: the oxide thicknesses with the new wet rate, and the oxidation-enhanced diffusion with the defaults of v0.46, which the tables did not have yet.
 - **Examples… menu:** UCB CMOS180 and RIT 100 nm Advanced CMOS no longer give a reason for being unsupported.
 - **`rit_subcmos2014` runs faster:** the PMOS source/drain anneal takes 11 minutes instead of 70. The activation kinetics of boron (`act.tau`) counted boron that had just diffused in as inactive until the next time step, and the solver rejected most of its steps there. The deck now switches them off while the wafer heats up and stays at 1000 °C, where boron activates within about 14 s, and on again for the ramp down. The PMOS threshold and drive current move by less than 1 mV and 0.1 %; the NMOS does not change. All four transistors take 2 h 47 min on a GitHub runner instead of 4 h 2 min, and the report is from that run.
 

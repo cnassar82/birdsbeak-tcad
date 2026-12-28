@@ -7,7 +7,7 @@
 ## What You Can Do
 
 - Build 1D and 2D fabrication decks with interactive **Process Wizards** and cell-by-cell or full-file editing inside **Wafer Fab (`tcad-fab`)**.
-- Define a technology once in a single **mask-driven process deck** (`process.in`) linked to a GDSII layout, then simulate 1D points, 2D cuts, **2.5D extruded/joined devices *(experimental)***, and **3D windows *(experimental)*** from that one file.
+- Draw the masks in the **layout editor**, or bring your own GDSII file. Define the technology once in a single **mask-driven process deck** (`process.in`) linked to that layout, then simulate 1D points, 2D cuts, **2.5D extruded/joined devices *(experimental)***, and **3D windows *(experimental)*** from that one file.
 - Simulate CMOS, bipolar, and thin-film processes: thermal oxidation and LOCOS, analytical and tilted implants with damage, amorphization and solid-phase regrowth, furnace ramps and gas flows, solid-source predeposition, transient-enhanced diffusion, deposition, etching, CMP, and salicide.
 - Run multi-factor **Design of Experiments (DOE)** studies on a live **wafer-flow split tree** with per-node caching and restarts at splits, running wafers and electrical tests in **parallel across multiple CPU cores** (**Workers** per deck and a shared cross-deck limit).
 - Inspect every process checkpoint in the docked 2D/3D **Viewer** (`.str`, `.vtu`, TIF) with current and E-field vector overlays, compare wafers side by side, check extracted electrical metrics in the **Results** table (with CSV export), and generate self-contained **HTML reports** right from Wafer Fab.
@@ -36,5 +36,5 @@
 
 1. Install Bird's Beak TCAD via Docker or `./install.sh` — see [Installation](installation.md).
 2. Read the [Wafer Fab (`tcad-fab`) Guide](wafer-fab.md) for the new browser GUI, including multiprocessor runs and experimental 2.5D/3D workflows.
-3. Follow [Getting Started](getting-started.md) to run your first 1D process, 2D LOCOS step, and full CMOS mask-deck project.
+3. Follow [Getting Started](getting-started.md) to make and run a first transistor, grow a LOCOS field oxide, and run a full CMOS example project.
 4. Explore the shipped technology projects and their reports in [Example Flows](examples.md).

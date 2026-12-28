@@ -13,7 +13,7 @@ Start **Bird's Beak TCAD Wafer Fab** from your application menu, run `~/birdsbea
    - `nmos`: the transistor, a 2D cut from source to drain.
    - `gate_cap`: the gate capacitor, a 1D point in the middle of the gate.
    - `drain_diode`: the drain junction, a 1D point in the drain.
-3. Click **▶ Run wafers**. The two 1D devices finish within seconds; the transistor takes a few minutes with its electrical tests.
+3. Click **▶ Run wafers**. The two 1D devices take a minute or two; the transistor takes a few minutes more with its electrical tests.
 4. Click a finished node in the wafer tree to inspect the structure in the docked **Viewer**. Use **Cut / Line** for a vertical doping profile, and open **Results** for the threshold voltage, the C–V values and the diode current.
 5. Change something and run again: type `5e11, 1e12, 2e12` for `vt_dose` under **Factors** to run three threshold implants, or click **Layout…**, select the gate and type a new **Width X**.
 
