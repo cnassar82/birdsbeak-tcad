@@ -22,6 +22,7 @@ Includes v0.48, which was not released separately.
 - **Diagnostic switches:** `SUPREM4_DIAG_LIVE_TRIANGLES` and `SUPREM4_DEPOSIT_DUMP` are off with `0`, `off` or an empty value. Before, any value switched them on.
 - **Tests:** `run_block_lu.sh` (accuracy, and refusal of values that are not finite) and `run_mesh_handover.py` (binary mesh against text, damaged files).
 - **Docker:** v0.49 is the last version also published under the old image name `open_tcad`.
+- **Examples:** the manual, the README and the **Examples…** menu no longer say that the supported examples are verified before every release. They were not run from start to end with v0.49.
 - Measurements, checks and what was tried: `suprem4/doc/solver_speed_20261228.md`.
 
 ## [0.48.0] — 2026-12-28 (not released separately)

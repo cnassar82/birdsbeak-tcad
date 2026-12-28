@@ -2,8 +2,8 @@
 
 Bird's Beak TCAD ships with **thirteen mask-driven technology projects** under `decks/`, listed in `decks/examples.json` (other folders of `decks/` are working decks and do not ship). They are divided into two tiers:
 
-- **Supported (4 flows — verified before release):** `ucbcmos161_1d`, `ucbcmos161`, `rit_subcmos2014` and `rit_pmos150`. Only supported flows are checked by the pre-release verification suite (`tests/run_all.sh`, `tests/validate_references.py`, and `.github/workflows/examples.yml`).
-- **Unsupported (9 flows — not checked before release):** `ucbcmos180`, `rit_advcmos100`, `rit_siog_tft` (interface traps and charge are fitted to the measured PFET), all 2.5D and 3D decks (`ucbcmos161_3d`, `rit_finfet10nm`, `polito_finfet5nm`, `polito_nanosheet14nm`), `rit_advcmos2014` (lacks measured electrical data to compare with), and `ucbcmos180_sti` (experimental STI split without separate measured STI electrical curves).
+- **Supported (4 flows):** `ucbcmos161_1d`, `ucbcmos161`, `rit_subcmos2014` and `rit_pmos150`. These are the ones we maintain and compare with measured data. They are not run from start to end for every release, and their reports can be from an earlier version.
+- **Unsupported (9 flows — experimental, or without enough data to compare with):** `ucbcmos180`, `rit_advcmos100`, `rit_siog_tft` (interface traps and charge are fitted to the measured PFET), all 2.5D and 3D decks (`ucbcmos161_3d`, `rit_finfet10nm`, `polito_finfet5nm`, `polito_nanosheet14nm`), `rit_advcmos2014` (lacks measured electrical data to compare with), and `ucbcmos180_sti` (experimental STI split without separate measured STI electrical curves).
 
 The **Examples…** menu in **Bird's Beak TCAD Wafer Fab** groups them into **Supported** and **Unsupported** sections. Each project contains a single `process.in` (SUPREM-IV), one Genius input file per device in `genius/` (see [Device Genius files](device-simulation.md#device-genius-files)), a GDS layout (`layout/`), and provenance-labeled reference data (`reference/<flow>.json`).
 

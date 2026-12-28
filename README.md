@@ -59,9 +59,9 @@ See [INSTALL.md](INSTALL.md) for full details, manual build steps, and troublesh
 
 ## Shipped Example Technology Flows
 
-Thirteen mask-driven process decks ship in `decks/examples.json` (`process.in` + GDS layout + one Genius file per device), split into **Supported** flows (verified before each release against reference data) and **Unsupported** flows (not checked before release, for the reasons in the table):
+Thirteen mask-driven process decks ship in `decks/examples.json` (`process.in` + GDS layout + one Genius file per device), split into **Supported** flows (maintained and compared with measured data, but not run for every release) and **Unsupported** flows (experimental, or without enough data to compare with):
 
-### Supported (checked before release)
+### Supported
 
 | Example | Technology | Devices | Reference Data |
 |---|---|---|---|
@@ -70,7 +70,7 @@ Thirteen mask-driven process decks ship in `decks/examples.json` (`process.in` +
 | **RIT Sub-CMOS 2014** (`decks/rit_subcmos2014`) | 1.0 µm (λ = 0.5 µm) twin-well LOCOS CMOS | NMOS & PMOS (*L* = 2.0 µm default, 1.0 µm optional) | RIT targets (p. 11), hand calculations (pp. 52, 74), poly *R*<sub>s</sub>, measured John Galt *I*<sub>D</sub>–*V*<sub>G</sub> / *I*<sub>D</sub>–*V*<sub>D</sub> (pp. 25–29) |
 | **RIT PMOS150** (`decks/rit_pmos150`) | Metal-gate PMOS on n-Si | *L* = 20 µm (`pmos_l20`, 200 × 20 µm) | Measured *I*<sub>D</sub>–*V*<sub>D</sub> / *I*<sub>D</sub>–*V*<sub>G</sub> (p. 76), oxide targets, nominal *R*<sub>s</sub>, RIT Athena profile |
 
-### Unsupported (experimental / not checked before release)
+### Unsupported (experimental)
 
 | Example | Technology | Note |
 |---|---|---|

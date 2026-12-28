@@ -127,14 +127,14 @@ export async function openExamples({ onOpen }) {
       list.append(
         h("div", { class: "ex-sec" },
           h("span", { class: "ex-sec-title" }, "Supported"),
-          h("span", { class: "muted small" }, "Verified before release against reference data")),
+          h("span", { class: "muted small" }, "Maintained and compared with measured data")),
         ...supported.map(renderRow));
     }
     if (unsupported.length) {
       list.append(
         h("div", { class: "ex-sec ex-sec-unsup" },
           h("span", { class: "ex-sec-title" }, "Unsupported"),
-          h("span", { class: "muted small" }, "Not checked before release")),
+          h("span", { class: "muted small" }, "Experimental, or without enough data to compare with")),
         ...unsupported.map(renderRow));
     }
   }

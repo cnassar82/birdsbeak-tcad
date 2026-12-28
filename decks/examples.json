@@ -1,5 +1,5 @@
 {
- "_note": "The example flows that ship, in the order of the Examples… menu: 'supported' flows are verified before each release (install, Wafer Fab Examples menu, tests/run_all.sh, tests/validate_references.py); 'unsupported' flows ship for exploration/reference and are not checked before release (some have a reason below). A folder of decks/ not listed here is a working deck and does not ship.",
+ "_note": "The example flows that ship, in the order of the Examples… menu: 'supported' flows are maintained and compared with measured data, but not run from start to end for every release; 'unsupported' flows ship for exploration/reference (some have a reason below). A folder of decks/ not listed here is a working deck and does not ship.",
  "supported": [
   "ucbcmos161_1d",
   "ucbcmos161",
