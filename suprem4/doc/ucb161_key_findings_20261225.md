@@ -108,7 +108,7 @@ threshold. These runs switch off the damage only from the gate step on. The well
 - **PMOS ID-VDS knee at 0.4 µm:** restoring Canali (1975) velocity saturation tightened 0.4 µm PMOS high-drain currents from −5…−17 % to **−10.6 to +0.2 %** vs the card (and **−0.6 to +3.7 %** vs UCB's measured Fig. 17 at 2–4 V gate); the remaining −9 to −11 % dip at the knee (`|VD| = 1–2 V`) reflects the card's sharper BSIM3 saturation transition compared to UCB's measured curve.
 - **P⁺ junction:** the boron is 2.2 times too high at 85 to 120 nm. The new values do not change it.
 - **The PMOS series resistance (370 Ω·µm a side) is a fit.** The measured contact is about 40 Ω·µm.
-- The 2 µm transistors, the 5 µm wide ones and the threshold-implant split were not rerun.
+- The 5 µm wide transistors and the threshold-implant split were not rerun. The 1 and 2 µm transistors were, on 28 December 2026 with v0.48: against UCB's Fig. 18 the NMOS threshold is 49 and 22 mV low, the PMOS threshold 18 and 11 mV high.
 
 ## 4. The other UCB processes
 

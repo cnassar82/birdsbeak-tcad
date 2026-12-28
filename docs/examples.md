@@ -17,7 +17,7 @@ All of them run directly inside **Bird's Beak TCAD Wafer Fab** (`tcad-fab`):
 
 Each report follows the same outline: the purpose and source of the flow, the process-flow table and the models used, then **one section per process step**: what the process document specifies for it (recipe, dose and energy, film thickness, with its page) next to the simulated cross-section of the devices after that step, and finally the electrical results and a scorecard against the reference data. The text lives in the deck as `#|` notes beside the cards, so editing the deck and rebuilding the report keeps the two in step.
 
-In Wafer Fab, devices run in parallel across your configured **Workers** and share common upstream segments. The runs behind the reports took between 11 minutes (RIT Advanced CMOS 100 nm) and 3¼ hours (UCB CMOS161, nine devices) on a 4-core GitHub runner; toggle off devices in **Devices** for a faster look.
+In Wafer Fab, devices run in parallel across your configured **Workers** and share common upstream segments. The runs behind the reports took between 11 minutes (RIT Advanced CMOS 100 nm) and 3 hours (UCB CMOS161, nine devices) on a 4-core GitHub runner; toggle off devices in **Devices** for a faster look.
 
 To change an electrical test, switch to the **Electrical** tab (or open `genius/<device>.inp`), edit it, and re-run: only the Genius tests run, reusing the cached process structure.
 

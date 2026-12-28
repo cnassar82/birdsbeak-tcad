@@ -48,7 +48,7 @@ The deck was last recalibrated on 25 December 2026, against UCB's measured curve
 | $I_D$–$V_D$, mean error at $\lvert V_G\rvert$ = 1 / 2 / 3 / 4 V (Fig. 17) | +34 / +1 / −1 / −4 % | −2 / +1 / +6 / +5 % |
 | $I_D$ at 3.3 V drain and $\lvert V_G\rvert$ = 1 / 2 / 3.3 V (Figs. 11, 12) | +75 / +6 / +6 % | −19 / −20 / −16 % |
 | Swing (Table 8) | 86 (85) mV/dec | 84 (90) mV/dec |
-| $\lvert V_t\rvert$ error at $L$ = 1 / 2 µm (Fig. 18) | −17 / +18 mV | +8 / −1 mV |
+| $\lvert V_t\rvert$ error at $L$ = 1 / 2 µm (Fig. 18) | −49 / −22 mV | +18 / +11 mV |
 
 The NMOS thresholds in UCB's Fig. 15 and Table 8 are those of a 2.5 µm wide transistor. According to the SPICE card that width raises the threshold by 30 to 37 mV, which a 2D cut does not include; the card without this term is the second row. The PMOS currents at full drain voltage are low against Fig. 11 and right against Fig. 17: the two figures differ from each other by more than 10 %.
 
