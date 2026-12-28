@@ -48,13 +48,14 @@ if defined BIRDSBEAK_VIEWER_TOKEN (
     for /f "usebackq delims=" %%T in (`powershell -NoProfile -Command "[guid]::NewGuid().ToString('N')"`) do set TOKEN=%%T
 )
 
-set CHECK_URL=http://localhost:%PORT%/fab.html
+REM 127.0.0.1, not localhost: Windows tries IPv6 first for that name, which alone takes 2 seconds
+set CHECK_URL=http://127.0.0.1:%PORT%/fab.html
 set OPEN_URL=http://localhost:%PORT%/fab.html#t=%TOKEN%
 
 echo Starting Bird's Beak TCAD container (%IMAGE%)...
 echo Projects folder: %PROJECTS%
 echo Waiting for %CHECK_URL% to be ready...
-start "" /b powershell -NoProfile -WindowStyle Hidden -Command "for ($i = 0; $i -lt 120; $i++) { try { $r = Invoke-WebRequest -Uri '%CHECK_URL%' -UseBasicParsing -TimeoutSec 2; if ($r.StatusCode -ge 200 -and $r.StatusCode -lt 500) { Start-Process '%OPEN_URL%'; break } } catch {}; Start-Sleep -Milliseconds 500 }"
+start "" /b powershell -NoProfile -WindowStyle Hidden -Command "for ($i = 0; $i -lt 120; $i++) { try { $r = Invoke-WebRequest -Uri '%CHECK_URL%' -UseBasicParsing -TimeoutSec 5; if ($r.StatusCode -ge 200 -and $r.StatusCode -lt 500) { Start-Process '%OPEN_URL%'; break } } catch {}; Start-Sleep -Milliseconds 500 }"
 
 REM images up to v0.46 know only the OPEN_TCAD_ names
 docker run --rm -p 127.0.0.1:%PORT%:%PORT% -e BIRDSBEAK_WEBGL_PORT=%PORT% -e BIRDSBEAK_VIEWER_TOKEN=%TOKEN% -e OPEN_TCAD_WEBGL_PORT=%PORT% -e OPEN_TCAD_VIEWER_TOKEN=%TOKEN% -v "%PROJECTS%:/work" "%IMAGE%" %*

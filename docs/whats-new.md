@@ -20,6 +20,10 @@ Released on 28 December 2026.
 - **New project…** asks one thing: a new layout, or your own GDS file. A new layout starts with an NMOS transistor, its process, and three devices ready to run. It replaces the 1D and plain 2D templates; projects made from them still work. [Getting Started](getting-started.md) uses it.
 - **RIT Sub-CMOS runs faster:** all four transistors take 2 h 47 min on a GitHub runner instead of 4 h 2 min, with the same results.
 
+### Windows
+
+- **The Docker launcher `run-docker.bat` opens the browser again.** On some computers it kept waiting for a page that was already up.
+
 ### Experimental process models
 
 - **`method five.stream`** solves dopant–defect pairs, dislocation loops and dopant clusters. **`method eta`** oxidizes inside a thin moving layer, polysilicon too.

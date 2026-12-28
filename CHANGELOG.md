@@ -20,6 +20,7 @@ All notable changes in Bird's Beak TCAD (Open TCAD up to v0.46) relative to upst
   - Findings: `suprem4/doc/hollauer_models_20261227.md` and `suprem4/doc/five_stream_audit_20261227.md`.
 - **1D runs (`mode one.dim`): `etch oxide dry` and `etch oxide isotropic` remove the oxide now.** Up to v0.47 they did nothing, without a message.
 - **`decks/rit_npn1991` is deleted.** It was no longer an example since v0.47.0, where the deck can still be found.
+- **Docker on Windows: `run-docker.bat` opens the browser again.** It waited for `http://localhost`, and Windows can spend the 2 seconds it allowed for an answer on trying IPv6 first. On our Windows test machine it never opened the page. It asks `127.0.0.1` now.
 - **Tests on Linux and Windows:** `tests/gui/drive_new_project.py` makes a project in the browser, edits its layout, runs its 1D devices and opens a GDS file as a second project. It runs on every push, on Linux and in Edge on Windows. A second workflow, `native-install.yml`, tests the native installations: v0.47 upgraded on Ubuntu, and the WSL2 installer on Windows.
 - **Manual:** *Diffusion and Oxidation Models* describes the two experimental models. Its comparison tables were made again: the oxide thicknesses with the new wet rate, and the oxidation-enhanced diffusion with the defaults of v0.46, which the tables did not have yet.
 - **Examples… menu:** UCB CMOS180 and RIT 100 nm Advanced CMOS no longer give a reason for being unsupported.

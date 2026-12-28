@@ -88,7 +88,10 @@ jobs:
           "$($sh.TargetPath) $($sh.Arguments)"
           $env:BIRDSBEAK_VIEWER_TOKEN = $env:TOKEN; $env:BIRDSBEAK_WEBGL_PORT = "8765"; $env:WSLENV = "BIRDSBEAK_VIEWER_TOKEN:BIRDSBEAK_WEBGL_PORT"
           Start-Process $sh.TargetPath -ArgumentList $sh.Arguments -RedirectStandardOutput fab.log -RedirectStandardError fab.err
-          foreach ($i in 1..90) { try { Invoke-WebRequest http://localhost:8765/fab.html -UseBasicParsing -TimeoutSec 2 | Out-Null; "page is up"; break } catch { Start-Sleep 1 } }
+          $t0 = Get-Date; $up = $false     # 127.0.0.1: localhost tries IPv6 first on Windows, which takes 2 s per request
+          foreach ($i in 1..60) { try { Invoke-WebRequest http://127.0.0.1:8765/fab.html -UseBasicParsing -TimeoutSec 5 | Out-Null; $up = $true; break } catch { Start-Sleep 1 } }
+          "page is up: $up, after $([int]((Get-Date) - $t0).TotalSeconds) s"
+          if (-not $up) { exit 1 }
           Get-Content fab.log, fab.err
           python -m pip install -q playwright
           python tests/gui/drive_new_project.py "http://localhost:8765/fab.html#t=$env:TOKEN" out/new --channel msedge
