@@ -64,4 +64,4 @@ Text labels in the GDS name the interval of their layer that contains them. A de
 
 ## Examples
 
-Every shipped example is a mask deck: `decks/<flow>/process.in`, `layout/<flow>.gds` and `layout/devices.json`. The generator of each layout (`layout/make_layout.py`) is kept beside it, so the assumed geometry is documented and can be changed. **New project…** in the deck library starts a mask deck from any GDS.
+Every shipped example is a mask deck: `decks/<flow>/process.in`, `layout/<flow>.gds` and `layout/devices.json`. The generator of each layout (`layout/make_layout.py`) is kept beside it, so the assumed geometry is documented and can be changed. **New project…** starts a mask deck from your GDS file, or from a transistor it draws.

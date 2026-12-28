@@ -193,7 +193,7 @@ def test_api(tmp):
 
     try:
         # a project that starts from a drawn transistor renders as it is
-        deck = new_project.create_project(tmp / "drawn", template="layout")
+        deck = new_project.create_project(tmp / "drawn")
         layout = deck.parent / "layout" / "devices.json"
         rendered, _ = maskdeck.render(deck.read_text(), maskdeck.load_layout(
             layout, "nmos", {n: m.gds for n, m in maskdeck.parse_layers(deck.read_text()).items()}))
@@ -201,7 +201,7 @@ def test_api(tmp):
         path = str(deck)
         doc = call("fab/layout", {"path": path})
         assert [m["name"] for m in doc["masks"]] == ["ACTIVE", "POLY", "NSD", "CONTACT"] and not doc["outside"]
-        assert list(doc["devices"]) == ["nmos"]
+        assert list(doc["devices"]) == ["nmos", "gate_cap", "drain_diode"]
 
         # rename the device's cell, shorten the gate, add a layer: GDS, devices.json and deck follow
         cell = doc["cells"][0]
@@ -230,13 +230,13 @@ def test_api(tmp):
         assert [tuple(round(x, 9) for x in span) for span in gate] == [(3.8, 4.2)], gate
 
         # a deck without a layout gets an empty one
-        plain = new_project.create_project(tmp / "plain")
+        plain = new_project.create_project(tmp / "plain", template="2d")
         assert "no devices file" in call("fab/layout", {"path": str(plain)})["error"]
         new = call("fab/layout-new", {"path": str(plain)})
         assert new["cells"] == ["DEVICE"] and Path(new["gds"]) == plain.parent / "layout" / "plain.gds", new
         assert call("fab/layout", {"path": str(plain)})["cells"] == [{"name": "DEVICE", "shapes": []}]
         assert "already has" in call("fab/layout-new", {"path": str(plain)})["error"]
-        r = call("fab/project-new", {"name": "web", "location": str(tmp), "template": "layout"})
+        r = call("fab/project-new", {"name": "web", "location": str(tmp)})
         assert r["masks"] and r["draw"] and (tmp / "web" / "layout" / "web.gds").is_file()
     finally:
         httpd.shutdown()

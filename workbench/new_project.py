@@ -7,10 +7,13 @@ A project is the folder layout the workbench expects for a process flow:
     <name>/layout/devices.json   the devices: a GDS cell and a cut line each (filled in with Devices)
     <name>/genius/               per-device Genius files, genius/<device>.inp
 
-Without a GDS file the project is a plain process deck with an empty genius/ folder. With one, the
-deck starts with a `mask` card for every layer drawn in the GDS (named from the .lyp when there is
-one), `maskgrid` for the X mesh, and one masked implant as an example of a mask step. The template
-"layout" draws a first GDS file instead (gds_edit): one MOS transistor and its device.
+Every new project has a layout. With a GDS file, the deck starts with a `mask` card for every layer
+drawn in it (named from the .lyp when there is one), `maskgrid` for the X mesh, and one masked implant
+as an example of a mask step. Without one, a first GDS file is drawn (gds_edit): one NMOS transistor,
+with the short process that makes it and three devices, the transistor (2D cut), its gate capacitor and
+its drain junction (1D points), each with a Genius file.
+
+`template` also makes a deck without masks ('2d', '1d_moscap', '1d_diode', '1d_bjt'), for scripts and tests.
 """
 
 from __future__ import annotations
@@ -189,49 +192,126 @@ def starter_deck(title: str, masks: dict[tuple[int, int], str] | None = None, gd
     return "\n".join(lines) + "\n"
 
 
-def create_project(folder: Path, gds: Path | None = None, *, template: str = "2d") -> Path:
-    """Create the project folder and return its process deck. Refuses an existing, non-empty folder."""
+def nmos_deck(title: str, gds_name: str) -> str:
+    """The process of the drawn starter layout: an NMOS transistor that runs in about a minute."""
+    import gds_edit
+
+    mesh = {"ACTIVE": " edge.spac=0.1", "POLY": " edge.spac=0.02 halo=0.2 halo.spac=0.05", "CONTACT": " edge.spac=0.1"}
+    masks = [f"mask name={name} gds={layer}/{datatype}{mesh.get(name, '')}"
+             for name, (layer, datatype) in gds_edit.STARTER_LAYERS.items()]
+    return "\n".join([
+        f"#| # {title}",
+        f"#| NMOS transistor drawn in `layout/{gds_name}`. Its devices are the transistor (a 2D cut), the gate",
+        "#| capacitor and the drain junction (1D points). A starting point to change, not a calibrated process.",
+        "", "option quiet",
+        "# Simple diffusion model and at most 4000 mesh points: fast. For final results use a model set",
+        "# (Wizards) and a finer mesh.",
+        "method fermi vertical grid.oxide=0.02 max.points=4000", "",
+        "# Mask layers (GDS layer/datatype); edge.spac and halo put X mesh lines at the drawn edges",
+        *masks,
+        "maskgrid spac=0.4",
+        "line y loc=0.0 spac=0.01 tag=top",
+        "line y loc=0.3 spac=0.04",
+        "line y loc=1.0 spac=0.25",
+        "line y loc=5.0 spac=1.0 tag=bottom",
+        "region silicon xlo=left xhi=right ylo=top yhi=bottom",
+        "boundary exposed xlo=left xhi=right ylo=top yhi=top",
+        "boundary backside xlo=left xhi=right ylo=bottom yhi=bottom",
+        "initialize boron conc=5e16 orient=100", "",
+        '#%% cell id=field title="Field oxide, open over ACTIVE"',
+        "deposit oxide thick=0.3 divisions=3",
+        "etch oxide mask=ACTIVE", "",
+        '#%% cell id=gate_oxide title="Threshold implant and gate oxide"',
+        "implant boron dose={{vt_dose=1e12}} energy=25 pearson",
+        "diffuse time={{gox_min=20}} temp=950 dryo2", "",
+        '#%% cell id=gate title="Poly gate"',
+        "deposit poly thick=0.25 divisions=6",
+        "etch poly mask=POLY invert", "",
+        '#%% cell id=source_drain title="Source, drain and gate implant, anneal"',
+        "deposit photoresist thick=1.0 divisions=3",
+        "etch photoresist mask=NSD",
+        "implant arsenic dose=5e15 energy=80 pearson",
+        "etch photoresist all",
+        "diffuse time=30 temp=950", "",
+        '#%% cell id=contacts title="Contacts"',
+        "deposit photoresist thick=1.0 divisions=3",
+        "etch photoresist mask=CONTACT",
+        "etch oxide dry thick=0.05",
+        "etch photoresist all",
+        "deposit aluminum thick=0.3 divisions=2",
+        "etch aluminum mask=CONTACT invert",
+        "structure outfile=final.str",
+    ]) + "\n"
+
+
+def create_project(folder: Path, gds: Path | None = None, lyp: Path | None = None, *, template: str = "layout") -> Path:
+    """Create the project folder and return its process deck. Refuses an existing, non-empty folder.
+
+    lyp: the KLayout layer file that names the layers of `gds`; without it, the one beside the GDS file
+    with the same name, when there is one."""
     folder = Path(folder)
     if not NAME.fullmatch(folder.name):
         raise ValueError("Use letters, digits, '_', '-' or '.' in the project name (no spaces).")
     if folder.exists() and (not folder.is_dir() or any(folder.iterdir())):
         raise ValueError(f"{folder} already exists and is not empty.")
+    if gds is None and lyp is not None:
+        raise ValueError("A layer file needs its GDS file.")
+    if gds is None and template == "layout":
+        return _drawn_project(folder)
     masks = None
-    draw = gds is None and template == "layout"
-    if draw:                    # no GDS file: start from one transistor, to edit in the page
-        import gds_edit
-        masks = {pair: name for name, pair in gds_edit.STARTER_LAYERS.items()}
-        drawn = f"{folder.name}.gds"
-        gds_edit.new_layout(folder / LAYOUT / drawn, starter=True)
-        (folder / LAYOUT / DEVICES).write_text(
-            json.dumps({"gds": drawn, "devices": {"nmos": gds_edit.STARTER_DEVICE}}, indent=2) + "\n", encoding="utf-8")
     if gds is not None:
         gds = Path(gds)
         if not gds.is_file():
             raise ValueError(f"GDS file not found: {gds}")
-        lyp = gds.with_suffix(".lyp")
+        if lyp is None:
+            lyp = gds.with_suffix(".lyp")
+            names = lyp_names(lyp) if lyp.is_file() else None
+        else:
+            lyp = Path(lyp)
+            if not lyp.is_file():
+                raise ValueError(f"Layer file not found: {lyp}")
+            names = lyp_names(lyp)
+            if not names:
+                raise ValueError(f"{lyp.name} names no layers: choose a KLayout layer properties file (.lyp).")
         pairs = gds_layers(gds)
         if not pairs:
             raise ValueError(f"{gds.name} has no polygons or paths on any layer.")
-        masks = mask_names(pairs, lyp_names(lyp) if lyp.is_file() else None)
+        masks = mask_names(pairs, names)
     (folder / device_deck.FOLDER).mkdir(parents=True, exist_ok=True)
     if gds is not None:
         layout = folder / LAYOUT
         layout.mkdir()
         shutil.copy2(gds, layout / gds.name)
         if lyp.is_file():
-            shutil.copy2(lyp, layout / lyp.name)
+            shutil.copy2(lyp, (layout / gds.name).with_suffix(".lyp"))
         (layout / DEVICES).write_text(json.dumps({"gds": gds.name, "devices": {}}, indent=2) + "\n",
                                       encoding="utf-8")
     deck = folder / DECK
-    deck.write_text(starter_deck(folder.name, masks, drawn if draw else gds.name if gds else "", template=template),
-                    encoding="utf-8")
+    deck.write_text(starter_deck(folder.name, masks, gds.name if gds else "", template=template), encoding="utf-8")
     if gds is None and template in {"1d_moscap", "1d_diode", "1d_bjt"}:
         import genius_specs
         kind_map = {"1d_moscap": "cap", "1d_diode": "diode", "1d_bjt": "npn"}
         (folder / device_deck.FOLDER / "device.inp").write_text(
             genius_specs.starter(folder.name, kind_map[template], [], dim=1), encoding="utf-8"
         )
+    return deck
+
+
+def _drawn_project(folder: Path) -> Path:
+    """A project without a GDS file of its own: the starter layout, its devices, process and Genius files."""
+    import gds_edit
+    import genius_specs
+
+    layout, deck = folder / LAYOUT, folder / DECK
+    drawn = layout / f"{folder.name}.gds"
+    text = nmos_deck(folder.name, drawn.name)
+    gds_edit.new_layout(drawn, starter=True)
+    devices = layout / DEVICES
+    devices.write_text(json.dumps({"gds": drawn.name, "default_devices": list(gds_edit.STARTER_DEVICES),
+                                   "devices": gds_edit.STARTER_DEVICES}, indent=2) + "\n", encoding="utf-8")
+    deck.write_text(text, encoding="utf-8")
+    for device in gds_edit.STARTER_DEVICES:
+        genius_specs.create_file(deck, devices, device, deck_text=text, n_on_p=True, quick=True)
     return deck
 
 

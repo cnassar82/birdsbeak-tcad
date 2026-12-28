@@ -189,7 +189,7 @@ $("new-project").addEventListener("click", () => openNewProject({ projectsDir, o
   await loadDecks();
   await openDeck(r.deck);
   if (state.path === r.deck && r.draw) {
-    toast("Project created with one transistor. Edit its layout; its device “nmos” is the red cut line.", "info", 8000);
+    toast("Project created. This is its transistor: change it, or close the editor and click Run wafers. Its devices are drawn in red.", "info", 8000);
     editLayout();
   } else if (state.path === r.deck && r.masks) {
     toast("Project created. Add a device (a GDS cell and a cut through it) for each structure to simulate.", "info", 8000);

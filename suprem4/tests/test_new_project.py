@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 os.environ['XDG_CONFIG_HOME'] = tempfile.mkdtemp()   # before tcad_paths is imported
 sys.path[:0] = [str(ROOT / 'workbench'), str(ROOT / 'suprem4/tools')]
 import gdstk  # noqa: E402
+import genius_specs  # noqa: E402
 import maskdeck  # noqa: E402
 import new_project  # noqa: E402
 
@@ -62,8 +63,38 @@ def main():
     cards = [line.split()[0] for line in rendered.splitlines() if line.strip() and not line.startswith('#')]
     assert 'mask' not in cards and 'maskgrid' not in cards, cards
 
-    # Plain project: no layout folder, a runnable deck with its own line x cards.
-    plain = new_project.create_project(tmp / 'plain')
+    # A layer file of another name or folder names the masks, and is copied beside the GDS under its name.
+    (tmp / 'elsewhere').mkdir()
+    lyp = tmp / 'elsewhere/process.lyp'
+    lyp.write_text(LYP.replace('ACTIVE 1/0', 'DIFF 1/0'), encoding='utf-8')
+    named = new_project.create_project(tmp / 'named', gds, lyp)
+    assert list(maskdeck.parse_layers(named.read_text())) == ['DIFF', 'POLY', 'L7_3']
+    assert (named.parent / 'layout/chip.lyp').read_text() == lyp.read_text()
+
+    # Without a GDS file: a drawn transistor whose three devices run by default, each with a Genius file
+    # whose contacts exist, and a deck that renders for each of them.
+    drawn = new_project.create_project(tmp / 'drawn')
+    devices = drawn.parent / 'layout/devices.json'
+    data = json.loads(devices.read_text())
+    assert data['gds'] == 'drawn.gds' and data['default_devices'] == ['nmos', 'gate_cap', 'drain_diode'] == list(data['devices'])
+    text = drawn.read_text()
+    layers = {n: layer.gds for n, layer in maskdeck.parse_layers(text).items()}
+    assert list(layers) == ['ACTIVE', 'POLY', 'NSD', 'CONTACT']
+    plain_cards = {}
+    for name in data['devices']:
+        rendered, _ = maskdeck.render(text, maskdeck.load_layout(devices, name, layers))
+        plain_cards[name] = [line for line in rendered.splitlines() if line.strip() and not line.startswith('#')]
+        assert not any(line.startswith('mask') for line in plain_cards[name]), name
+        assert (drawn.parent / f'genius/{name}.inp').is_file(), name
+    assert not any(line.startswith('etch poly start') for line in plain_cards['gate_cap'])   # the gate covers the column
+    diode = (drawn.parent / 'genius/drain_diode.inp').read_text()
+    assert 'ID=anode Label=backside' in diode and 'ID=cathode Label=top' in diode, diode     # n+ on p
+    assert 'vgs.step=0.15' in (drawn.parent / 'genius/nmos.inp').read_text()                   # a quick first run
+    assert 'vgs.step' not in genius_specs.starter('nmos', 'nmos', ['source', 'gate', 'drain'])  # Devices: full curves
+    assert 'no label' not in (drawn.parent / 'genius/nmos.inp').read_text()
+
+    # A deck without masks (scripts and tests): no layout folder, a runnable deck with its own line x cards.
+    plain = new_project.create_project(tmp / 'plain', template='2d')
     assert not (plain.parent / 'layout').exists() and (plain.parent / 'genius').is_dir()
     assert 'tag=left' in plain.read_text() and not maskdeck.parse_layers(plain.read_text())
 
@@ -72,6 +103,14 @@ def main():
                                        (tmp / 'x', tmp / 'none.gds', 'not found')):
         try:
             new_project.create_project(folder_, layout_)
+        except ValueError as error:
+            assert fragment in str(error), (fragment, error)
+        else:
+            raise AssertionError(f'expected a refusal with {fragment!r}')
+    for lyp_, gds_, fragment in ((tmp / 'none.lyp', gds, 'Layer file not found'), (gds, gds, 'names no layers'),
+                                 (lyp, None, 'needs its GDS file')):
+        try:
+            new_project.create_project(tmp / 'x', gds_, lyp_)
         except ValueError as error:
             assert fragment in str(error), (fragment, error)
         else:

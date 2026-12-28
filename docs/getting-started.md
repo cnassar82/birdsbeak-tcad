@@ -1,30 +1,40 @@
 # Getting Started
 
-This walkthrough takes you through your first session in **Bird's Beak TCAD Wafer Fab** (`tcad-fab`): running a 1D implant and anneal, trying a 2D LOCOS oxidation, and running a full mask-driven CMOS example project.
+This walkthrough takes you through your first session in **Bird's Beak TCAD Wafer Fab** (`tcad-fab`): making and running a first transistor, growing a LOCOS field oxide, and running a full CMOS example project.
 
 ## 1. Launch Wafer Fab
 
 Start **Bird's Beak TCAD Wafer Fab** from your application menu, run `~/birdsbeak/bin/tcad-fab`, or start the Docker container (`docker compose up` or `packaging/windows/run-docker.bat`) and open the `http://localhost:8765/fab.html#t=...` URL in your browser.
 
-## 2. Build a 1D Implant and Anneal
+## 2. Make and Run a First Transistor
 
-1. Click **New project…** in the top bar and create a plain SUPREM-IV project.
-2. Open **Wizards → Set up starting structure**:
-   - Set width `1.0` µm, depth `3.0` µm, substrate **Silicon** `(100)`, background **Phosphorus** `1e15` cm⁻³.
-   - Select **Calibrated 2026 (CMOS161)** under **Model set** and insert the cell.
-3. Add **Wizards → Implant**: **Boron**, dose `1e14` cm⁻², energy `30` keV.
-4. Add **Wizards → Diffuse**: temperature `1000` °C, time `30` min, ambient **Nitrogen**.
-5. Click **▶ Run wafers**.
-6. Click the finished node in the wafer tree to inspect the structure in the docked **Viewer**. Use **Cut / Line** for a vertical doping profile, or add an **Extract measurement** wizard cell to read $X_j$ and $R_s$ automatically into the **Results** tab.
+1. Click **New project…**, enter a name, leave **New layout** selected and click **Create**. The [layout editor](wafer-fab.md#layout-editor) opens with an NMOS transistor. Close it for now.
+2. The project has a short NMOS process and three devices, all switched on under **Devices** in the DOE panel:
+   - `nmos`: the transistor, a 2D cut from source to drain.
+   - `gate_cap`: the gate capacitor, a 1D point in the middle of the gate.
+   - `drain_diode`: the drain junction, a 1D point in the drain.
+3. Click **▶ Run wafers**. The two 1D devices finish within seconds; the transistor takes a few minutes with its electrical tests.
+4. Click a finished node in the wafer tree to inspect the structure in the docked **Viewer**. Use **Cut / Line** for a vertical doping profile, and open **Results** for the threshold voltage, the C–V values and the diode current.
+5. Change something and run again: type `5e11, 1e12, 2e12` for `vt_dose` under **Factors** to run three threshold implants, or click **Layout…**, select the gate and type a new **Width X**.
 
-## 3. Build a 2D Masked LOCOS Oxidation
+The process is a starting point that runs quickly, not a calibrated one.
 
-1. Start a new project with **Wizards → Set up starting structure** (width `4.0` µm, depth `3.0` µm, lateral spacing `0.1` µm, vertical surface spacing `0.02` µm).
-2. Add **Wizards → Oxidize** (`950` °C, `30` min, **Dry O2**) for the pad oxide.
-3. Add **Wizards → Deposit** for **Nitride** (`0.15` µm, `4` divisions).
-4. Add **Wizards → Etch** (**Right of line** `x > 2.0` µm) to open the nitride window.
-5. Add **Wizards → Oxidize** (`1050` °C, `90` min, **Wet O2**) to grow the LOCOS bird's beak.
-6. Click **▶ Run wafers**, then click the final node to examine the nitride uplift and bird's beak in the Viewer.
+## 3. Grow a LOCOS Field Oxide
+
+The starter project deposits its field oxide. Grow it instead, and look at the bird's beak:
+
+1. Open the cell **Field oxide, open over ACTIVE** and replace its two lines with a pad oxide, a nitride that stays over the active area, a wet oxidation and the strip:
+   ```text
+   diffuse time=30 temp=950 dryo2
+   deposit nitride thick=0.15 divisions=4
+   etch nitride mask=ACTIVE invert
+   diffuse time=30 temp=1000 weto2
+   etch nitride all
+   etch oxide dry thick=0.04
+   ```
+   **Wizards** writes the same cards from a form: **Oxidize**, **Deposit** and **Etch**.
+2. Switch `gate_cap` and `drain_diode` off under **Devices**, and click **▶ Run wafers**.
+3. Click the node of this cell in the wafer tree: the oxide is thick outside the active area and tapers off under the edge of the nitride.
 
 ## 4. Open and Run an Example CMOS Flow
 

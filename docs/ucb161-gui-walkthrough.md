@@ -12,7 +12,7 @@ Launch `tcad-fab` and click **New project…** in the top toolbar.
 
 1. Enter a **Project name** (e.g. `ucb161_nmos_l04`).
 2. Keep or choose the **Create in** folder.
-3. Click **Browse…** next to **GDS layout (optional)** and select `decks/ucbcmos161/layout/ucbcmos161.gds`.
+3. Select **My GDS file**, click **Browse…** next to **GDS file** and select `decks/ucbcmos161/layout/ucbcmos161.gds`. Leave **Layer file** empty: `ucbcmos161.lyp` beside it is found by itself.
 4. Click **Create**.
 
 ![New project dialog with UCB161 GDS layout](images/ucb161-gui/01-new-project-dialog.png)

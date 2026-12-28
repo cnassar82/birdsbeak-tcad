@@ -167,6 +167,30 @@ def test_1d_moscap_poly_and_bare_oxide(tmp: Path):
         runner.shutdown()
 
 
+def test_new_project_1d_devices(tmp: Path):
+    # What New project makes without a GDS file: the 1D points of its drawn transistor run as they are
+    deck = new_project.create_project(tmp / "drawn")
+    cap = deck.parent / "genius" / "gate_cap.inp"
+    text = cap.read_text(encoding="utf-8")
+    assert "vg.step=0.1" in text
+    cap.write_text(text.replace("vg.step=0.1", "vg.step=0.5"), encoding="utf-8")      # fewer points: faster
+    runner = fab_run.FabRunner()
+    try:
+        run, tree = runner.start(deck, fab_doe.Design(workers=2, electrical=True, devices=["gate_cap", "drain_diode"]), "all")
+        wait_run(run)
+        tests = [t for n in tree["nodes"] if n.get("kind") == "electrical"
+                 for t in fab_run.node_info(deck, n["key"], run)["tests"]]
+        assert [t["status"] for t in tests] == ["Completed"] * 2, tests
+        cv = next(t["result"] for t in tests if "C_max_fF_um2" in t["result"])
+        diode = next(t["result"] for t in tests if "If_max_A" in t["result"])
+        assert 1.5 < cv["C_max_fF_um2"] < 2.5 and cv["C_min_fF_um2"] < 0.5 * cv["C_max_fF_um2"], cv     # 14-23 nm of oxide
+        assert "note" not in diode and diode["If_max_A"] > 1e6 * abs(diode["Ir_A"]), diode   # the right way round
+        print(f"  ok  new project, 1D devices: Cmax={cv['C_max_fF_um2']:.2f} fF/um2, "
+              f"diode If/Ir={diode['If_max_A'] / abs(diode['Ir_A']):.1e}")
+    finally:
+        runner.shutdown()
+
+
 def test_1d_diode(tmp: Path):
     proj = tmp / "diode_1d"
     deck = new_project.create_project(proj, template="1d_diode")
@@ -273,6 +297,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="otcad-1d-test-") as td:
         tmp = Path(td)
         test_1d_moscap_poly_and_bare_oxide(tmp)
+        test_new_project_1d_devices(tmp)
         test_1d_diode(tmp)
         test_1d_bjt_internal_base(tmp)
         test_fab_api_and_srp_profile(tmp)

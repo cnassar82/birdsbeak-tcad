@@ -466,9 +466,11 @@ def check(text: str, name: str = "") -> list[str]:
     return []
 
 
-def starter(device: str, kind: str, labels: list[str], *, dim: int = 2) -> str:
+def starter(device: str, kind: str, labels: list[str], *, dim: int = 2, n_on_p: bool = False,
+            quick: bool = False) -> str:
     """A starter Genius file for a device of type `kind` with contacts on its cut's labels (or
-    geometry-based top/backside/internal contacts for 1D devices)."""
+    geometry-based top/backside/internal contacts for 1D devices). n_on_p: a diode whose top is n-type.
+    quick: a transistor's sweeps in larger steps, about a third of the bias points."""
     kind = kind.casefold()
     p_type = kind in PMOS_LIKE
     lower = {label.casefold(): label for label in labels}
@@ -499,11 +501,13 @@ def starter(device: str, kind: str, labels: list[str], *, dim: int = 2) -> str:
             ""])
 
     if kind in DIODE_LIKE:
-        anode_lbl = on("anode", "top")
-        cathode_lbl = on("cathode", "backside")
+        anode_lbl, cathode_lbl = on("anode", "top"), on("cathode", "backside")
+        if n_on_p:
+            anode_lbl, cathode_lbl = on("anode", "backside"), on("cathode", "top")
         return "\n".join([
             f"# Genius P-N diode I-V tests of {device}: forward and reverse characteristics.",
             "# Label=top contacts the top silicon or metal; Label=backside contacts the silicon bottom.",
+            "# N+ on a P substrate: the cathode is on top, the anode on the backside." if n_on_p else
             "# For an N+ top on P-substrate, swap anode/cathode (cathode on top, anode on backside) or negate biases.",
             "physics mobility=IALM",
             "",
@@ -578,7 +582,10 @@ def starter(device: str, kind: str, labels: list[str], *, dim: int = 2) -> str:
         "CONTACT Type=OhmicContact ID=source" + on("source"),
         "",
         "# VT, gm, SS and Idlin at the low VDS; DIBL, Idsat and Ioff at the high VDS",
-        f"test transfer vds={sign}0.1 vds.high={sign}3.3 vgs.stop={sign}3.3 criterion=1e-7",
+        *(["# Large steps, for a quick first run: without vgs.step and vds.step the curves are finer"] if quick else []),
+        f"test transfer vds={sign}0.1 vds.high={sign}3.3 vgs.stop={sign}3.3" + (" vgs.step=0.15" if quick else "")
+        + " criterion=1e-7",
+        f"test output vgs={sign}2,{sign}3.3 vds.stop={sign}3.3 vds.step=0.3" if quick else
         f"test output vgs={sign}1,{sign}2,{sign}3.3 vds.stop={sign}3.3",
         ""])
 
@@ -590,7 +597,7 @@ def safe_name(name: str) -> str:
 
 
 def create_file(deck: Path, layout: Path | None, device: str, *, name: str | None = None, share: str | None = None,
-                deck_text: str = "", kind: str | None = None) -> str:
+                deck_text: str = "", kind: str | None = None, n_on_p: bool = False, quick: bool = False) -> str:
     """Give a device a Genius file: a new starter file (name, default <device>.inp) or an existing file
     of the genius folder to share (share). When layout is None (unmasked deck), writes genius/device.inp
     (or the chosen name) with a starter for `kind`. Returns the file name."""
@@ -621,7 +628,8 @@ def create_file(deck: Path, layout: Path | None, device: str, *, name: str | Non
         folder.mkdir(parents=True, exist_ok=True)
         is_1d = isinstance(entry, dict) and "point" in entry and "cut" not in entry and "window" not in entry and "join" not in entry
         dev_kind = (kind or device_type(entry)).strip()
-        path.write_text(starter(device, dev_kind, cut_labels(deck_text, layout, device), dim=1 if is_1d else 2), encoding="utf-8")
+        path.write_text(starter(device, dev_kind, cut_labels(deck_text, layout, device), dim=1 if is_1d else 2,
+                                n_on_p=n_on_p, quick=quick), encoding="utf-8")
     if name == f"{device}.inp":            # found by its name: devices.json need not name it
         if "genius" not in entry:
             return name

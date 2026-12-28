@@ -23,36 +23,47 @@ export function modal(title, boxClass) {
 
 const GDS = (e) => e.type === "dir" || /\.(gds|gds2|gdsii)$/i.test(e.name);
 
-/** New project: a folder in the projects folder (or another one), optionally from a GDS layout. */
+const LYP = (e) => e.type === "dir" || /\.lyp$/i.test(e.name);
+
+/** New project: a folder in the projects folder (or another one) with a layout: the user's GDS file and
+ * its layer file, or a new one that starts with a drawn transistor. */
 export function openNewProject({ projectsDir, onCreated }) {
   const m = modal("New project", "pj-small");
-  const name = h("input", { type: "text", placeholder: "e.g. my_cmos", spellcheck: "false" });
-  const where = h("input", { type: "text", value: projectsDir || "", spellcheck: "false" });
-  const gds = h("input", { type: "text", placeholder: "none: a plain process deck", spellcheck: "false" });
-  const tpl = h("select", { title: "Starter process flow (used when no GDS layout is chosen)" },
-    h("option", { value: "2d" }, "2D cross-section"),
-    h("option", { value: "layout" }, "2D from a layout drawn here (starts with one MOS transistor)"),
-    h("option", { value: "1d_moscap" }, "1D MOS capacitor (C–V & carriers vs VG)"),
-    h("option", { value: "1d_diode" }, "1D P-N diode (forward & reverse I–V)"),
-    h("option", { value: "1d_bjt" }, "1D NPN BJT (internal base: Gummel & IC–VCE)"));
-  const syncTpl = () => { tpl.disabled = !!gds.value.trim(); };
-  gds.addEventListener("input", syncTpl);
+  const text = (attrs) => h("input", { type: "text", spellcheck: "false", ...attrs });
+  const name = text({ id: "np-name", placeholder: "e.g. my_cmos" });
+  const where = text({ id: "np-where", value: projectsDir || "" });
+  const gds = text({ id: "np-gds", placeholder: "layout.gds" });
+  const lyp = text({ id: "np-lyp", placeholder: "optional: names the layers (.lyp)" });
+  const choice = (value, title, note) => {
+    const input = h("input", { type: "radio", name: "np-layout", value, onchange: sync });
+    return { input, row: h("label", { class: "np-choice" }, input, h("span", {}, h("b", {}, title), h("span", { class: "muted" }, note))) };
+  };
+  const draw = choice("new", "New layout", "Starts with an NMOS transistor you can change, and the process that makes it.");
+  const own = choice("gds", "My GDS file", "Copies your layout and adds a mask card for each of its layers.");
   const err = h("div", { class: "wz-notice err" });
-  const browse = h("button", {}, "Browse…");
-  browse.addEventListener("click", async () => {
-    const path = await pickFile({ title: "GDS layout", start: gds.value || where.value, filter: GDS });
-    if (!path) return;
-    gds.value = path;
-    syncTpl();
-    if (!name.value.trim()) name.value = basename(path).replace(/\.[^.]+$/, "").replace(/[^A-Za-z0-9_.-]/g, "_");
-  });
+  const browse = (input, title, filter, picked) => h("button", { onclick: async () => {
+    const path = await pickFile({ title, start: input.value || gds.value || where.value, filter });
+    if (path) { input.value = path; picked?.(path); }
+  } }, "Browse…");
+  const files = h("div", { class: "pj-form np-files" },
+    h("label", { for: "np-gds" }, "GDS file"), gds, browse(gds, "GDS layout", GDS, (path) => {
+      if (!name.value.trim()) name.value = basename(path).replace(/\.[^.]+$/, "").replace(/[^A-Za-z0-9_.-]/g, "_");
+    }),
+    h("label", { for: "np-lyp" }, "Layer file"), lyp, browse(lyp, "KLayout layer file", LYP),
+    h("span"), h("span", { class: "muted np-note" }, "Left empty, the .lyp file beside the GDS file with the same name is used, if there is one."), h("span"));
+  function sync() { files.hidden = !own.input.checked; err.textContent = ""; }
+  draw.input.checked = true;
+  sync();
   const create = h("button", { class: "primary" }, "Create");
   const go = async () => {
+    const mine = own.input.checked;
     if (!name.value.trim()) { err.textContent = "Enter a project name."; name.focus(); return; }
+    if (mine && !gds.value.trim()) { err.textContent = "Choose the GDS file."; gds.focus(); return; }
     create.disabled = true;
     try {
       const r = await api.post("fab/project-new", {
-        name: name.value.trim(), location: where.value.trim(), gds: gds.value.trim(), template: tpl.value,
+        name: name.value.trim(), location: where.value.trim(),
+        gds: mine ? gds.value.trim() : "", lyp: mine ? lyp.value.trim() : "",
       });
       m.forceClose();
       onCreated(r);
@@ -63,16 +74,15 @@ export function openNewProject({ projectsDir, onCreated }) {
     }
   };
   create.addEventListener("click", go);
-  name.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+  for (const input of [name, where, gds, lyp]) {
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+    input.addEventListener("input", () => { err.textContent = ""; });
+  }
   m.body.append(
-    h("p", { class: "muted pj-intro" }, "Creates <name>/process.in and <name>/genius/. Without a GDS layout, pick a 1D calibration template "
-      + "(MOS CAP, P-N diode, or 1D BJT with internal base), a 2D cross-section, or a layout you draw in the layout editor. With a GDS layout it also copies the GDS "
-      + "(and its .lyp) to <name>/layout/, writes layout/devices.json, and adds mask cards."),
     h("div", { class: "pj-form" },
-      h("label", {}, "Project name"), name, h("span"),
-      h("label", {}, "Create in"), where, h("span"),
-      h("label", {}, "GDS layout (optional)"), gds, browse,
-      h("label", {}, "Template (no GDS)"), tpl, h("span")),
+      h("label", { for: "np-name" }, "Project name"), name, h("span"),
+      h("label", { for: "np-where" }, "Create in"), where, h("span")),
+    h("div", { class: "np-choices", role: "radiogroup", "aria-label": "Layout" }, draw.row, own.row, files),
     err);
   m.foot.append(h("button", { onclick: () => m.close() }, "Cancel"), create);
   name.focus();

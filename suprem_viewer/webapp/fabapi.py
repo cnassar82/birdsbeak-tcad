@@ -231,18 +231,20 @@ class FabAPI:
     # ---- new projects and device layouts (new_project, device_specs)
 
     def h_fab_project_new(self, q, b):
-        """Create a project folder (process.in, genius/, and with a GDS layout/) in the projects folder
-        or the given folder; gives its deck."""
+        """Create a project folder (process.in, layout/, genius/) in the projects folder or the given folder,
+        from a GDS file (and its layer file) or from the drawn starter transistor; gives its deck."""
         _, tcad_paths = _modules()
         import new_project   # noqa: E402
         name = str(b.get("name") or "").strip()
         location = str(b.get("location") or "").strip()
         root = Path(location).expanduser() if location else tcad_paths.projects_dir()
         gds = str(b.get("gds") or "").strip()
-        template = str(b.get("template") or "2d").strip()
+        lyp = str(b.get("lyp") or "").strip()
+        template = str(b.get("template") or "layout").strip()   # the page sends none; see new_project
         try:
             deck = new_project.create_project(
-                root.absolute() / name, Path(gds).expanduser().absolute() if gds else None, template=template,
+                root.absolute() / name, Path(gds).expanduser().absolute() if gds else None,
+                Path(lyp).expanduser().absolute() if lyp else None, template=template,
             )
         except ImportError:
             raise ValueError("Reading a GDS layout needs the gdstk package (see workbench/README.md).") from None

@@ -30,6 +30,13 @@ KINDS = {"poly": "polygons", "path": "paths", "label": "labels", "ref": "referen
 STARTER_LAYERS = {"ACTIVE": (1, 0), "POLY": (2, 0), "NSD": (3, 0), "CONTACT": (4, 0)}
 STARTER_DEVICE = {"cell": "NMOS", "cut": [[0, 0], [8, 0]], "description": "NMOS, drawn poly 1 um", "type": "nmos",
                   "gate_length_um": 1.0}
+# the devices of a new project: the transistor, and 1D columns through its gate and its drain
+STARTER_DEVICES = {
+    "nmos": STARTER_DEVICE,
+    "gate_cap": {"cell": "NMOS", "point": [4, 0], "description": "Gate capacitor of the NMOS (1D)", "type": "cap"},
+    "drain_diode": {"cell": "NMOS", "point": [6, 0], "description": "Drain junction of the NMOS, n+ on p (1D)",
+                    "type": "diode"},
+}
 
 
 def digest(gds: Path) -> str:
