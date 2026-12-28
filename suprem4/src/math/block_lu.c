@@ -31,10 +31,18 @@ typedef real vec2 __attribute__((vector_size(16), aligned(8), may_alias));
 #define LOADU(p) (*(const vec *)(p))
 #define STOREU(p, v) (*(vec *)(p) = (v))
 
+#if defined(__GNUC__) && !defined(__clang__)
+#define BLU_OPT , optimize("O3")
+#define BLU_OPT_ONLY __attribute__((optimize("O3")))
+#else
+#define BLU_OPT
+#define BLU_OPT_ONLY
+#endif
+
 #if defined(__x86_64__) && defined(__GNUC__)
 #include <xmmintrin.h>
 #define BLU_X86 1
-#define BLU_TARGET __attribute__((target("avx2,fma"), optimize("O3")))
+#define BLU_TARGET __attribute__((target("avx2,fma") BLU_OPT))
 #define BLU_FN(n) n##_avx2
 #define vec vec4
 #define LANES 4
@@ -48,7 +56,7 @@ typedef real vec2 __attribute__((vector_size(16), aligned(8), may_alias));
 #undef SPLAT
 #undef SUM
 #endif
-#define BLU_TARGET __attribute__((optimize("O3")))
+#define BLU_TARGET BLU_OPT_ONLY
 #define BLU_FN(n) n##_plain
 #define vec vec2
 #define LANES 2
@@ -114,9 +122,12 @@ static int by_value(const void *a, const void *b) { return *(const int *)a - *(c
 
 struct blu *blu_analyze(int nv, int nb, const int *xadj, const int *adj)
 {
-    struct blu *b = calloc(1, sizeof *b);
+    struct blu *b;
     int *etree, *anc, *post, *count, *head, *next, *mark, *sn_first, *sn_parent, *merged, *kids, *colp, **pat;
-    int i, j, k, s, t, n = 0, ns, nedge = xadj[nv];
+    int i, j, k, s, t, n = 0, ns, nedge;
+    if (nv < 1 || nb < 1 || nb > BLU_MAX_NB) return NULL;
+    nedge = xadj[nv];
+    b = calloc(1, sizeof *b);
     if (!b) { fprintf(stderr, "out of memory (block LU)\n"); exit(EXIT_FAILURE); }
     b->nv = nv; b->nb = nb; b->nedge = nedge;
     b->xadj = xalloc(nv + 1, sizeof(int)); memcpy(b->xadj, xadj, (nv + 1) * sizeof(int));
@@ -303,11 +314,11 @@ static int equilibrate(struct blu *b)
     for (i = 0; i < n; i++) cs[i] = rs[i] = 0.0;
     for (i = 0; i < b->nv; i++) {
 	const double *v = b->diag + (size_t)i * nb * nb;
-	for (r = 0; r < nb; r++) for (c = 0; c < nb; c++) { double x = fabs(v[r * nb + c]); if (x > cs[i * nb + c]) cs[i * nb + c] = x; }
+	for (r = 0; r < nb; r++) for (c = 0; c < nb; c++) { double x = fabs(v[r * nb + c]); if (!(x <= 1e300)) return 1; if (x > cs[i * nb + c]) cs[i * nb + c] = x; }
 	for (k = b->xadj[i]; k < b->xadj[i + 1]; k++) {
 	    double *cj = cs + b->adj[k] * nb;
 	    v = b->edge + (size_t)k * nb * nb;
-	    for (r = 0; r < nb; r++) for (c = 0; c < nb; c++) { double x = fabs(v[r * nb + c]); if (x > cj[c]) cj[c] = x; }
+	    for (r = 0; r < nb; r++) for (c = 0; c < nb; c++) { double x = fabs(v[r * nb + c]); if (!(x <= 1e300)) return 1; if (x > cj[c]) cj[c] = x; }
 	}
     }
     for (i = 0; i < n; i++) { if (!(cs[i] > 0.0) || cs[i] > 1e300) return 1; cs[i] = 1.0 / cs[i]; }
@@ -395,9 +406,9 @@ int blu_factor(struct blu *b)
 		}
 		else {
 		    const int col = (rel[cj] - w) * nb + c;
-		    real *dst = S + (size_t)col * R - (size_t)w * nb;
+		    real *dst = S + (size_t)col * R;
 		    for (ci = 0; ci < inside; ci++) { real *d = Ut + col + (size_t)(rel[ci] * nb) * R; const real *q = src + ci * nb; for (r = 0; r < nb; r++) d[(size_t)r * R] += q[r]; }
-		    for (; ci < hc; ci++) { real *d = dst + rel[ci] * nb; const real *q = src + ci * nb; for (r = 0; r < nb; r++) d[r] += q[r]; }
+		    for (; ci < hc; ci++) { real *d = dst + (size_t)(rel[ci] - w) * nb; const real *q = src + ci * nb; for (r = 0; r < nb; r++) d[r] += q[r]; }
 		}
 	    }
 	}
@@ -493,18 +504,53 @@ static void multiply(const struct blu *b, const double *weight, const double *in
 /* z = (L U)^-1 v with the kept factor */
 static void precondition(struct blu *b, const double *v, double *z)
 {
-    const int nb = b->nb;
+    const int nb = b->nb, n = b->nv * nb;
     real *y = b->w1;
     double largest = 0.0, scale;
-    int i, r;
-    for (i = 0; i < b->nv * nb; i++) { double q = fabs(v[i] * b->rscale[i]); if (q > largest) largest = q; }
-    if (!(largest > 0.0)) { memset(z, 0, (size_t)b->nv * nb * sizeof(double)); return; }
-    scale = 1.0 / largest;	/* concentrations squared do not fit in single precision */
-    for (i = 0; i < b->nv; i++) { int u = b->order[i]; for (r = 0; r < nb; r++) y[i * nb + r] = v[u * nb + r] * b->rscale[u * nb + r] * scale; }
-    FLUSH_ON;
-    substitute(b, y, b->w4);
-    FLUSH_OFF;
-    for (i = 0; i < b->nv; i++) { int u = b->order[i]; for (r = 0; r < nb; r++) z[u * nb + r] = y[i * nb + r] * b->cscale[u * nb + r] * largest; }
+    int i, r, nonfinite = 0;
+    for (i = 0; i < n; i++) {
+	double q = fabs(v[i] * b->rscale[i]);
+	if (!(v[i] >= -1e308 && v[i] <= 1e308)) { nonfinite = 1; break; }
+	if (q > largest) largest = q;
+    }
+    if (nonfinite) { for (i = 0; i < n; i++) z[i] = NAN; return; }
+    if (largest > 1e-290 && largest < 1e290) {
+	scale = 1.0 / largest;
+	for (i = 0; i < b->nv; i++) { int u = b->order[i]; for (r = 0; r < nb; r++) y[i * nb + r] = v[u * nb + r] * b->rscale[u * nb + r] * scale; }
+	FLUSH_ON;
+	substitute(b, y, b->w4);
+	FLUSH_OFF;
+	for (i = 0; i < b->nv; i++) { int u = b->order[i]; for (r = 0; r < nb; r++) z[u * nb + r] = y[i * nb + r] * b->cscale[u * nb + r] * largest; }
+	return;
+    }
+    /* extreme scale (subnormal or overflow in v * rscale): split the power-of-two exponent so neither product overflows */
+    {
+	int emax = -1000000, any = 0, ea, eb;
+	for (i = 0; i < n; i++) if (v[i] != 0.0) {
+	    int ev, er;
+	    (void)frexp(v[i], &ev); (void)frexp(b->rscale[i], &er);
+	    if (!any || ev + er > emax) emax = ev + er;
+	    any = 1;
+	}
+	if (!any) { memset(z, 0, (size_t)n * sizeof(double)); return; }
+	ea = emax / 2; eb = emax - ea;
+	for (i = 0; i < b->nv; i++) {
+	    int u = b->order[i];
+	    for (r = 0; r < nb; r++)
+		y[i * nb + r] = ldexp(v[u * nb + r], -ea) * ldexp(b->rscale[u * nb + r], -eb);
+	}
+	FLUSH_ON;
+	substitute(b, y, b->w4);
+	FLUSH_OFF;
+	for (i = 0; i < b->nv; i++) {
+	    int u = b->order[i];
+	    for (r = 0; r < nb; r++) {
+		int ey, ec;
+		double my = frexp(y[i * nb + r], &ey), mc = frexp(b->cscale[u * nb + r], &ec);
+		z[u * nb + r] = ldexp(my * mc, ey + ec + emax);
+	    }
+	}
+    }
 }
 
 static double dot(int n, const double *x, const double *y)
@@ -526,19 +572,22 @@ int blu_solve(struct blu *b, const double *rhs, double *x, double accuracy, int 
     const int n = b->nv * b->nb;
     double H[M + 1][M], cs[M], sn[M], g[M + 1], y[M], beta, first;
     double *V, *Z, *den = b->w3, *res = b->w2, *t;
-    int i, j, k, done = 0;
+    int i, j, k, done = 0, ok = 1;
     if (most > M) most = M;
     if (most < 2) return 0;
     precondition(b, rhs, x);
     residual(b, rhs, x, res, den);
     for (beta = 0.0, i = 0; i < n; i++) {
-	den[i] = den[i] > 0.0 ? 1.0 / den[i] : 1.0;
+	double d = den[i];
+	if (!(d >= 0.0 && d <= 1e300)) return 0;
+	if (fabs(res[i]) > accuracy * d) ok = 0;
+	den[i] = d > 1e-300 ? 1.0 / d : d > 0.0 ? 1e300 : 1.0;
 	res[i] *= den[i];
 	beta += res[i] * res[i];
     }
     beta = sqrt(beta);
     if (!(beta <= 1e300)) return 0;
-    if (beta <= accuracy) return 1;
+    if (ok && beta <= accuracy) return 1;
     V = malloc((size_t)n * most * sizeof(double)); Z = malloc((size_t)n * most * sizeof(double));
     t = malloc((size_t)n * sizeof(double));
     if (!V || !Z || !t) { free(V); free(Z); free(t); return 0; }

@@ -172,10 +172,13 @@ BLU_TARGET static int BLU_FN(getrf)(int k, real *A, int lda, int *piv, real *din
 		real u = aj[p];
 		if (u != 0.0) for (i = p + 1; i < k; i++) aj[i] -= ap[i] * u;
 	    }
-	    for (q = j, i = j; i < k; i++) if (fabs(aj[i]) > best) { best = fabs(aj[i]); q = i; }
+	    for (q = j, i = j; i < k; i++) {
+		real v = fabs(aj[i]);
+		if (!(v <= 1e30)) return -1;
+		if (v > best) { best = v; q = i; }
+	    }
 	    /* prefer the diagonal: it keeps the ordering's symmetry and costs no exchange */
 	    if (fabs(aj[j]) >= 0.1 * best) { q = j; best = fabs(aj[j]); }
-	    if (!(best <= 1e30)) return -1;
 	    if (!(best > BLU_TINY)) {
 		piv[j] = j; dinv[j] = 0.0; dropped++;
 		for (i = j + 1; i < k; i++) aj[i] = 0.0;

@@ -395,6 +395,7 @@ static int blocks_analyze(int nv, int lnsol, int *lsol)
 	}
 	q->lu = blu_analyze(nv, q->nsol, q->xadj, adj);
 	free(cnt); free(adj); free(fill);
+	if (!q->lu) return 0;
 	/* a substitution costs about as much as 10 operations per factor entry: use the kept factor up to
 	 * some 60 % of the cost of a new one */
 	{

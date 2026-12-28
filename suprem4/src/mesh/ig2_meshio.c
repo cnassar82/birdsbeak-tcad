@@ -37,7 +37,7 @@ static char sccsid[]="$Header: ig2_meshio.c rev 5.1 7/3/91 08:30:45";
 static const char core_magic[8] = { 'S', '4', 'M', 'E', 'S', 'H', '1', 0 };
 enum { X_DIM, X_NVRT, X_NEDG, X_POINTS, X_REGIONS, X_TRIANGLES, X_SPECIES, X_NODES, X_ORIENTATION, X_VERSION, X_TRAILER, X_COUNT };
 
-static int read_core_mesh(FILE *lu, const char *name, const double *scal)
+static int read_core_mesh(FILE *lu, const char *name, int flip, const double *scal)
 {
     int h[X_COUNT], i, j, k, bad = 0, *t = NULL;
     double *d = NULL, temp;
@@ -71,9 +71,18 @@ static int read_core_mesh(FILE *lu, const char *name, const double *scal)
     GET(t, sizeof(int), 9 * h[X_TRIANGLES]);
     for (i = 0; i < h[X_TRIANGLES]; i++) {
 	const int *r = t + 9 * i;
-	int vert[MAXVRT], bc[MAXSID];
+	int vert[MAXVRT], bc[MAXSID], vertf[MAXVRT], bcf[MAXSID];
 	for (j = 0; j < 3; j++) { vert[j] = r[1 + j] - 1; bc[j] = r[4 + j] > 0 ? r[4 + j] - 1 : r[4 + j]; }
-	k = mk_ele(3, vert, 3, bc, r[0] - 1, TRUE);
+	if (flip) {
+	    for (j = 0; j < 3; j++) {
+		int b = bc[2 - j];
+		vertf[j] = vert[2 - j];
+		bcf[j] = b == -1022 ? -1023 : b == -1023 ? -1022 : b;
+	    }
+	    k = mk_ele(3, vertf, 3, bcf, r[0] - 1, TRUE);
+	} else {
+	    k = mk_ele(3, vert, 3, bc, r[0] - 1, TRUE);
+	}
 	set_father(k, r[7]); set_offspr(k, r[8]);
     }
     sub_ornt = h[X_ORIENTATION];
@@ -81,7 +90,10 @@ static int read_core_mesh(FILE *lu, const char *name, const double *scal)
     if (last_temp == 0.0) last_temp = 1173.0;
     n_imp = h[X_SPECIES];
     GET(t, sizeof(int), n_imp);
-    for (i = 0; i < n_imp; i++) { soltoimp[i] = t[i]; imptosol[soltoimp[i]] = i; }
+    for (i = 0; i < n_imp; i++) {
+	if (t[i] < 0 || t[i] >= MAXIMP) { bad = 1; goto done; }
+	soltoimp[i] = t[i]; imptosol[soltoimp[i]] = i;
+    }
     GET(t, sizeof(int), 2 * h[X_NODES]);
     for (i = 0; i < h[X_NODES]; i++) {
 	k = mk_nd(t[2 * i], t[2 * i + 1]);
@@ -138,7 +150,7 @@ ig2_read (name, flip, scale)
     scal[2] = 1e-4*scale;
 
     /* See if the file really exists */
-    if ((lu = fopen(name, "r")) == NULL) {
+    if ((lu = fopen(name, "rb")) == NULL) {
 	fprintf(stderr, "ig2_read: cannot open %s\n", name);
 	return (-1);
     }
@@ -146,7 +158,7 @@ ig2_read (name, flip, scale)
     {
 	char magic[sizeof core_magic];
 	if (fread(magic, 1, sizeof magic, lu) == sizeof magic && !memcmp(magic, core_magic, sizeof magic)) {
-	    ierr = read_core_mesh(lu, name, scal);
+	    ierr = read_core_mesh(lu, name, flip, scal);
 	    fclose(lu);
 	    return ierr;
 	}
@@ -532,8 +544,14 @@ int ig2_write (name, lflip, scale)
     return(0);
 }
 
+static int core_env_on(const char *name)
+{
+    const char *e = getenv(name);
+    return e && *e && strcmp(e, "0");
+}
+
 /* The present mesh for the geometry core: ig2_write(name, 0, 1.0) as binary numbers.  Text where a person or a tool is
- * going to read the file (SUPREM4_CORE_DUMP_EVERY keeps the inputs) or with SUPREM4_CORE_TEXT set. */
+ * going to read the file (SUPREM4_CORE_DUMP_EVERY / SUPREM4_DEPOSIT_DUMP keep the inputs) or with SUPREM4_CORE_TEXT set. */
 int ig2_write_core(char *name)
 {
     static int text_wanted = -1;
@@ -545,7 +563,8 @@ int ig2_write_core(char *name)
     FILE *mem;
     int ok = 1;
     if (text_wanted < 0)
-	text_wanted = getenv("SUPREM4_CORE_TEXT") || getenv("SUPREM4_CORE_DUMP_EVERY") || getenv("SUPREM4_DIAG_LIVE_TRIANGLES");
+	text_wanted = core_env_on("SUPREM4_CORE_TEXT") || core_env_on("SUPREM4_CORE_DUMP_EVERY") ||
+		      core_env_on("SUPREM4_DEPOSIT_DUMP") || core_env_on("SUPREM4_DIAG_LIVE_TRIANGLES");
     if (text_wanted || mode != TWOD || nvrt != 3 || nedg != 3) return ig2_write(name, 0, 1.0);
     if (!(mem = open_memstream(&trailer, &length))) return ig2_write(name, 0, 1.0);
     process_surface_write(mem, 1e+4, 1e+4);
