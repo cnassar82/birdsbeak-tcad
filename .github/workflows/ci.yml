@@ -79,6 +79,7 @@ jobs:
         run: |
           sh suprem4/tests/run_implant_cell.sh
           sh suprem4/tests/run_half_clearance.sh
+          sh suprem4/tests/run_block_lu.sh
           sh suprem4/tests/run_round_merge.sh
 
   gui-linux:

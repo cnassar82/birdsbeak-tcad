@@ -25,6 +25,7 @@
 #include "dbaccess.h"
 #include "material.h"
 #include "skel.h"
+#include "suprem_options.h"
 extern int orient2d_float_sign(const float *, const float *, const float *);
 
 static int kn_diag_on()
@@ -137,7 +138,7 @@ int in; 		/* Number of node to operate on */
     if (getenv("SUPREM4_REMOVAL_TRACE_POINT") &&
         atoi(getenv("SUPREM4_REMOVAL_TRACE_POINT")) == pt_nd(in)) {
         int q, v, ti, node, point;
-        if (getenv("SUPREM4_DIAG_LIVE_TRIANGLES"))
+        if (suprem_option("SUPREM4_DIAG_LIVE_TRIANGLES"))
             ig2_write("removal_before.str", 0, 1.0);
         fprintf(stderr, "[removal-trace] point=%d node=%d material=%d region=%d ntri=%d ne=%d\n",
                 pt_nd(in), in, mat_nd(in), ireg, num_tri_nd(in), ne);

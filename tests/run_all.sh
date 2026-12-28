@@ -90,7 +90,7 @@ fi
 # mesh, etch, deposit and dose checks (each a few seconds; run_large_mesh about 15 s)
 if part mesh; then
 step "2b. SUPREM-IV mesh, etch, deposit and dose regressions"
-for t in run_macros run_deposit_dose run_device_mesh_rows run_deposition_spacing run_deposit_etch_identity run_etch_buffer_regression run_native_oxide_join run_native_oxide_end_face run_native_seed_loops run_rit_locos_strip run_structure_roundtrip run_diffusion_restart run_temperature_steps run_inert_after_oxidation run_implant_failure run_implant_dose run_film_exchange run_rebuild_dose run_large_mesh; do
+for t in run_macros run_deposit_dose run_device_mesh_rows run_deposition_spacing run_deposit_etch_identity run_etch_buffer_regression run_native_oxide_join run_native_oxide_end_face run_native_seed_loops run_rit_locos_strip run_structure_roundtrip run_diffusion_restart run_temperature_steps run_inert_after_oxidation run_implant_failure run_implant_dose run_film_exchange run_rebuild_dose run_mesh_handover run_large_mesh; do
     echo "--- $t"
     case $t in
         run_deposition_spacing|run_deposit_etch_identity|run_etch_buffer_regression|run_native_seed_loops)
@@ -107,6 +107,7 @@ done
 if command -v "${CC:-gcc}" >/dev/null 2>&1; then
     sh "$ROOT/suprem4/tests/run_implant_cell.sh"
     sh "$ROOT/suprem4/tests/run_half_clearance.sh"
+    sh "$ROOT/suprem4/tests/run_block_lu.sh"
 fi
 if command -v "${CXX:-g++}" >/dev/null 2>&1; then
     sh "$ROOT/suprem4/tests/run_round_merge.sh"

@@ -753,8 +753,8 @@ int geometry_core_polygon_deposit(int mater, double thick_cm, double space_cm, i
     msg[0] = 0;
     rc = suprem_core_deposit(in, out, mater, thick_cm * 1e4, space_cm * 1e4, layers, msg, (int)sizeof msg);
     {   /* SUPREM4_DEPOSIT_DUMP=dir: keep the input and arguments for core_deposit replay */
-	const char *dd = getenv("SUPREM4_DEPOSIT_DUMP");
-	if (dd && *dd) {
+	const char *dd = suprem_option("SUPREM4_DEPOSIT_DUMP");
+	if (dd) {
 	    char keep[1200], cmd[2600];
 	    FILE *f;
 	    snprintf(keep, sizeof keep, "%s/deposit_%03d_%d.str", dd, calls, (int)getpid());

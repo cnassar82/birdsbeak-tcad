@@ -11,7 +11,7 @@
  *   - NULL when set to "0", "off", "no", "false", "legacy" or "" (the legacy
  *     algorithm is then used; presence-tested switches are disabled too);
  *   - otherwise the validated default below (NULL if the option has none).
- * Diagnostic and trace switches are not listed and keep plain getenv().
+ * Diagnostic and trace switches are not listed; most keep plain getenv().
  */
 #ifndef SUPREM_OPTIONS_H
 #define SUPREM_OPTIONS_H

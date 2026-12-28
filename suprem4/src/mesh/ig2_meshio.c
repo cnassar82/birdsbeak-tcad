@@ -27,6 +27,7 @@ static char sccsid[]="$Header: ig2_meshio.c rev 5.1 7/3/91 08:30:45";
 #include "sysdep.h"
 #include "expr.h"	/*for last_temp*/
 #include "process_surface.h"
+#include "suprem_options.h"
 
 #define nop(J,I) nd[ tri[I]->nd[J] ]->pt
 #define ngh(J,I) tri[I]->nb[J]
@@ -446,6 +447,7 @@ int ig2_write (name, lflip, scale)
     FILE *lu;
     double scal[3];
     int ip, ir, it, is, in, i, bc;
+    int live_only = suprem_option("SUPREM4_DIAG_LIVE_TRIANGLES") != NULL;
 
     scal[0] = 1e+4*scale;
     scal[1] = 1e+4*((lflip)? -scale : scale);
@@ -484,7 +486,7 @@ int ig2_write (name, lflip, scale)
 #  define tcode(ie,j) ((neigh_t(ie,j) >= 0)? neigh_t(ie,j)+1 : neigh_t(ie,j))
 
     for(it = 0; it < ne; it++) {
-        if (getenv("SUPREM4_DIAG_LIVE_TRIANGLES") && dead_tri(it)) continue;
+        if (live_only && dead_tri(it)) continue;
 	fprintf (lu, "t %d %d ", it+1, reg_tri(it) + 1);
 
         if(lflip)
@@ -524,7 +526,7 @@ int ig2_write (name, lflip, scale)
 
     /* print the node data for all the nodes */
     for( in = 0; in < nn; in++ ) {
-        if (getenv("SUPREM4_DIAG_LIVE_TRIANGLES") && dead_nd(in)) continue;
+        if (live_only && dead_nd(in)) continue;
 	fprintf( lu, "n %d   %d  ", pt_nd(in), mat_nd(in) );
 	for( is = 0; is < num_sol(in); is++ ) fprintf(lu," %.17g", sol_nd(in,is));
 	fprintf( lu, "\n" );
@@ -544,12 +546,6 @@ int ig2_write (name, lflip, scale)
     return(0);
 }
 
-static int core_env_on(const char *name)
-{
-    const char *e = getenv(name);
-    return e && *e && strcmp(e, "0");
-}
-
 /* The present mesh for the geometry core: ig2_write(name, 0, 1.0) as binary numbers.  Text where a person or a tool is
  * going to read the file (SUPREM4_CORE_DUMP_EVERY / SUPREM4_DEPOSIT_DUMP keep the inputs) or with SUPREM4_CORE_TEXT set. */
 int ig2_write_core(char *name)
@@ -563,8 +559,8 @@ int ig2_write_core(char *name)
     FILE *mem;
     int ok = 1;
     if (text_wanted < 0)
-	text_wanted = core_env_on("SUPREM4_CORE_TEXT") || core_env_on("SUPREM4_CORE_DUMP_EVERY") ||
-		      core_env_on("SUPREM4_DEPOSIT_DUMP") || core_env_on("SUPREM4_DIAG_LIVE_TRIANGLES");
+	text_wanted = suprem_option("SUPREM4_CORE_TEXT") || suprem_option("SUPREM4_CORE_DUMP_EVERY") ||
+		      suprem_option("SUPREM4_DEPOSIT_DUMP") || suprem_option("SUPREM4_DIAG_LIVE_TRIANGLES");
     if (text_wanted || mode != TWOD || nvrt != 3 || nedg != 3) return ig2_write(name, 0, 1.0);
     if (!(mem = open_memstream(&trailer, &length))) return ig2_write(name, 0, 1.0);
     process_surface_write(mem, 1e+4, 1e+4);
