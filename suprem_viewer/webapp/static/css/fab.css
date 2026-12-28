@@ -307,3 +307,36 @@ button.danger { color: var(--danger); border-color: color-mix(in srgb, var(--dan
 #tree .node.asm rect { stroke: #f59e0b; stroke-width: 1.6; }
 #tree .node.input rect { stroke-dasharray: 2 3; fill: var(--bg); }
 .cell.asm .cell-num { color: #f59e0b; }
+
+/* layout editor */
+.lay-box { width: 98vw; height: 96vh; }
+.lay-box.busy .pj-body { pointer-events: none; opacity: 0.6; }
+.lay-box .pj-body { display: flex; flex-direction: column; overflow: hidden; }
+.lay-bar { display: flex; align-items: center; gap: 10px; padding: 7px 14px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.lay-bar button:disabled { opacity: 0.45; cursor: default; }
+.lay-bar .seg button { padding: 4px 12px; font-size: 12px; }
+.lay-bar .seg button.on { background: color-mix(in srgb, var(--accent) 25%, var(--bg)); }
+.lay-bar .spacer { flex: 1; }
+.lay-file { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lay-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: 220px minmax(0, 1fr) 264px; }
+.lay-side { border-right: 1px solid var(--line); overflow-y: auto; padding-bottom: 10px; }
+.lay-props { border-left: 1px solid var(--line); overflow-y: auto; padding: 0 12px 12px; display: flex; flex-direction: column; gap: 8px; }
+.lay-h { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); padding: 10px 10px 4px; }
+.lay-props .lay-h { padding: 10px 0 0; }
+.lay-list { display: flex; flex-direction: column; gap: 1px; padding: 0 6px; }
+.lay-btns { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 10px 0; }
+.lay-props .lay-btns { padding: 0; }
+.lay-layer { display: flex; align-items: center; gap: 7px; padding: 3px 8px; border-radius: 6px; cursor: pointer; }
+.lay-layer:hover { background: var(--bg3); } .lay-layer.on { background: var(--bg3); box-shadow: inset 2px 0 var(--accent); }
+.lay-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.lay-swatch { flex: none; width: 12px; height: 12px; border-radius: 3px; }
+.lay-newlayer { display: grid; grid-template-columns: minmax(0, 1fr) 54px auto auto; gap: 4px; width: 100%; }
+.lay-newlayer input, .lay-fields input, .lay-fields select, .lay-points input { min-width: 0; width: 100%; }
+.lay-view { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--plot-bg); }
+.lay-canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; outline: none; }
+.lay-fields { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 5px 8px; align-items: center; }
+.lay-fields label { color: var(--fg2); font-size: 12px; }
+.lay-points { display: grid; grid-template-columns: 22px minmax(0, 1fr) minmax(0, 1fr) auto; gap: 3px 6px; align-items: center; }
+.lay-keys { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; }
+.lay-keys b { font-weight: 600; color: var(--fg2); }
+.lay-status { flex: 1; min-width: 0; font-size: 12px; white-space: pre-wrap; }

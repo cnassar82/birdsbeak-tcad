@@ -9,7 +9,8 @@ A project is the folder layout the workbench expects for a process flow:
 
 Without a GDS file the project is a plain process deck with an empty genius/ folder. With one, the
 deck starts with a `mask` card for every layer drawn in the GDS (named from the .lyp when there is
-one), `maskgrid` for the X mesh, and one masked implant as an example of a mask step.
+one), `maskgrid` for the X mesh, and one masked implant as an example of a mask step. The template
+"layout" draws a first GDS file instead (gds_edit): one MOS transistor and its device.
 """
 
 from __future__ import annotations
@@ -196,6 +197,14 @@ def create_project(folder: Path, gds: Path | None = None, *, template: str = "2d
     if folder.exists() and (not folder.is_dir() or any(folder.iterdir())):
         raise ValueError(f"{folder} already exists and is not empty.")
     masks = None
+    draw = gds is None and template == "layout"
+    if draw:                    # no GDS file: start from one transistor, to edit in the page
+        import gds_edit
+        masks = {pair: name for name, pair in gds_edit.STARTER_LAYERS.items()}
+        drawn = f"{folder.name}.gds"
+        gds_edit.new_layout(folder / LAYOUT / drawn, starter=True)
+        (folder / LAYOUT / DEVICES).write_text(
+            json.dumps({"gds": drawn, "devices": {"nmos": gds_edit.STARTER_DEVICE}}, indent=2) + "\n", encoding="utf-8")
     if gds is not None:
         gds = Path(gds)
         if not gds.is_file():
@@ -215,7 +224,8 @@ def create_project(folder: Path, gds: Path | None = None, *, template: str = "2d
         (layout / DEVICES).write_text(json.dumps({"gds": gds.name, "devices": {}}, indent=2) + "\n",
                                       encoding="utf-8")
     deck = folder / DECK
-    deck.write_text(starter_deck(folder.name, masks, gds.name if gds else "", template=template), encoding="utf-8")
+    deck.write_text(starter_deck(folder.name, masks, drawn if draw else gds.name if gds else "", template=template),
+                    encoding="utf-8")
     if gds is None and template in {"1d_moscap", "1d_diode", "1d_bjt"}:
         import genius_specs
         kind_map = {"1d_moscap": "cap", "1d_diode": "diode", "1d_bjt": "npn"}

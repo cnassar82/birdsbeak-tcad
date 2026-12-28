@@ -4,7 +4,7 @@ Traditional 2D process simulation required maintaining separate hand-coded decks
 
 ## How It Works
 
-1. **Draw or import a GDSII layout** containing cells for each device (e.g., `NMOS`, `PMOS`, `NMOS_L040`, `GATE_CAP`, `NSD_MON`), with text labels (`source`, `drain`, `gate`, `body`) placed on the contact layer.
+1. **Draw a GDSII layout** in the Wafer Fab's [layout editor](wafer-fab.md#layout-editor), or import one, containing cells for each device (e.g., `NMOS`, `PMOS`, `NMOS_L040`, `GATE_CAP`, `NSD_MON`), with text labels (`source`, `drain`, `gate`, `body`) placed on the contact layer.
 2. **Define devices in `layout/devices.json`** (or build them interactively in **Devices…** in Wafer Fab). Each entry specifies its GDS cell, geometry (`point` for 1D, `cut` for 2D, `join` for 2.5D, or `window` for 3D), device `type` (`nmos`, `pmos`, `bipolar`, `generic`), gate length/width, and optional Genius overrides (such as `gate_wf` for dual-poly CMOS).
 3. **Write one `process.in`** using mask cards instead of hardcoded coordinates:
    ```text

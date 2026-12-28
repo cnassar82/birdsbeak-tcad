@@ -2,7 +2,7 @@
 
 Source: C. Hollauer, *Modeling of Thermal Oxidation and Stress Effects*, TU Wien, https://www.iue.tuwien.ac.at/phd/hollauer/
 Two models were added. Both are **off by default**; with them off the old models write the same bytes as before.
-**Neither is calibrated to measurements.** Branch `experimental/hollauer-oxidation-diffusion`.
+**Neither is calibrated to measurements.** Developed on `experimental/hollauer-oxidation-diffusion`, in `release/v0.48` since 2026-12-28.
 
 | Keyword | Thesis | Code | Replaces |
 |---|---|---|---|

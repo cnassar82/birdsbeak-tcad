@@ -14,6 +14,7 @@ import { openNewProject, openDevices, openExamples, openCleanup } from "./projec
 import { watchAllRuns } from "./runs.js";
 import { openSettings } from "./settings.js";
 import { showElectrical, electricalDirty } from "./electrical.js";
+import { openLayout, layoutDirty } from "./layout.js";
 
 const $ = (id) => document.getElementById(id);
 const WINDOW_ID = Math.random().toString(36).slice(2, 12);
@@ -187,7 +188,10 @@ $("examples").addEventListener("click", () => openExamples({ onOpen: async (r) =
 $("new-project").addEventListener("click", () => openNewProject({ projectsDir, onCreated: async (r) => {
   await loadDecks();
   await openDeck(r.deck);
-  if (state.path === r.deck && r.masks) {
+  if (state.path === r.deck && r.draw) {
+    toast("Project created with one transistor. Edit its layout; its device “nmos” is the red cut line.", "info", 8000);
+    editLayout();
+  } else if (state.path === r.deck && r.masks) {
     toast("Project created. Add a device (a GDS cell and a cut through it) for each structure to simulate.", "info", 8000);
     editDevices();
   } else if (state.path === r.deck) {
@@ -195,18 +199,28 @@ $("new-project").addEventListener("click", () => openNewProject({ projectsDir, o
   }
 } }));
 
+// Devices, or the layout editor, wrote files: the deck's text (if mask cards changed) and its new tree
+function adoptSaved(r) {
+  if (typeof r.text === "string") {
+    state.text = r.text;
+    state.savedText = r.text;
+    if (r.deck_base) state.base = r.deck_base;
+    if (deckEditor) deckEditor.set(r.text);
+  }
+  state.tree = r.tree;
+  renderAll();
+  if (deckDirty()) preview();             // the answer's tree is the saved deck's
+}
+const deckBusy = () => deckDirty() || !!state.editing;
+
 function editDevices() {
   if (!state.path) return;
-  openDevices({ path: state.path, design: state.design, deckDirty: () => deckDirty() || !!state.editing, onSaved: (r) => {
-    if (typeof r.text === "string") {
-      state.text = r.text;
-      state.savedText = r.text;
-      if (r.deck_base) state.base = r.deck_base;
-      if (deckEditor) deckEditor.set(r.text);
-    }
-    state.tree = r.tree;
-    renderAll();
-  } });
+  openDevices({ path: state.path, design: state.design, deckDirty: deckBusy, onSaved: adoptSaved, editLayout });
+}
+
+function editLayout(cell = null, onSaved = null) {
+  if (!state.path) return;
+  openLayout({ path: state.path, design: state.design, cell, deckDirty: deckBusy, onSaved: (r) => { onSaved?.(r); adoptSaved(r); } });
 }
 
 function unsavedWork() {
@@ -215,6 +229,7 @@ function unsavedWork() {
   if (state.editing && cellEditor && cellEditor.text() !== cellBody(state.editing)) parts.push("the cell being edited");
   if (dirty()) parts.push("the DOE design");
   if (electricalDirty()) parts.push("the electrical tests");
+  if (layoutDirty()) parts.push("the layout");
   return parts;
 }
 
@@ -389,7 +404,8 @@ function doePanel() {
         changed();
       }))) : note("No devices yet: add them with Devices…"),
       note("Each device is a GDS cell and a 1D point (vertical column, SUPREM-IV), a 2D cut (line, SUPREM-IV), 2.5D (a 2D cut extruded into 3D, optionally shaped by width cuts in the ⊕ row), or a 3D window (process3d). 1D and 2D devices share nodes for as long as their decks render the same; 3D runs take minutes to hours and run one at a time unless you raise 3D jobs under Runs in parallel."),
-      buttons(button("Devices…", editDevices, { title: "Edit the devices file: a GDS cell and a 1D point, 2D cut line, 2.5D extrusion or 3D window per device" })),
+      buttons(button("Devices…", editDevices, { title: "Edit the devices file: a GDS cell and a 1D point, 2D cut line, 2.5D extrusion or 3D window per device" }),
+        t.devices.length ? button("Layout…", () => editLayout(), { title: "Draw and edit the masks: the shapes, labels and cells of the GDS layout" }) : null),
     ]));
   }
   const factors = Object.entries(t.flow.factors);

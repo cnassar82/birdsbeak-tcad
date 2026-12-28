@@ -246,7 +246,7 @@ class FabAPI:
             )
         except ImportError:
             raise ValueError("Reading a GDS layout needs the gdstk package (see workbench/README.md).") from None
-        return {"deck": str(deck), "masks": bool(gds)}
+        return {"deck": str(deck), "masks": bool(gds) or template == "layout", "draw": not gds and template == "layout"}
 
     def h_fab_examples(self, q, b):
         """The shipped example projects, and the copy of each in the projects folder."""
@@ -439,6 +439,102 @@ class FabAPI:
         out["tree"] = self._tree(deck, new_text, design)
         out["text"] = new_text
         out["deck_base"] = _digest(new_text)
+        return out
+
+    # ---- the layout editor (gds_edit)
+
+    def _layout_gds(self, deck: Path):
+        """(devices file, its data, the GDS file it names)."""
+        _modules()
+        import device_specs   # noqa: E402
+        path = device_specs.find_devices_file(deck)
+        if path is None:
+            raise ValueError("This deck has no devices file, so no layout yet.")
+        data = json.loads(path.read_text(encoding="utf-8"))
+        gds = device_specs.gds_path(path, data) if isinstance(data, dict) else None
+        if gds is None or not gds.is_file():
+            raise ValueError(f"{path.name} names no GDS file that exists.")
+        return path, data, gds
+
+    def h_fab_layout(self, q, b):
+        """The GDS file of the deck's devices for the layout editor: its cells and shapes, and the deck's masks and devices."""
+        deck = _deck(b.get("path"))
+        path, data, gds = self._layout_gds(deck)
+        import gds_edit       # noqa: E402
+        import maskdeck       # noqa: E402
+        try:
+            out = gds_edit.load(gds)
+        except ImportError:
+            raise ValueError("Reading a GDS layout needs the gdstk package (see workbench/README.md).") from None
+        text = _read(deck)
+        try:
+            masks, problem = maskdeck.parse_layers(text), None
+        except ValueError as error:
+            masks, problem = {}, str(error)
+        out["masks"] = [{"name": n, "l": layer.gds[0], "d": layer.gds[1]} for n, layer in masks.items()]
+        out["problem"] = problem
+        out["deck_base"] = _digest(text)
+        out["devices"] = {n: spec for n, spec in (data.get("devices") or {}).items()
+                          if isinstance(spec, dict) and spec.get("gds") in (None, "", data.get("gds"))}
+        out["outside"] = not gds.resolve().is_relative_to(deck.parent)       # another project may use it
+        return out
+
+    def h_fab_layout_new(self, q, b):
+        """Start an empty layout (layout/<project>.gds and devices.json) for a deck that has none."""
+        _modules()
+        import gds_edit       # noqa: E402
+        deck = _deck(b.get("path"))
+        try:
+            gds_edit.new_devices_file(deck)
+        except ImportError:
+            raise ValueError("Writing a GDS layout needs the gdstk package (see workbench/README.md).") from None
+        return self._devices(deck)
+
+    def h_fab_layout_save(self, q, b):
+        """Write the layout editor's cells to the GDS file, if it is still the one the page read (base).
+        Renamed cells are renamed in devices.json too, and `new_masks` [{name, gds}] get mask cards in the deck."""
+        fab_doe, _ = _modules()
+        deck = _deck(b.get("path"))
+        path, data, gds = self._layout_gds(deck)
+        import device_specs   # noqa: E402
+        import gds_edit       # noqa: E402
+        import maskdeck       # noqa: E402
+        new_masks = b.get("new_masks") or []
+        if not isinstance(new_masks, list) or not all(isinstance(m, dict) for m in new_masks):
+            raise ValueError("Send new_masks as a list of {name, gds}.")
+        runner = self._runner()
+        with _SAVE_LOCK:
+            if runner.busy_deck(deck):
+                raise ValueError("The wafers of this deck are running. Stop them before changing its layout.")
+            if b.get("base") != gds_edit.digest(gds):
+                raise ValueError("The GDS file changed on disk since the page read it (KLayout?). Reopen the layout; "
+                                 "your edits here are not saved.")
+            old_text = text = _read(deck)
+            layer_map = None
+            if new_masks:
+                if b.get("deck_base") != _digest(old_text):
+                    raise ValueError("The process deck changed on disk since the page read it. Reload it before adding mask layers.")
+                rows = [{"name": n, "gds": "%d/%d" % layer.gds,
+                         "edge_spac": "" if layer.edge_spacing is None else f"{layer.edge_spacing:g}"}
+                        for n, layer in maskdeck.parse_layers(old_text).items()]
+                text, layer_map = device_specs.rewrite_mask_layers(old_text, rows + new_masks)
+            # everything is checked before the first file is written
+            library = gds_edit.read(gds)
+            changes = gds_edit.apply(library, b.get("cells"))
+            new_data = gds_edit.rename_in_devices(data, changes["renamed"], changes["deleted"])
+            if layer_map is not None and "layers" in new_data:
+                new_data["layers"] = layer_map
+            gds_edit.write(library, gds, backup=bool(b.get("backup")))
+            if new_data != data:
+                device_specs.save(path, new_data)
+            if text != old_text:
+                _write(deck, text)
+        design = fab_doe.Design.from_json(b.get("design") or {})
+        out = self._devices(deck)
+        out["tree"] = self._tree(deck, text, design)
+        if text != old_text:
+            out["text"] = text
+        out["layout"] = self.h_fab_layout(q, {"path": str(deck)})
         return out
 
     # ---- electrical tests: the devices' Genius files (genius_specs)

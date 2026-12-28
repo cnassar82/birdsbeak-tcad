@@ -62,6 +62,7 @@ for t in \
     suprem4/tests/test_run_status.py \
     suprem4/tests/test_transfer_metrics.py \
     suprem4/tests/test_suite_name.py \
+    suprem4/tests/test_gds_edit.py \
     suprem4/tests/test_fab.py
 do
     echo "  run  $t"

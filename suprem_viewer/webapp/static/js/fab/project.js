@@ -31,6 +31,7 @@ export function openNewProject({ projectsDir, onCreated }) {
   const gds = h("input", { type: "text", placeholder: "none: a plain process deck", spellcheck: "false" });
   const tpl = h("select", { title: "Starter process flow (used when no GDS layout is chosen)" },
     h("option", { value: "2d" }, "2D cross-section"),
+    h("option", { value: "layout" }, "2D from a layout drawn here (starts with one MOS transistor)"),
     h("option", { value: "1d_moscap" }, "1D MOS capacitor (C–V & carriers vs VG)"),
     h("option", { value: "1d_diode" }, "1D P-N diode (forward & reverse I–V)"),
     h("option", { value: "1d_bjt" }, "1D NPN BJT (internal base: Gummel & IC–VCE)"));
@@ -65,7 +66,7 @@ export function openNewProject({ projectsDir, onCreated }) {
   name.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
   m.body.append(
     h("p", { class: "muted pj-intro" }, "Creates <name>/process.in and <name>/genius/. Without a GDS layout, pick a 1D calibration template "
-      + "(MOS CAP, P-N diode, or 1D BJT with internal base) or a 2D cross-section. With a GDS layout it also copies the GDS "
+      + "(MOS CAP, P-N diode, or 1D BJT with internal base), a 2D cross-section, or a layout you draw in the layout editor. With a GDS layout it also copies the GDS "
       + "(and its .lyp) to <name>/layout/, writes layout/devices.json, and adds mask cards."),
     h("div", { class: "pj-form" },
       h("label", {}, "Project name"), name, h("span"),
@@ -213,7 +214,7 @@ export async function openCleanup({ path, onCleaned, onDeleted }) {
 
 // ---- Devices: a GDS cell and a straight cut per device (layout/devices.json)
 
-const MASK_COLOURS = ["#38bdf8", "#f59e0b", "#a78bfa", "#4ade80", "#f87171", "#2dd4bf", "#f472b6", "#a3e635", "#fb923c", "#94a3b8"];
+export const MASK_COLOURS = ["#38bdf8", "#f59e0b", "#a78bfa", "#4ade80", "#f87171", "#2dd4bf", "#f472b6", "#a3e635", "#fb923c", "#94a3b8", "#818cf8", "#d6b48c", "#e879f9", "#fda4af"];
 // a device is a 1D point (vertical column: SUPREM-IV), a 2D cut (a line across the cell: SUPREM-IV),
 // 2.5D (a 2D base cut extruded into 3D, optionally shaped by width cuts across it: fab_25d), or
 // a 3D window (a rectangle: process3d)
@@ -254,8 +255,9 @@ const window3d = (spec) => spec && !spec.cut && !!spec.window;
 const joined = (spec) => spec && !spec.cut && !spec.window && !!spec.join;
 const cut2d = (spec) => spec && !!spec.cut;
 
-/** Devices of a mask deck. onSaved(answer) gets the server's answer (with the deck's new tree). */
-export async function openDevices({ path, design, deckDirty, onSaved }) {
+/** Devices of a mask deck. onSaved(answer) gets the server's answer (with the deck's new tree).
+ *  editLayout(cell, onSaved) opens the layout editor over this dialog. */
+export async function openDevices({ path, design, deckDirty, onSaved, editLayout }) {
   let info;
   try { info = await api.post("fab/devices", { path }); } catch (e) { toast(e.message, "error", 7000); return; }
   const m = modal("Device layouts", "pj-large");
@@ -353,12 +355,25 @@ export async function openDevices({ path, design, deckDirty, onSaved }) {
     renderRows();
   }
 
+  function openLayoutEditor() {
+    if (dirty()) { toast("The devices have unsaved changes. Save the devices file first: saving the layout reads it again.", "error", 7000); return; }
+    editLayout(st.values?.cell || info.cells[0], (r) => {
+      setInfo(r);                // a renamed cell is renamed in its devices too
+      st.pictureCell = null;
+      if (st.sel) st.values = formValues(st.sel, st.data.devices[st.sel]);
+      else if (st.values && !info.cells.includes(st.values.cell)) st.values.cell = "";
+      renderAll();
+      check();
+    });
+  }
+
   function renderHead() {
     const masks = Object.entries(info.masks);
     head.replaceChildren(...[
       info.file ? h("div", {}, h("span", { class: "muted" }, "Devices file "), h("code", {}, info.file),
         info.gds ? h("span", { class: "muted" }, " · GDS ") : null, info.gds ? h("code", {}, basename(info.gds)) : null,
-        h("button", { class: "small", style: { marginLeft: "10px" }, title: "Define or edit mask layers (name, GDS layer/datatype, edge.spac)", onclick: openLayersEditor }, "Edit mask layers…")) : null,
+        h("button", { class: "small", style: { marginLeft: "10px" }, title: "Define or edit mask layers (name, GDS layer/datatype, edge.spac)", onclick: openLayersEditor }, "Edit mask layers…"),
+        info.gds ? h("button", { class: "small", style: { marginLeft: "6px" }, title: "Draw and edit the shapes, labels and cells of the GDS layout", onclick: openLayoutEditor }, "Edit layout…") : null) : null,
       h("div", { class: "muted small" }, masks.length ? "Mask layers of the deck: " + masks.map(([n, g]) => `${n} ${g}`).join(", ")
         : "The deck has no `mask name=… gds=…` cards yet: click Edit mask layers… to define them."),
       ...info.problems.map((p) => h("div", { class: "wz-notice err" }, p))].filter(Boolean));
@@ -711,8 +726,19 @@ export async function openDevices({ path, design, deckDirty, onSaved }) {
         select(null);
       } catch (e) { toast(e.message, "error", 7000); }
     });
+    const draw = h("button", { title: "Start an empty GDS file in layout/ and open it in the layout editor" }, "Draw a new layout…");
+    draw.addEventListener("click", async () => {
+      try {
+        setInfo(await api.post("fab/layout-new", { path }));
+        m.body.replaceChildren(main);
+        m.foot.replaceChildren(closeBtn, saveBtn);
+        renderAll();
+        select(null);
+        openLayoutEditor();
+      } catch (e) { toast(e.message, "error", 7000); }
+    });
     m.body.append(h("div", { class: "pad" }, h("p", {}, "This deck has no devices file. Choose the GDS layout its mask cards refer to: "
-      + "the page writes layout/devices.json beside the deck, naming the GDS file where it is."), pick));
+      + "the page writes layout/devices.json beside the deck, naming the GDS file where it is. Or draw a new layout."), h("div", { class: "ex-btns" }, pick, draw)));
   }
   const main = h("div", { class: "dv-main" }, head, h("div", { class: "dv-cols" }, list,
     h("div", { class: "dv-right" }, form,
