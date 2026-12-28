@@ -122,6 +122,7 @@ printed gate length was chosen earlier with these curves.
 | PMOS threshold | −1 mV | −3 mV | **~−3 mV** (1D compensation) |
 | PMOS current at equal gate drive, 0.1 to 0.4 V | +9 to +13 % | +12 to +15 % | +12 to +15 % |
 
+- **Correction (28 December 2026):** the first complete run of the shipped deck after these changes, with v0.48, gives an NMOS threshold 39 to 45 mV below the measured curves, not 11, and 94 mV at 3 V body bias. The PMOS is within 7 mV at every body bias. Linear current at equal gate drive: NMOS −7 to +4 %, PMOS +9 to +18 %.
 - The pattern is the same as in CMOS161: the NMOS threshold is low, the PMOS is right.
 - The currents move 2 to 3 % further away, because the shorter spacer lowers the series resistance.
 - The PMOS keeps its 546 Ω·µm. The smaller CMOS161 resistance would raise a current that is already too high.

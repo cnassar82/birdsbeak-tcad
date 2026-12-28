@@ -182,10 +182,11 @@ etch titanium all
 structure outfile=silicide.str
 #| @step silicide.str device=nmos_l03,pmos_l03 depth=1 title="Finished LOCOS CMOS180 transistors with TiSi₂"
 #| ## Results (Table 6 Scorecard, W/L = 2.5/0.30 µm)
-#| Run of 24 December 2026 with a 0.40 µm gate: the linear current at equal gate drive is within −9 to +9 % (NMOS) and +6 to +19 %
-#| (PMOS) of the measured curves. The output curves (Fig. 7) are on average within 9 % (NMOS) and 3 % (PMOS) from a 2 V gate on,
-#| and 12 and 19 % too high at 1 V. Both transistors turn on 35 to 50 mV early compared with Table 6. This is not a blind test, because those curves helped
-#| to choose the gate length. With the drawn 0.30 µm gate and no series resistance it was about twice the measured current.
+#| Run of 28 December 2026 (v0.48) with a 0.40 µm gate: the linear current at equal gate drive is within −7 to +4 % (NMOS) and
+#| +9 to +18 % (PMOS) of the measured curves. The output curves (Fig. 7) are on average within 5 % (NMOS) and 7 to 8 % too high
+#| (PMOS) from a 2 V gate on, and 16 % too high at 1 V. The PMOS threshold follows the curves of Fig. 5 within 7 mV at every body
+#| bias. The NMOS threshold is 39 mV below them without body bias and 94 mV at 3 V: its body effect is too weak. Against Table 6
+#| the thresholds are 76 mV (NMOS) and 18 mV (PMOS) low. This is not a blind test, because those curves helped to choose the gate length. With the drawn 0.30 µm gate and no series resistance it was about twice the measured current.
 #| @check "Gate oxide" gate_oxide.str '{"kind":"Film thickness","settings":["4.20","SiO2"]}' device=nmos_l03 ref=reference/ucbcmos180.json#tox_um unit=µm
 #| @check "NMOS S/D sheet resistance" rta.str '{"kind":"Sheet resistance","settings":["2.775","Si","n","junction"]}' device=nmos_l03 ref=reference/ucbcmos180.json#nmos_rs_sd_ohm_sq unit=Ω/sq
 #| @check "PMOS S/D sheet resistance" rta.str '{"kind":"Sheet resistance","settings":["2.775","Si","p","junction"]}' device=pmos_l03 ref=reference/ucbcmos180.json#pmos_rs_sd_ohm_sq unit=Ω/sq
