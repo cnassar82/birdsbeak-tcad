@@ -160,6 +160,12 @@ int orient2d_float_sign(const float *a, const float *b, const float *c)
 {
     double terms[6], expansion[6], next[6], q, sum, bv, error;
     int i,j,n=0,m;
+    /* The double determinant decides whenever it is larger than its own rounding error (Shewchuk's
+     * bound is 3.4e-16 of the two products); the exact sum below is for the rest (2026-12-28). */
+    double left=((double)a[0]-c[0])*((double)b[1]-c[1]), right=((double)a[1]-c[1])*((double)b[0]-c[0]);
+    double det=left-right, bound=1e-15*(fabs(left)+fabs(right));
+    if(det>bound)return 1;
+    if(-det>bound)return -1;
     terms[0]=(double)a[0]*b[1]; terms[1]=-(double)a[0]*c[1];
     terms[2]=(double)b[0]*c[1]; terms[3]=-(double)b[0]*a[1];
     terms[4]=(double)c[0]*a[1]; terms[5]=-(double)c[0]*b[1];

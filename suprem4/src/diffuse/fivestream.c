@@ -220,12 +220,12 @@ static double *interface_length(void)
 void five_assemble(struct call_str *cs)
 {
     int d, m, i, is = imptosol[I], vs = imptosol[V], ps = imptosol[Psi];
-    double *idf, *vdf, *iprt, *vprt, *val, *lval, *sq, *dval[MAXIMP], *zero, *dp, *dpsi, *K[2], *dK[2], *Dp[2], *dDp[2];
+    double *idf, *vdf, *iprt, *vprt, *val, *sq, *dval[MAXIMP], *zero, *dp, *dpsi, *K[2], *dK[2], *Dp[2], *dDp[2];
     double *itf = interface_length(), *ks[2], *dks[2];
     double kT = kb * cs->temp;
 
     idf = salloc(double, nn + 1); vdf = salloc(double, nn + 1); iprt = salloc(double, nn + 1); vprt = salloc(double, nn + 1);
-    val = salloc(double, nn + 1); lval = salloc(double, nn + 1); sq = salloc(double, nn + 1);
+    val = salloc(double, nn + 1); sq = salloc(double, nn + 1);
     zero = salloc(double, nn + 1); dp = salloc(double, nn + 1); dpsi = salloc(double, nn + 1);
     for (m = 0; m < 2; m++) {
         K[m] = salloc(double, nn + 1); dK[m] = salloc(double, nn + 1);
@@ -254,7 +254,7 @@ void five_assemble(struct call_str *cs)
                 double c;
                 if (nd[i]->mater != Si || !on[m]) {
                     df[i] = pr[i] = K[m][i] = dK[m][i] = Dp[m][i] = dDp[m][i] = dp[i] = dpsi[i] = ks[m][i] = dks[m][i] = 0;
-                    val[i] = sq[i] = 1; lval[i] = 0;
+                    val[i] = sq[i] = 1;
                     a[s][s][i] += PAIR_K * cs->nco[i];
                     newb[s][i] += PAIR_K * cs->nco[i] * (1.0 - cs->new[s][i]);
                     continue;
@@ -272,15 +272,13 @@ void five_assemble(struct call_str *cs)
                     ks[m][i] = dks[m][i] = 0.0;
                 }
                 val[i] = cs->new[s][i] * c;
-                lval[i] = log(val[i] > 0 ? val[i] : 1e-300);
                 sq[i] = sqrt(val[i] > 0 ? val[i] : 0);
                 dp[i] = c;
                 dpsi[i] = -val[i] * (dK[m][i] / K[m][i] + dequ[x][i] / equil[x][i]);
             }
             if (!on[m]) continue;
             dval[s] = dp; dval[is] = dval[vs] = zero; dval[ps] = dpsi;
-            chrg_block_set(s, s, df, pr, val, lval, sq, dval, cs->new[ps], sign);
-            chrg_block_set(ss, s, df, pr, val, lval, sq, dval, cs->new[ps], sign);
+            chrg_block_set(s, ss, s, df, pr, val, sq, dval, cs->new[ps], sign);
         }
 
         for (i = 0; i < nn; i++) {
@@ -354,7 +352,7 @@ void five_assemble(struct call_str *cs)
             }
         }
     }
-    free(idf); free(vdf); free(iprt); free(vprt); free(val); free(lval); free(sq); free(zero); free(dp); free(dpsi);
+    free(idf); free(vdf); free(iprt); free(vprt); free(val); free(sq); free(zero); free(dp); free(dpsi);
     for (m = 0; m < 2; m++) { free(K[m]); free(dK[m]); free(Dp[m]); free(dDp[m]); free(ks[m]); free(dks[m]); }
     free(itf);
 }

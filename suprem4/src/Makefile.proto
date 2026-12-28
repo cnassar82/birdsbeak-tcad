@@ -197,10 +197,12 @@ IMPLANTOBJS = implant/damage.o implant/fgtmom.o implant/imp_gtprs.o \
 	implant/pearson.o implant/surf.o
 
 MATHSRCS = math/blklu.c math/coldata.c math/generate.c math/genrow.c \
-	math/min_fill.c math/mxv.c math/solblk.c math/symb.c
+	math/min_fill.c math/mxv.c math/solblk.c math/symb.c \
+	math/block_lu.c
 MATHFSRCS = math/vector.f
 MATHOBJS = math/blklu.o math/coldata.o math/generate.o math/genrow.o \
-	math/min_fill.o math/mxv.o math/solblk.o math/symb.o math/vector.o
+	math/min_fill.o math/mxv.o math/solblk.o math/symb.o math/vector.o \
+	math/block_lu.o
 
 MESHSRCS = mesh/check_active.c mesh/ig2_meshio.c mesh/initialize.c \
 	mesh/newbackside.c mesh/pi_meshio.c mesh/profile.c \

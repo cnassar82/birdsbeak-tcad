@@ -374,7 +374,10 @@ int cont;
 	}
 	if (prof) {
 	    extern int prof_fe_warm, prof_fe_cold, prof_fe_full;
-	    fprintf(stderr, "[profile-fe] warm %d cold %d full %d\n", prof_fe_warm, prof_fe_cold, prof_fe_full);
+	    extern long solver_calls, solver_general;
+	    fprintf(stderr, "[profile-fe] warm %d cold %d full %d | diffusion solves %ld, groups by the general solver %ld\n",
+		    prof_fe_warm, prof_fe_cold, prof_fe_full, solver_calls, solver_general);
+	    solver_report(stderr);
 	    prof_fe_warm = prof_fe_cold = prof_fe_full = 0;
 	    pt3 = prof_now();
 	    fprintf(stderr, "[profile] t %.6g want %.4g dt %.4g area %.4g coll %.4g bp %.4g Ktd %.4g Kto %.4g np %d | "

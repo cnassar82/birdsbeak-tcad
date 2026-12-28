@@ -10,14 +10,23 @@ namespace suprem_core {
 
 int Mesh::node_at(int p, int material) const
 {
-    auto it = node_index_.find({p, material});
-    return it == node_index_.end() ? -1 : it->second;
+    if (p < 0 || p >= (int)last_.size()) return -1;
+    for (int n = last_[p]; n >= 0; n = link_[n].next)
+        if (link_[n].material == material) return n;
+    return -1;
 }
 
 void Mesh::rebuild_index()
 {
-    node_index_.clear();
-    for (size_t n = 0; n < node.size(); ++n) node_index_[{node[n].point, node[n].material}] = (int)n;
+    int points = 0;
+    for (const Node &n : node) points = std::max(points, n.point + 1);
+    last_.assign(points, -1);
+    link_.resize(node.size());
+    for (size_t n = 0; n < node.size(); ++n) {
+        if (node[n].point < 0) { link_[n] = {node[n].material, -1}; continue; }
+        link_[n] = {node[n].material, last_[node[n].point]};
+        last_[node[n].point] = (int)n;
+    }
 }
 
 Mesh from_str(const StrFile &f)

@@ -50,7 +50,7 @@ extern int suprem_core_oxidation_check(const char *in_path, const char *out_path
     __attribute__((weak));
 extern int suprem_core_geometry_check(const char *in_path, const char *out_path, double delta_um,
 				      char *msg, int msglen) __attribute__((weak));
-extern int ig2_read(), ig2_write();
+extern int ig2_read(), ig2_write(), ig2_write_core(char *);
 extern void suprem_core_set_param(const char *name, double value) __attribute__((weak));
 
 static double env_double(const char *name, double dflt)
@@ -174,7 +174,7 @@ int geometry_core_step(void)
     if (requested) { force = 1; requested = 0; }
     calls++;
     double t0 = prof_now();
-    if (ig2_write(in, 0, 1.0) < 0) {
+    if (ig2_write_core(in) < 0) {
 	fprintf(stderr, "[geometry-core] cannot write %s\n", in);
 	return 0;
     }
@@ -410,7 +410,7 @@ int geometry_core_after_geometry(const char *what)
     snprintf(in, sizeof in, "%s/.geometry_core_gin_%d.str", dir, (int)getpid());
     snprintf(out, sizeof out, "%s/.geometry_core_gout_%d.str", dir, (int)getpid());
     calls++;
-    if (ig2_write(in, 0, 1.0) < 0) {
+    if (ig2_write_core(in) < 0) {
 	fprintf(stderr, "[geometry-core] %s %d: cannot write %s\n", what, calls, in);
 	return 0;
     }
@@ -514,7 +514,7 @@ static int device_regrid(double first, double depth, double dpsi)
     if (!dir || !*dir) dir = ".";
     snprintf(in, sizeof in, "%s/.device_in_%d.str", dir, (int)getpid());
     snprintf(out, sizeof out, "%s/.device_out_%d.str", dir, (int)getpid());
-    if (ig2_write(in, 0, 1.0) < 0) {
+    if (ig2_write_core(in) < 0) {
 	fprintf(stderr, "regrid device: cannot write %s; keeping SUPREM's mesh\n", in);
 	return 0;
     }
@@ -568,7 +568,7 @@ static int regrid_now(double coarsen, const char *why)
     snprintf(in, sizeof in, "%s/.regrid_in_%d.str", dir, (int)getpid());
     snprintf(out, sizeof out, "%s/.regrid_out_%d.str", dir, (int)getpid());
     calls++;
-    if (ig2_write(in, 0, 1.0) < 0) {
+    if (ig2_write_core(in) < 0) {
 	fprintf(stderr, "regrid %d: cannot write %s\n", calls, in);
 	return -1;
     }
@@ -607,7 +607,7 @@ int geometry_core_polygon_etch(float **p, int nump, int mater)
     snprintf(in, sizeof in, "%s/.polygon_etch_in_%d.str", dir, (int)getpid());
     snprintf(out, sizeof out, "%s/.polygon_etch_out_%d.str", dir, (int)getpid());
     calls++;
-    if (ig2_write(in, 0, 1.0) < 0) return -1;
+    if (ig2_write_core(in) < 0) return -1;
     xy = malloc(sizeof(double) * 2 * nump);
     if (!xy) { unlink(in); return -1; }
     for (i = 0; i < nump; i++) { xy[2 * i] = p[0][i] * 1e4; xy[2 * i + 1] = p[1][i] * 1e4; }
@@ -662,7 +662,7 @@ int geometry_core_isotropic_etch(int mater, double thick_cm)
     snprintf(in, sizeof in, "%s/.iso_etch_in_%d.str", dir, (int)getpid());
     snprintf(out, sizeof out, "%s/.iso_etch_out_%d.str", dir, (int)getpid());
     calls++;
-    if (ig2_write(in, 0, 1.0) < 0) return -1;
+    if (ig2_write_core(in) < 0) return -1;
     msg[0] = 0;
     rc = suprem_core_isotropic_etch(in, out, mater, thick_cm * 1e4, msg, (int)sizeof msg);
     unlink(in);
@@ -701,7 +701,7 @@ static int silicide_call(int init, double t0_C, double t1_C, double time_s)
     if (!dir || !*dir) dir = ".";
     snprintf(in, sizeof in, "%s/.silicide_in_%d.str", dir, (int)getpid());
     snprintf(out, sizeof out, "%s/.silicide_out_%d.str", dir, (int)getpid());
-    if (ig2_write(in, 0, 1.0) < 0) return -1;
+    if (ig2_write_core(in) < 0) return -1;
     msg[0] = 0;
     rc = init ? suprem_core_silicide_init(in, out, msg, (int)sizeof msg)
 	      : suprem_core_silicide(in, out, t0_C, t1_C, time_s, silicide_ti_left_um, &used, msg, (int)sizeof msg);
@@ -749,7 +749,7 @@ int geometry_core_polygon_deposit(int mater, double thick_cm, double space_cm, i
     snprintf(in, sizeof in, "%s/.polygon_dep_in_%d.str", dir, (int)getpid());
     snprintf(out, sizeof out, "%s/.polygon_dep_out_%d.str", dir, (int)getpid());
     calls++;
-    if (ig2_write(in, 0, 1.0) < 0) return -1;
+    if (ig2_write_core(in) < 0) return -1;
     msg[0] = 0;
     rc = suprem_core_deposit(in, out, mater, thick_cm * 1e4, space_cm * 1e4, layers, msg, (int)sizeof msg);
     {   /* SUPREM4_DEPOSIT_DUMP=dir: keep the input and arguments for core_deposit replay */

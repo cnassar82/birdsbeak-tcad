@@ -17,12 +17,27 @@ struct embedding_work {
 };
 extern int orient2d_float_sign(const float *,const float *,const float *);
 static int embedding_sort_axis;
-static int embedding_compare(const void *aa,const void *bb)
+static int embedding_before(const struct embedding_box *a,const struct embedding_box *b)
 {
-    const struct embedding_box *a=aa,*b=bb;
     double d=a->center[embedding_sort_axis]-b->center[embedding_sort_axis];
-    if(d)return d<0?-1:1;
-    return (a->triangle>b->triangle)-(a->triangle<b->triangle);
+    return d?d<0:a->triangle<b->triangle;
+}
+/* the first `half` boxes in the order above to the front: the halves a sort would give, without sorting them */
+static void embedding_split(struct embedding_box *x,int count,int half)
+{
+    int lo=0,hi=count-1;
+    while(lo<hi) {
+        struct embedding_box pivot=x[lo+(hi-lo)/2],swap;
+        int i=lo,j=hi;
+        while(i<=j) {
+            while(embedding_before(&x[i],&pivot))i++;
+            while(embedding_before(&pivot,&x[j]))j--;
+            if(i<=j){swap=x[i];x[i]=x[j];x[j]=swap;i++;j--;}
+        }
+        if(half<=j)hi=j;
+        else if(half>=i)lo=i;
+        else return;
+    }
 }
 static int embedding_build(struct embedding_work *w,int first,int count)
 {
@@ -36,8 +51,8 @@ static int embedding_build(struct embedding_work *w,int first,int count)
     }
     if(count>1) {
         embedding_sort_axis=t->hi[1]-t->lo[1]>t->hi[0]-t->lo[0];
-        qsort(w->box+first,count,sizeof(*w->box),embedding_compare);
         half=count/2;
+        embedding_split(w->box+first,count,half);
         t->left=embedding_build(w,first,half);
         t->right=embedding_build(w,first+half,count-half);
     }

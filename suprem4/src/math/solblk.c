@@ -34,6 +34,7 @@
 #include "impurity.h"
 #include "matrix.h"
 #include "fivestream.h"
+#include "block_lu.h"
 extern double norm2();
 
 #define BLKERR 1.0e-2
@@ -249,6 +250,263 @@ static int umfpack_solve_blocks(int nv, int lnsol, int *lsol, double *wrkspc[], 
 }
 #endif
 
+/* ---------------------------------------------------------------- block LU (math/block_lu.c), 2026-12-28
+ * The fields to solve fall into groups that no block couples (dopants with Psi eliminated, oxidant, ...); every group
+ * is a separate system of dense field blocks.  The groups, their node graph and the place of every matrix entry are
+ * kept until the block types or the mesh connectivity change.
+ * SUPREM4_DIFF_SOLVER = umfpack | blklu: the earlier solvers. */
+#define GROUP_ACCURACY 1.0e-11	/* componentwise backward error; a solution above it goes to UMFPACK */
+#define KEPT_ACCURACY 1.0e-8	/* with a kept factor: of a Newton UPDATE, which the next iteration corrects */
+#define SOLVE_KINDS 20
+long solver_calls, solver_factors, solver_general;	/* systems, block LU factors made, groups handed to the general solver */
+long solver_kept[SOLVE_KINDS][3];	/* per kind: groups solved with a kept factor, not solved, substitutions */
+int solve_kind = 0;		/* what is solved: time stage and Newton iteration (soldif) */
+struct group {
+    int nsol, sol[MAXIMP];
+    struct blu *lu;
+    int npat;			/* the index arrays (ia, ia_d) its blocks use, and where their entries go */
+    int *pat[4];		/* valid during the analysis only */
+    int begin[4], end[4];	/* first and last entry of each */
+    int *up[4], *lo[4];
+    int patof[MAXIMP][MAXIMP];	/* pattern of block (row, column) of the group; -1 diagonal, -2 none */
+    int *xadj;
+    int factored;		/* lu holds a factor, */
+    int most;			/* which may serve later entries for this many substitutions, */
+    int rest[SOLVE_KINDS], pause[SOLVE_KINDS];	/* not tried for the next `rest` solves of a kind that failed */
+};
+static struct {
+    int nv, lnsol, lsol[MAXIMP], type[MAXIMP][MAXIMP];
+    int ncopy, *copy[4];		/* the index arrays at analysis time, copied: the originals go with the mesh */
+    int copyof[MAXIMP][MAXIMP];		/* which of them a block had, -1 none */
+    int ngroup;
+    struct group group[MAXIMP];
+} blocks;
+
+static void blocks_free(void)
+{
+    int g, k;
+    for (g = 0; g < blocks.ngroup; g++) {
+	struct group *q = &blocks.group[g];
+	blu_free(q->lu);
+	free(q->xadj);
+	for (k = 0; k < q->npat; k++) { free(q->up[k]); free(q->lo[k]); }
+    }
+    for (k = 0; k < blocks.ncopy; k++) free(blocks.copy[k]);
+    memset(&blocks, 0, sizeof blocks);
+}
+
+static int *block_index(int si, int sj)
+{
+    return blktype[si][sj] == B_NONE || blktype[si][sj] == B_DIAG ? NULL : bia[si][sj];
+}
+
+/* is the kept analysis that of the present system? */
+static int blocks_current(int nv, int lnsol, int *lsol)
+{
+    int bi, bj, k, *same[4] = { NULL, NULL, NULL, NULL };
+    if (blocks.nv != nv || blocks.lnsol != lnsol) return 0;
+    for (bi = 0; bi < lnsol; bi++) if (blocks.lsol[bi] != lsol[bi]) return 0;
+    for (bi = 0; bi < lnsol; bi++) for (bj = 0; bj < lnsol; bj++) {
+	int *ix = block_index(lsol[bi], lsol[bj]);
+	if (blocks.type[bi][bj] != (blktype[lsol[bi]][lsol[bj]] == B_NONE ? 0 : ix ? 2 : 1)) return 0;
+	k = blocks.copyof[bi][bj];
+	if (!ix || same[k] == ix) continue;		/* same[k]: this array was found equal to copy k */
+	if (same[k] || ix[nv] != blocks.copy[k][nv] || memcmp(ix, blocks.copy[k], (size_t)ix[nv] * sizeof(int))) return 0;
+	same[k] = ix;
+    }
+    return 1;
+}
+
+static int blocks_analyze(int nv, int lnsol, int *lsol)
+{
+    int bi, bj, g, k, i, j, of[MAXIMP], *source[4];
+    blocks_free();
+    for (bi = 0; bi < lnsol; bi++) of[bi] = bi;
+    for (k = 0; k < lnsol; k++)
+	for (bi = 0; bi < lnsol; bi++) for (bj = 0; bj < lnsol; bj++)
+	    if (blktype[lsol[bi]][lsol[bj]] != B_NONE && of[bi] != of[bj]) {
+		int from = of[bi] > of[bj] ? of[bi] : of[bj], to = of[bi] > of[bj] ? of[bj] : of[bi];
+		for (i = 0; i < lnsol; i++) if (of[i] == from) of[i] = to;
+	    }
+    blocks.nv = nv; blocks.lnsol = lnsol;
+    for (bi = 0; bi < lnsol; bi++) {
+	blocks.lsol[bi] = lsol[bi];
+	for (bj = 0; bj < lnsol; bj++) {
+	    int *ix = block_index(lsol[bi], lsol[bj]);
+	    blocks.type[bi][bj] = blktype[lsol[bi]][lsol[bj]] == B_NONE ? 0 : ix ? 2 : 1;
+	    blocks.copyof[bi][bj] = -1;
+	    if (!ix) continue;
+	    for (k = 0; k < blocks.ncopy; k++) if (source[k] == ix) break;
+	    if (k == 4) return 0;
+	    blocks.copyof[bi][bj] = k;
+	    if (k < blocks.ncopy) continue;
+	    source[k] = ix;
+	    blocks.copy[k] = (int *)malloc((size_t)ix[nv] * sizeof(int));
+	    if (!blocks.copy[k]) return 0;
+	    memcpy(blocks.copy[k], ix, (size_t)ix[nv] * sizeof(int));
+	    blocks.ncopy++;
+	}
+    }
+    for (g = 0; g < lnsol; g++) {
+	struct group *q;
+	int *cnt, *adj, *fill, m = 0;
+	if (of[g] != g) continue;
+	q = &blocks.group[blocks.ngroup++];
+	for (bi = 0; bi < lnsol; bi++) if (of[bi] == g) q->sol[q->nsol++] = lsol[bi];
+	for (bi = 0; bi < q->nsol; bi++) for (bj = 0; bj < q->nsol; bj++) {
+	    int *ix = block_index(q->sol[bi], q->sol[bj]);
+	    q->patof[bi][bj] = blktype[q->sol[bi]][q->sol[bj]] == B_NONE ? -2 : -1;
+	    if (!ix) continue;
+	    for (k = 0; k < q->npat; k++) if (q->pat[k] == ix) break;
+	    if (k == q->npat) q->pat[q->npat++] = ix;
+	    q->patof[bi][bj] = k;
+	}
+	/* node graph: the union of the patterns */
+	cnt = (int *)calloc((size_t)nv + 1, sizeof(int));
+	for (k = 0; k < q->npat; k++) for (i = 0; i < nv; i++) for (j = q->pat[k][i]; j < q->pat[k][i + 1]; j++) { cnt[i]++; cnt[q->pat[k][j]]++; m += 2; }
+	q->xadj = (int *)malloc(((size_t)nv + 1) * sizeof(int));
+	adj = (int *)malloc(((size_t)m + 1) * sizeof(int));
+	fill = (int *)malloc(((size_t)nv + 1) * sizeof(int));
+	if (!cnt || !q->xadj || !adj || !fill) { free(cnt); free(adj); free(fill); return 0; }
+	q->xadj[0] = 0;
+	for (i = 0; i < nv; i++) { q->xadj[i + 1] = q->xadj[i] + cnt[i]; fill[i] = q->xadj[i]; }
+	for (k = 0; k < q->npat; k++) for (i = 0; i < nv; i++) for (j = q->pat[k][i]; j < q->pat[k][i + 1]; j++) { int v = q->pat[k][j]; adj[fill[i]++] = v; adj[fill[v]++] = i; }
+	for (m = i = 0; i < nv; i++) {	/* sort, drop duplicates */
+	    int lo = q->xadj[i], hi = fill[i], w, z;
+	    for (w = lo + 1; w < hi; w++) { int c = adj[w]; for (z = w - 1; z >= lo && adj[z] > c; z--) adj[z + 1] = adj[z]; adj[z + 1] = c; }
+	    q->xadj[i] = m;
+	    for (w = lo; w < hi; w++) if (w == lo || adj[w] != adj[w - 1]) { int c = adj[w]; adj[m++] = c; }
+	}
+	q->xadj[nv] = m;
+	/* where the entries of every pattern go */
+	for (k = 0; k < q->npat; k++) {
+	    int *ix = q->pat[k], first = ix[0], entries = ix[nv] - ix[0];
+	    q->begin[k] = first; q->end[k] = ix[nv];
+	    q->up[k] = (int *)malloc(((size_t)entries + 1) * sizeof(int));
+	    q->lo[k] = (int *)malloc(((size_t)entries + 1) * sizeof(int));
+	    if (!q->up[k] || !q->lo[k]) { free(cnt); free(adj); free(fill); return 0; }
+	    for (i = 0; i < nv; i++) for (j = ix[i]; j < ix[i + 1]; j++) {
+		int v = ix[j], w;
+		for (w = q->xadj[i]; adj[w] != v; w++) ;
+		q->up[k][j - first] = w;
+		for (w = q->xadj[v]; adj[w] != i; w++) ;
+		q->lo[k][j - first] = w;
+	    }
+	}
+	q->lu = blu_analyze(nv, q->nsol, q->xadj, adj);
+	free(cnt); free(adj); free(fill);
+	/* a substitution costs about as much as 10 operations per factor entry: use the kept factor up to
+	 * some 60 % of the cost of a new one */
+	{
+	    double flops, entries;
+	    blu_info(q->lu, &flops, &entries, NULL);
+	    q->most = (int)(0.6 * flops / (10.0 * entries));
+	}
+    }
+    return 1;
+}
+
+/* solve every group; 1 = done, 0 = one could not be solved (the caller takes another solver for the whole system) */
+static int block_lu_solve(int nv, int lnsol, int *lsol, double *wrkspc[])
+{
+    int g, bi, bj, i, j, ok = 1;
+    double *b, *x;
+    if (nv <= 0 || lnsol <= 0) return 1;
+    if (!blocks_current(nv, lnsol, lsol) && !blocks_analyze(nv, lnsol, lsol)) { blocks_free(); return 0; }
+    b = (double *)malloc((size_t)nv * lnsol * sizeof(double));
+    x = (double *)malloc((size_t)nv * lnsol * sizeof(double));
+    if (!b || !x) { free(b); free(x); return 0; }
+    for (g = 0; g < blocks.ngroup && ok; g++) {
+	struct group *q = &blocks.group[g];
+	const int nb = q->nsol, nb2 = nb * nb;
+	int kind, done = 0, k, from;
+	double *D = blu_diag(q->lu), *E = blu_edge(q->lu);
+	memset(D, 0, (size_t)nv * nb2 * sizeof(double));
+	memset(E, 0, (size_t)q->xadj[nv] * nb2 * sizeof(double));
+	/* in short runs over the entries: field by field over the whole mesh went through all blocks nb2 times */
+	for (from = 0; from < nv; from += 128) {
+	    const int to = from + 128 < nv ? from + 128 : nv;
+	    for (bi = 0; bi < nb; bi++) for (bj = 0; bj < nb; bj++) {
+		const double *v = a[q->sol[bi]][q->sol[bj]];
+		if (q->patof[bi][bj] == -2) continue;
+		for (i = from; i < to; i++) D[(size_t)i * nb2 + bi * nb + bj] = v[i];
+	    }
+	}
+	for (k = 0; k < q->npat; k++) {
+	    const int first = q->begin[k], last = q->end[k], *up = q->up[k], *lo = q->lo[k];
+	    for (from = first; from < last; from += 128) {
+		const int to = from + 128 < last ? from + 128 : last;
+		for (bi = 0; bi < nb; bi++) for (bj = 0; bj < nb; bj++) {
+		    const int at = bi * nb + bj, off = baoff[q->sol[bi]][q->sol[bj]];
+		    const double *v = a[q->sol[bi]][q->sol[bj]];
+		    if (q->patof[bi][bj] != k) continue;
+		    for (j = from; j < to; j++) {
+			E[(size_t)up[j - first] * nb2 + at] += v[j + off];
+			E[(size_t)lo[j - first] * nb2 + at] += v[j];
+		    }
+		}
+	    }
+	}
+	for (bi = 0; bi < nb; bi++) { const double *ri = rhs[q->sol[bi]]; for (i = 0; i < nv; i++) b[(size_t)i * nb + bi] = ri[i]; }
+	/* the factor of the last Newton iteration (or time stage) first, a new one where that converges slowly */
+	kind = solve_kind;
+	if (q->factored && q->most >= 2) {
+	    if (q->rest[kind] > 0) q->rest[kind]--;
+	    else {
+		done = blu_solve(q->lu, b, x, KEPT_ACCURACY, q->most);
+		solver_kept[kind][done ? 0 : 1]++; solver_kept[kind][2] += done;
+		if (done) q->pause[kind] = 0;
+		else { q->pause[kind] = q->pause[kind] ? 2 * q->pause[kind] : 2; if (q->pause[kind] > 32) q->pause[kind] = 32; q->rest[kind] = q->pause[kind]; }
+	    }
+	}
+	if (!done) {
+	    q->factored = 0;
+	    solver_factors++;
+	    if (!blu_factor(q->lu)) q->factored = done = blu_solve(q->lu, b, x, GROUP_ACCURACY, BLU_MOST);
+	}
+	if (!done) {
+	    /* this group alone goes to the general solver, the others need not pay for that */
+	    solver_general++;
+#ifdef SUPREM_FE_UMFPACK
+	    if (umfpack_solve_blocks(nv, nb, q->sol, wrkspc, 1)) continue;
+#endif
+	    ok = 0; break;
+	}
+	for (bi = 0; bi < nb; bi++) { double *wi = wrkspc[q->sol[bi]]; for (i = 0; i < nv; i++) wi[i] = x[(size_t)i * nb + bi]; }
+    }
+    free(b); free(x);
+    return ok;
+}
+/* SUPREM4_PROFILE: running totals of the block LU, per time stage and Newton iteration */
+void solver_report(FILE *f)
+{
+    static const char *stage[] = { "TR", "BDF", "SS", "BE", "comparison" };
+    int k;
+    fprintf(f, "[profile-solver] new factors %ld; kept factor used/refused/substitutions", solver_factors);
+    for (k = 0; k < SOLVE_KINDS; k++) if (solver_kept[k][0] + solver_kept[k][1])
+	fprintf(f, " %s-%d %ld/%ld/%ld", stage[k / 4], k % 4 + 1, solver_kept[k][0], solver_kept[k][1], solver_kept[k][2]);
+    fprintf(f, "\n");
+}
+
+static int block_lu_wanted(void)
+{
+    static int wanted = -1;
+    if (wanted < 0) { const char *e = getenv("SUPREM4_DIFF_SOLVER"); wanted = !(e && (!strcmp(e, "umfpack") || !strcmp(e, "blklu"))); }
+    return wanted;
+}
+
+/* TRUE when every solve goes to the block solver of blklu.c, which reads the pattern of do_symb() */
+int solver_needs_pattern(void)
+{
+#ifdef SUPREM_FE_UMFPACK
+    const char *e = getenv("SUPREM4_DIFF_SOLVER");
+    return e && !strcmp(e, "blklu");
+#else
+    return 1;
+#endif
+}
+
+
 /************************************************************************
  *									*
  *	solve_blocks( bunch of stuff ) - This routine operates on the	*
@@ -312,16 +570,35 @@ int factor;
     }
 
     if ( lnsol > 0 ) {
+	int done = 0;
+	solver_calls++;
+	if ( block_lu_wanted() ) {
+	    done = block_lu_solve( nv, lnsol, lsol, wrkspc );
+	}
 #ifdef SUPREM_FE_UMFPACK
-	if ( !umfpack_solve_blocks( nv, lnsol, lsol, wrkspc, factor ) )
+	if ( !done ) done = umfpack_solve_blocks( nv, lnsol, lsol, wrkspc, factor );
 #endif
+	if ( !done )
 	{
+	    int *own_il = NULL;
+	    double *own_l = NULL;
+
+	    if ( il == NULL ) {		/* do_symb() left the pattern out */
+		loff = 20 * nv * lnsol;
+		own_il = (int *)malloc( loff * sizeof(int) );
+		(void)symfac( nv, lsol, lnsol, ia, aoff, &own_il, &loff );
+		own_l = (double *)malloc( (own_il[lnsol*nv] + loff + 1) * sizeof(double) );
+		il = own_il;  l = own_l;  factor = TRUE;
+	    }
+
 	    /*noactor anything that needs it*/
 	    if ( factor )
 		blkfac( nv, lnsol, lsol, il, l, loff );
 
 	    /*solve the blocks appropriately*/
 	    cg_block(nv, lnsol, lsol, il, loff, l, wrkspc, factor);
+	    free( own_il );
+	    free( own_l );
 	}
     }
 

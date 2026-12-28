@@ -22,9 +22,12 @@ class TriangleLocator {
     const Mesh &m_;
     double x0_ = 0, y0_ = 0, cell_ = 1;
     int nx_ = 1, ny_ = 1;
-    std::vector<std::vector<int>> bucket_;
+    // the triangles of cell c: entry_[start_[c]] .. entry_[start_[c + 1] - 1], ascending, with their boxes
+    struct Entry { double xa, ya, xb, yb; int t; };
+    std::vector<int> start_;
+    std::vector<Entry> entry_;
     double score(int t, const Point &p, double bary[3]) const;
-    double distance(int t, const Point &p, double bary[3]) const;
+    double distance(int t, const Point &p, double bary[3], double limit) const;
 };
 
 // Isotropic mesh-size field of an existing mesh.  Per triangle the size is

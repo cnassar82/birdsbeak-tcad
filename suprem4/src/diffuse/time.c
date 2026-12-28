@@ -34,7 +34,7 @@ static double timed_backward_euler(double delta, float temp);
 extern int soldif_be(double,float,double **,double **,double **,double **,double *,double *);
 extern int time_val();
 extern int Itime_val(), Vtime_val();   /* point-defect time terms (BE branches since 2026-12-01) */
-
+int comparison_solve = 0;	/* set during the TR solve that only serves the error estimate: soldif names it to the solver */
 
 /************************************************************************
  *									*
@@ -184,6 +184,7 @@ int compute;	/*flag for computing the comparison*/
 	/*Solve the big step*/
 	act_dt = delta;
 	stage = "comparison solve";
+	comparison_solve = 1;
 	if ( xv != -1 ) {
 	    /*update the grid locations*/
 	    i = soldif_tr(delta,temp,old,mid,olda,mida,oarea,narea,TRUE);
@@ -191,6 +192,7 @@ int compute;	/*flag for computing the comparison*/
 	else {
 	    i = soldif_tr(delta,temp,old,mid,olda,mida,oarea,oarea,TRUE);
 	}
+	comparison_solve = 0;
         /* A failed comparison solve is not an error estimate. Reject the
          * entire trial before publishing fields or recommending a timestep. */
         if (i) goto failed;

@@ -419,6 +419,19 @@ bool try_budget_remesh(const Mesh &src, double budget, Mesh &out, TransferReport
 // Parameters from SUPREM, set before a call: "oxide_grid_um" (method
 // grid.oxide: lower bound of the oxide target size, the spacing SUPREM's own
 // grid_add would use for grown oxide).
+// SUPREM's mesh for this call, and the answer in the same form (binary hand-over or text)
+static bool g_binary = false;
+static Mesh load(const char *path)
+{
+    const StrFile f = read_str(path);
+    g_binary = f.binary;
+    return from_str(f);
+}
+static void store(const Mesh &m, const std::string &path)
+{
+    if (g_binary) write_exchange(to_str(m), path); else write_str(to_str(m), path);
+}
+
 extern "C" void suprem_core_set_param(const char *name, double value)
 {
     if (name) state().param[name] = value;
@@ -487,7 +500,7 @@ int core_call(const char *in_path, const char *out_path, double delta_um, double
             if (!told) std::fprintf(stderr, "[geometry-core] SUPREM4_CORE_DUMP: %s (dump skipped, the call runs)\n", e.what());
             told = true;
         }
-        Mesh m = from_str(read_str(in_path));
+        Mesh m = load(in_path);
         int merges = 0;   // etch / deposit: one region per connected piece of a material (after the update)
         // deposit: the new film (SUPREM's region index, its thickness and divisions), for this call only
         int film_region = -1, film_layers = 0;
@@ -558,7 +571,7 @@ int core_call(const char *in_path, const char *out_path, double delta_um, double
             if (!bad.empty()) return "invalid: " + bad.front();
             SupremCheck sc = check_suprem(fresh, 3);   // WP6a: never hand SUPREM a mesh it cannot reload or move
             if (!sc.ok()) return "violates the SUPREM contract: " + (sc.messages.empty() ? std::string("?") : sc.messages.front());
-            write_str(to_str(fresh), out_path);
+            store(fresh, out_path);
             return "";
         };
         // Lazy update (2026-11-28, SUPREM4_CORE_LAZY, default on): an oxidation step that left
@@ -987,7 +1000,7 @@ extern "C" int suprem_core_regrid(const char *in_path, const char *out_path, dou
 {
     auto say = [&](const std::string &s) { if (msg && msglen > 0) std::snprintf(msg, (size_t)msglen, "%s", s.c_str()); };
     try {
-        Mesh in = from_str(read_str(in_path));
+        Mesh in = load(in_path);
         // Anisotropic silicon grid guard: on large planar devices (span > 20 um), an isotropic
         // auto-regrid (SizeField::AREA_SI) turns a wide, thin-layer tensor grid (e.g. SiOG
         // 2 um x 5 nm, PMOS150 2.5 um x 15 nm, NPN 2 um x 20 nm) into equilateral triangles with
@@ -1090,7 +1103,7 @@ extern "C" int suprem_core_regrid(const char *in_path, const char *out_path, dou
             say("auto regrid kept existing mesh (coarsened min angle " + std::to_string(qo.min_angle) + " < 5 deg)");
             return 0;
         }
-        write_str(to_str(out), out_path);
+        store(out, out_path);
         {   // (2026-12-02, audit C2) the regridded mesh is the core's new size reference and lazy-update
             // reference (the oxidation after a regrid pulled the spacing back to the pre-regrid grid)
             State &st = state();
@@ -1125,7 +1138,7 @@ extern "C" int suprem_core_device_mesh(const char *in_path, const char *out_path
 {
     auto say = [&](const std::string &s) { if (msg && msglen > 0) std::snprintf(msg, (size_t)msglen, "%s", s.c_str()); };
     try {
-        Mesh in = from_str(read_str(in_path));
+        Mesh in = load(in_path);
         RemeshOptions o;
         o.hmax = default_hmax(in);
         o.size_mode = "area_si";
@@ -1157,7 +1170,7 @@ extern "C" int suprem_core_device_mesh(const char *in_path, const char *out_path
         if (!sc.ok()) { say("device mesh rejected: " + (sc.messages.empty() ? std::string("?") : sc.messages.front())); return -1; }
         auto bad = check_invariants(out);
         if (!bad.empty()) { say("device mesh rejected: " + bad.front()); return -1; }
-        write_str(to_str(out), out_path);
+        store(out, out_path);
         std::string layer;
         for (const std::string &n : rep.notes)
             if (n.rfind("device ", 0) == 0) layer += "; " + n;
@@ -1179,7 +1192,7 @@ extern "C" int suprem_core_device_mesh(const char *in_path, const char *out_path
 static int geometry_pass_after(const Mesh &mesh, const char *out_path, const std::string &what, std::string &msg)
 {
     const std::string mid = std::string(out_path) + ".stitched";
-    write_str(to_str(mesh), mid);
+    store(mesh, mid);
     char m2[4096] = "";
     const int rc = core_call(mid.c_str(), out_path, 1e-3, -0.5, 0, true, m2, (int)sizeof m2);
     std::remove(mid.c_str());
@@ -1252,7 +1265,7 @@ static int finish_etch(const Mesh &m, EtchResult &r, int material, const char *o
             if (etched && a1 > a0 * (1 + 1e-9) + 1e-12) { say("polygon etch grew the etched material"); return -1; }
         }
         const Quality q = measure_quality(r.mesh);
-        write_str(to_str(r.mesh), out_path);
+        store(r.mesh, out_path);
         char buf[600];
         std::snprintf(buf, sizeof buf, "polygon etch: removed %d, crossing %d, crumbs %d; band %d -> %d triangles; points %zu -> %zu; "
                       "worst coupling %.3g (%d below -0.01); float flips %d; inventory error %.2g",
@@ -1269,7 +1282,7 @@ extern "C" int suprem_core_etch(const char *in_path, const char *out_path, const
 {
     auto say = [&](const std::string &s) { if (msg && msglen > 0) std::snprintf(msg, (size_t)msglen, "%s", s.c_str()); };
     try {
-        Mesh m = from_str(read_str(in_path));
+        Mesh m = load(in_path);
         std::vector<Point> cutter;
         for (int i = 0; i < n; ++i) cutter.push_back({xy[2 * i], xy[2 * i + 1]});
         EtchResult r = polygon_etch(m, cutter, material);
@@ -1287,7 +1300,7 @@ extern "C" int suprem_core_isotropic_etch(const char *in_path, const char *out_p
 {
     auto say = [&](const std::string &s) { if (msg && msglen > 0) std::snprintf(msg, (size_t)msglen, "%s", s.c_str()); };
     try {
-        Mesh m = from_str(read_str(in_path));
+        Mesh m = load(in_path);
         EtchResult r = isotropic_etch(m, material, thick_um);
         const int rc = finish_etch(m, r, material, out_path, say);
         if (rc == 1) {
@@ -1326,7 +1339,7 @@ static int finish_relabel(const Mesh &m0, Mesh &mm, const char *out_path, const 
         say(m2);
         return rc2 == 1 ? 1 : -1;
     }
-    write_str(to_str(mm), out_path);
+    store(mm, out_path);
     return 1;
 }
 
@@ -1336,7 +1349,7 @@ extern "C" int suprem_core_silicide_init(const char *in_path, const char *out_pa
 {
     auto say = [&](const std::string &s) { if (msg && msglen > 0) std::snprintf(msg, (size_t)msglen, "%s", s.c_str()); };
     try {
-        const Mesh m = from_str(read_str(in_path));
+        const Mesh m = load(in_path);
         const double d = 0.002 * 2.27 / 2.43;
         Mesh cur = m;
         bool changed = false;
@@ -1362,7 +1375,7 @@ extern "C" int suprem_core_silicide(const char *in_path, const char *out_path, d
     auto say = [&](const std::string &s) { if (msg && msglen > 0) std::snprintf(msg, (size_t)msglen, "%s", s.c_str()); };
     if (ti_reacted_um) *ti_reacted_um = 0;
     try {
-        const Mesh m = from_str(read_str(in_path));
+        const Mesh m = load(in_path);
         const double Lsi = interface_length(m, TISI2, SI) + interface_length(m, TISI2, POLY);
         const double Lti = interface_length(m, TISI2, TI);
         if (!(Lsi > 0) || !(Lti > 0) || !(ti_left_um > 0) || !(time_s > 0)) { say("silicide: nothing to react"); return 0; }
@@ -1420,7 +1433,7 @@ extern "C" int suprem_core_deposit(const char *in_path, const char *out_path, in
 {
     auto say = [&](const std::string &s) { if (msg && msglen > 0) std::snprintf(msg, (size_t)msglen, "%s", s.c_str()); };
     try {
-        Mesh m = from_str(read_str(in_path));
+        Mesh m = load(in_path);
         EtchResult r = polygon_deposit(m, material, thick_um, space_um, layers);
         if (!r.ok) { say("polygon deposit: " + r.message); return -1; }
         int flips = 0;
@@ -1467,7 +1480,7 @@ extern "C" int suprem_core_deposit(const char *in_path, const char *out_path, in
         for (int t = 0; t < (int)r.mesh.triangle.size(); ++t) a1 += 0.5 * std::fabs(orient2(r.mesh, t));
         if (std::fabs(a1 - film - a0) > std::max(1e-6 * film, 1e-6)) { say("polygon deposit changed the existing structure's area"); return -1; }
         const Quality q = measure_quality(r.mesh);
-        write_str(to_str(r.mesh), out_path);
+        store(r.mesh, out_path);
         char buf[400];
         std::snprintf(buf, sizeof buf, "polygon deposit: film %.4g um2 in %d triangles (region %d); points %zu -> %zu; worst coupling %.3g; float flips %d",
                       film, r.band_triangles_out, r.new_region, m.point.size(), r.mesh.point.size(), q.worst_coupling, flips);

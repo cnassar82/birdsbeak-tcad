@@ -355,17 +355,23 @@ int *loff;	/*the offset*/
     /*guess a length*/
     if ( nsol > 0 ) {
 	if ( *il ) free( *il );
-	*loff = 20 * nn * nsol;
-	*il = (int *)malloc( *loff * sizeof(int) );
-
-	/*factor the the thing symbolically*/
-	(void)symfac(nn, sol, nsol, ia, aoff, il, loff);
-
-	if ( verbose >= V_BARF )
-	    printf("il length %d\n", il[0][nsol*nn] + *loff );
-
 	if ( *l ) free( *l );
-	*l = (double *)malloc( (il[0][nsol*nn] + *loff + 1) * sizeof(double) );
+	*il = NULL;  *l = NULL;  *loff = 0;
+
+	/* only the pattern the block solver of blklu.c reads; the other solvers have their own, and
+	 * solve_blocks() makes this one if it ever falls back to it (2026-12-28) */
+	if ( solver_needs_pattern() ) {
+	    *loff = 20 * nn * nsol;
+	    *il = (int *)malloc( *loff * sizeof(int) );
+
+	    /*factor the the thing symbolically*/
+	    (void)symfac(nn, sol, nsol, ia, aoff, il, loff);
+
+	    if ( verbose >= V_BARF )
+		printf("il length %d\n", il[0][nsol*nn] + *loff );
+
+	    *l = (double *)malloc( (il[0][nsol*nn] + *loff + 1) * sizeof(double) );
+	}
 
 	times(&after);
 

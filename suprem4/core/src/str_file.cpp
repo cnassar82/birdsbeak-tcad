@@ -2,7 +2,9 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
+#include <memory>
 #include <sstream>
 #include <stdexcept>
 
@@ -37,10 +39,118 @@ std::string fmt_g17(double v)
     return buf;
 }
 
+const char kExchangeMagic[8] = {'S', '4', 'M', 'E', 'S', 'H', '1', 0};
+enum { X_DIM, X_NVRT, X_NEDG, X_POINTS, X_REGIONS, X_TRIANGLES, X_SPECIES, X_NODES, X_ORIENTATION, X_VERSION, X_TRAILER, X_COUNT };
+
+struct Closer { void operator()(std::FILE *f) const { std::fclose(f); } };
+
+StrFile read_exchange(std::FILE *in, const std::string &path)
+{
+    auto get = [&](void *to, size_t size, size_t n) {
+        if (n && std::fread(to, size, n, in) != n) throw std::runtime_error(path + ": mesh hand-over cut short");
+    };
+    int h[X_COUNT];
+    StrFile f;
+    f.binary = true;
+    get(h, sizeof(int), X_COUNT);
+    for (int v : h) if (v < 0) throw std::runtime_error(path + ": mesh hand-over with a negative count");
+    if (h[X_DIM] != 2 || h[X_NVRT] != 3 || h[X_NEDG] != 3) throw std::runtime_error(path + ": mesh hand-over is not a triangle mesh");
+    f.dim = h[X_DIM]; f.nvrt = h[X_NVRT]; f.nedg = h[X_NEDG];
+    f.has_model = true; f.orientation = h[X_ORIENTATION];
+    get(&f.last_temperature, sizeof(double), 1);
+    f.version.resize(h[X_VERSION]);
+    get(&f.version[0], 1, f.version.size());
+    std::vector<double> d(2 * (size_t)h[X_POINTS]);
+    get(d.data(), sizeof(double), d.size());
+    f.coord.reserve(h[X_POINTS]);
+    for (int p = 0; p < h[X_POINTS]; ++p) f.coord.push_back({d[2 * (size_t)p], d[2 * (size_t)p + 1]});
+    f.region_material.resize(h[X_REGIONS]);
+    get(f.region_material.data(), sizeof(int), f.region_material.size());
+    std::vector<int> t(9 * (size_t)h[X_TRIANGLES]);
+    get(t.data(), sizeof(int), t.size());
+    f.triangle.resize(h[X_TRIANGLES]);
+    for (size_t i = 0; i < f.triangle.size(); ++i) {
+        const int *v = &t[9 * i];
+        StrTriangle &r = f.triangle[i];
+        r.region = v[0];
+        for (int k = 0; k < 3; ++k) { r.vertex[k] = v[1 + k]; r.code[k] = v[4 + k]; }
+        r.father = v[7]; r.offspring = v[8];
+    }
+    f.species.resize(h[X_SPECIES]);
+    get(f.species.data(), sizeof(int), f.species.size());
+    t.resize(2 * (size_t)h[X_NODES]);
+    get(t.data(), sizeof(int), t.size());
+    d.resize((size_t)h[X_NODES] * h[X_SPECIES]);
+    get(d.data(), sizeof(double), d.size());
+    f.node.resize(h[X_NODES]);
+    for (size_t i = 0; i < f.node.size(); ++i) {
+        f.node[i].point = t[2 * i]; f.node[i].material = t[2 * i + 1];
+        f.node[i].value.assign(d.begin() + i * h[X_SPECIES], d.begin() + (i + 1) * h[X_SPECIES]);
+    }
+    f.implanted.resize(h[X_SPECIES]);
+    get(f.implanted.data(), sizeof(int), f.implanted.size());
+    std::string text(h[X_TRAILER], 0);
+    get(&text[0], 1, text.size());
+    for (size_t from = 0, to; from < text.size(); from = to + 1) {
+        to = text.find('\n', from);
+        if (to == std::string::npos) to = text.size();
+        f.trailer.push_back(text.substr(from, to - from));
+    }
+    return f;
+}
+
 }  // namespace
+
+void write_exchange(const StrFile &f, const std::string &path)
+{
+    if (f.dim != 2 || f.nvrt != 3 || f.nedg != 3 || f.implanted.size() != f.species.size())
+        throw std::runtime_error("cannot hand over this mesh in " + path);
+    std::unique_ptr<std::FILE, Closer> out(std::fopen(path.c_str(), "wb"));
+    if (!out) throw std::runtime_error("cannot write " + path);
+    bool ok = true;
+    auto put = [&](const void *from, size_t size, size_t n) { if (n && std::fwrite(from, size, n, out.get()) != n) ok = false; };
+    std::string text;
+    for (const std::string &l : f.trailer) { text += l; text += '\n'; }
+    int h[X_COUNT];
+    h[X_DIM] = f.dim; h[X_NVRT] = f.nvrt; h[X_NEDG] = f.nedg;
+    h[X_POINTS] = (int)f.coord.size(); h[X_REGIONS] = (int)f.region_material.size(); h[X_TRIANGLES] = (int)f.triangle.size();
+    h[X_SPECIES] = (int)f.species.size(); h[X_NODES] = (int)f.node.size(); h[X_ORIENTATION] = f.orientation;
+    h[X_VERSION] = (int)f.version.size(); h[X_TRAILER] = (int)text.size();
+    put(kExchangeMagic, 1, sizeof kExchangeMagic);
+    put(h, sizeof(int), X_COUNT);
+    put(&f.last_temperature, sizeof(double), 1);
+    put(f.version.data(), 1, f.version.size());
+    std::vector<double> d;
+    d.reserve(2 * f.coord.size());
+    for (const std::vector<double> &c : f.coord) { d.push_back(c[0]); d.push_back(c[1]); }
+    put(d.data(), sizeof(double), d.size());
+    put(f.region_material.data(), sizeof(int), f.region_material.size());
+    std::vector<int> t;
+    t.reserve(9 * f.triangle.size());
+    for (const StrTriangle &r : f.triangle)
+        for (int v : {r.region, r.vertex[0], r.vertex[1], r.vertex[2], r.code[0], r.code[1], r.code[2], r.father, r.offspring}) t.push_back(v);
+    put(t.data(), sizeof(int), t.size());
+    put(f.species.data(), sizeof(int), f.species.size());
+    t.clear(); d.clear(); d.reserve(f.node.size() * f.species.size());
+    for (const StrNode &n : f.node) {
+        if (n.value.size() != f.species.size()) throw std::runtime_error("cannot hand over this mesh in " + path);
+        t.push_back(n.point); t.push_back(n.material);
+        d.insert(d.end(), n.value.begin(), n.value.end());
+    }
+    put(t.data(), sizeof(int), t.size());
+    put(d.data(), sizeof(double), d.size());
+    put(f.implanted.data(), sizeof(int), f.implanted.size());
+    put(text.data(), 1, text.size());
+    if (std::fclose(out.release()) || !ok) throw std::runtime_error("cannot write all of " + path + " (disk full?)");
+}
 
 StrFile read_str(const std::string &path)
 {
+    if (std::unique_ptr<std::FILE, Closer> raw(std::fopen(path.c_str(), "rb")); raw) {
+        char magic[sizeof kExchangeMagic];
+        if (std::fread(magic, 1, sizeof magic, raw.get()) == sizeof magic && !std::memcmp(magic, kExchangeMagic, sizeof magic))
+            return read_exchange(raw.get(), path);
+    }
     std::ifstream in(path);
     if (!in) throw std::runtime_error("cannot open " + path);
     StrFile f;

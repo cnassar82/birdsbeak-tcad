@@ -51,6 +51,7 @@
 #define NEWT 1.0
 static int nm_node[MAXIMP];		/* where the largest update is and how large, for SUPREM4_SOLVE_DIAG */
 static double nm_upd[MAXIMP];
+extern int comparison_solve;		/* time.c */
 
 extern do_setup();
 
@@ -331,6 +332,11 @@ PTR_FNC do_setup;
         /* alway do LU factor, CPU is faster now. fix by gongding 2013.03.18 */
 
 	/*solve it with the appropriate method*/
+	{   /* tells the solver how close this matrix is likely to be to the last one */
+	    extern int solve_kind;
+	    int stage = comparison_solve ? 4 : cs.type >= TR && cs.type <= BE ? cs.type - TR : 0;
+	    solve_kind = 4 * stage + (count < 4 ? count - 1 : 3);
+	}
 	solve_blocks(nn, cs.sol, cs.nsol, cs.elim, cs.il, cs.l, cs.loff, newb, factor );
 	times(&after);
         tsol = (after.tms_utime - before.tms_utime) / (HZ * 1.0);

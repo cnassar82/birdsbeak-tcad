@@ -74,6 +74,7 @@ double *rhs2;		/*the two norm of the right hand side*/
     }
 
     /*compute the matrix blocks and boundary conditions*/
+    edge_table_hold();
     for(bi = 0; bi < cs.nsol; bi++) {
 	bs = cs.sol[bi];
 
@@ -81,6 +82,7 @@ double *rhs2;		/*the two norm of the right hand side*/
 	setup_2d(bs, cs.temp, cs.nsol, cs.sol, inter, vacan, cs.new, cs.newa,
 		       equil, cs.nco, bval, bcnum );
     }
+    edge_table_drop();
 
     /*dopant-defect pairs: fluxes and reactions (method five.stream), in the time dependent system only*/
     if ( five_on() && cs.type != SS ) five_assemble( &cs );

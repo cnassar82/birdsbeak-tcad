@@ -66,7 +66,6 @@ double *vacan;			/*scaled vacancy conc*/
     int is = imptosol[I];
     int ps = imptosol[Psi];
     double *val;	/*the value diffusing*/
-    double *lval;	/*the log of the value diffusing*/
     double *sqval;	/*the square root of the value diffusing*/
     double *dval[MAXIMP]; /*derivitives of the values*/
     double sign = (IS_ACCEPTOR(imp)?(-1.0):(1.0)) / (kb * temp);
@@ -81,7 +80,6 @@ double *vacan;			/*scaled vacancy conc*/
     iprt = salloc( double, nn+1 );
     vprt = salloc( double, nn+1 );
     val  = salloc( double, nn+1 );
-    lval  = salloc( double, nn+1 );
     sqval  = salloc( double, nn+1 );
     dval[ss]  = salloc( double, nn+1 );
     dval[is]  = salloc( double, nn+1 );
@@ -97,34 +95,27 @@ double *vacan;			/*scaled vacancy conc*/
     /*$dir no_recurrence*/
     for(i = 0; i < nn; i++) {
 	val[i] = chem[ss][i] * inter[i];
-	lval[i] = log(val[i]);
 	sqval[i] = sqrt(val[i]);
 	dval[ss][i] = inter[i];
 	dval[is][i] = chem[ss][i] / equil[is][i];
 	dval[vs][i] = 0.0;
 	dval[ps][i] = - dval[is][i]*inter[i]*dequ[is][i];
     }
-    chrg_block_set(ss,ss,idf,iprt,val,lval,sqval,dval,chem[ps],sign);
-    if ( methdata.defmodel == FULLCPL )
-	chrg_block_set(is,ss,idf,iprt,val,lval,sqval,dval,chem[ps],sign);
+    chrg_block_set(ss,(methdata.defmodel == FULLCPL) ? is : -1,ss,idf,iprt,val,sqval,dval,chem[ps],sign);
 
     /*now vacancies*/
     /*$dir no_recurrence*/
     for(i = 0; i < nn; i++) {
 	val[i] = chem[ss][i] * vacan[i];
-	lval[i] = log(val[i]);
 	sqval[i] = sqrt(val[i]);
 	dval[ss][i] = vacan[i];
 	dval[is][i] = 0.0;
 	dval[vs][i] = chem[ss][i] / equil[vs][i];
 	dval[ps][i] = - dval[vs][i]*vacan[i]*dequ[vs][i];
     }
-    chrg_block_set(ss,ss,vdf,vprt,val,lval,sqval,dval,chem[ps],sign);
-    if ( methdata.defmodel == FULLCPL )
-	chrg_block_set(vs,ss,vdf,vprt,val,lval,sqval,dval,chem[ps],sign);
+    chrg_block_set(ss,(methdata.defmodel == FULLCPL) ? vs : -1,ss,vdf,vprt,val,sqval,dval,chem[ps],sign);
 
     free( val  );
-    free( lval  );
     free( sqval  );
     free( dval[ss] );
     free( dval[is] );
@@ -162,7 +153,6 @@ double *vacan;			/*scaled vacancy conc*/
     int is = imptosol[I];
     int ps = imptosol[Psi];
     double *val;	/*the value diffusing*/
-    double *lval;	/*the log of the value diffusing*/
     double *sqval;	/*the square root of the value diffusing*/
     double *dval[MAXIMP]; /*derivitives of the values*/
     double sign = (IS_ACCEPTOR(imp)?(-1.0):(1.0)) / (kb * temp);
@@ -178,7 +168,6 @@ double *vacan;			/*scaled vacancy conc*/
     iprt = salloc( double, nn+1 );
     vprt = salloc( double, nn+1 );
     val  = salloc( double, nn+1 );
-    lval  = salloc( double, nn+1 );
     sqval  = salloc( double, nn+1 );
     dval[ss]  = salloc( double, nn+1 );
     dval[is]  = salloc( double, nn+1 );
@@ -193,7 +182,6 @@ double *vacan;			/*scaled vacancy conc*/
     /*$dir no_recurrence*/
     for(i = 0; i < nn; i++) {
 	val[i] = sub[ss][i] * inter[i];
-	lval[i] = log(val[i]);
 	sqval[i] = sqrt(val[i]);
 	dval[ss][i] = inter[i] * dact[ss][ss][i];
 	dval[is][i] = sub[ss][i] / equil[is][i];
@@ -202,15 +190,12 @@ double *vacan;			/*scaled vacancy conc*/
 	dval[vs][i] = inter[i] * dact[ss][vs][i];
 	dval[ps][i] = inter[i] * (dact[ss][ps][i] - dval[is][i] * dequ[is][i]);
     }
-    chrg_block_set(ss,ss,idf,iprt,val,lval,sqval,dval,chem[ps],sign);
-    if ( methdata.defmodel == FULLCPL )
-	chrg_block_set(is,ss,idf,iprt,val,lval,sqval,dval,chem[ps],sign);
+    chrg_block_set(ss,(methdata.defmodel == FULLCPL) ? is : -1,ss,idf,iprt,val,sqval,dval,chem[ps],sign);
 
     /*now vacancies*/
     /*$dir no_recurrence*/
     for(i = 0; i < nn; i++) {
 	val[i] = sub[ss][i] * vacan[i];
-	lval[i] = log(val[i]);
 	sqval[i] = sqrt(val[i]);
 	dval[ss][i] = vacan[i] * dact[ss][ss][i];
 	dval[is][i] = (dact[ss][is] != NULL) ? vacan[i] * dact[ss][is][i] : 0.0;   /* (2026-12-02, audit S4) */
@@ -218,12 +203,9 @@ double *vacan;			/*scaled vacancy conc*/
 	dval[vs][i] = vacan[i]*dact[ss][vs][i]+t1;
 	dval[ps][i] = vacan[i] * ( dact[ss][ps][i] - t1 * dequ[vs][i] );
     }
-    chrg_block_set(ss,ss,vdf,vprt,val,lval,sqval,dval,chem[ps],sign);
-    if ( methdata.defmodel == FULLCPL )
-	chrg_block_set(vs,ss,vdf,vprt,val,lval,sqval,dval,chem[ps],sign);
+    chrg_block_set(ss,(methdata.defmodel == FULLCPL) ? vs : -1,ss,vdf,vprt,val,sqval,dval,chem[ps],sign);
 
     free( val  );
-    free( lval  );
     free( sqval );
     free( dval[ss] );
     free( dval[is] );
@@ -329,13 +311,38 @@ double *nu5;		/*not used*/
  * Original:	MEL	4/87						*
  *									*
  ************************************************************************/
-chrg_block_set( ss, sol, df, dprt, val, lval, sqval, dval, pot, spot)
+/* The edges as arrays: nodes, matrix positions and coupling (2026-12-28).  do_setup() fills them once for all the
+ * blocks of one assembly; outside of it every call fills them. */
+static struct { int size, held, *col, *row, *u, *l; double *cpl; } etab;
+
+static void edge_table_fill(void)
+{
+    int i;
+    if ( ned > etab.size ) {
+	etab.size = ned + ned / 4 + 16;
+	etab.col = (int *)realloc( etab.col, etab.size * sizeof(int) );
+	etab.row = (int *)realloc( etab.row, etab.size * sizeof(int) );
+	etab.u   = (int *)realloc( etab.u,   etab.size * sizeof(int) );
+	etab.l   = (int *)realloc( etab.l,   etab.size * sizeof(int) );
+	etab.cpl = (double *)realloc( etab.cpl, etab.size * sizeof(double) );
+	if ( !etab.col || !etab.row || !etab.u || !etab.l || !etab.cpl ) panic( "out of memory in the edge table" );
+    }
+    for(i = 0; i < ned; i++) {
+	const edg_typ *e = edg[i];
+	etab.col[i] = e->nd[0]; etab.row[i] = e->nd[1]; etab.u[i] = e->u; etab.l[i] = e->l; etab.cpl[i] = e->cpl;
+    }
+}
+edge_table_hold() { edge_table_fill(); etab.held = TRUE; }
+edge_table_drop() { etab.held = FALSE; }
+
+/* also: a second row the same flux goes to (the defect that carries the dopant, method full.cpl), or -1 */
+chrg_block_set( ss, also, sol, df, dprt, val, sqval, dval, pot, spot)
 int ss;			/*the storage location*/
+int also;
 int sol;		/*impurity solution number*/
 double *df;		/*the diffusivity*/
 double *dprt;		/*the diffusivity derivitive*/
 double *val;		/*the value diffusing*/
-double *lval;		/*the log of the value diffusing*/
 double *sqval;		/*the sqrt of the value diffusing*/
 double *dval[MAXIMP];	/*the derivitive of w/r to sol variables*/
 double *pot;		/*the potential values*/
@@ -353,32 +360,38 @@ double spot;		/*the sign for the potential terms*/
     double bp,bm,dbp,dbm;
     static int fitted=-1;	/*gradients of impurity, potential, defects*/
     double diff;
-    double grad;
-    double pcrow, pccol, jacrow, jaccol;
-    double *ass, *asp, *asi, *asv;
+    double grad, flux;
+    double jacrow, jaccol;
+    double rs, cs_, rp, cp, rv, cv, ri, ci, rd, cd;	/*row and column derivatives*/
     double *dvs, *dvp, *dvi, *dvv;
+    int k, nrow = also >= 0 ? 2 : 1;
+    struct { double *b, *ss, *sp, *si, *sv; } to[2];
 
     if(fitted<0) {
         const char *option=suprem_option("SUPREM4_CHARGED_FLUX");
         fitted=option && !strcmp(option,"sg");
     }
-    ass = a[ss][sol];
-    asp = a[ss][ps];
-    asi = a[ss][is];
-    asv = a[ss][vs];
+    if ( !etab.held ) edge_table_fill();
+    for(k = 0; k < nrow; k++) {
+	int r = k ? also : ss;
+	to[k].b  = newb[r];
+	to[k].ss = a[r][sol];
+	to[k].sp = a[r][ps];
+	to[k].si = a[r][is];
+	to[k].sv = a[r][vs];
+    }
     dvs = dval[sol];
     dvp = dval[ps];
     dvi = dval[is];
     dvv = dval[vs];
 
-    /*for all edges*/
     /*for all the edges*/
     for(i = 0; i < ned; i++) {
-	col = edg[i]->nd[0];
-	row = edg[i]->nd[1];
-	u = edg[i]->u;
-	l = edg[i]->l;
-	ehed = edg[i]->cpl;
+	col = etab.col[i];
+	row = etab.row[i];
+	u = etab.u[i];
+	l = etab.l[i];
+	ehed = etab.cpl[i];
 
 	/*do the interstitial portion of the flux first*/
 	ced = sqval[row] * sqval[col];
@@ -400,8 +413,7 @@ double spot;		/*the sign for the potential terms*/
             ced=-dbm*val[col]-dbp*val[row];
             jacrow=cpl*bp;jaccol=cpl*bm;
         } else grad=grimp+ced*grpot;
-	newb[ss][row] += cpl * grad;
-	newb[ss][col] -= cpl * grad;
+	flux = cpl * grad;
 
         /*compute the derivitive w/r to value*/
         if(!fitted) {
@@ -418,46 +430,29 @@ double spot;		/*the sign for the potential terms*/
 
         }
 
-	/*compute the derivative w/r to the chemical concentration*/
-	pcrow   = jacrow * dvs[row];
-	pccol   = jaccol * dvs[col];
-	ass[l]   -= pccol;
-	ass[u]   -= pcrow;
-	ass[col] += pccol;
-	ass[row] += pcrow;
-
-	/*compute the derivative w/r to the chemical concentration*/
-	pcrow   = jacrow * dvp[row];
-	pccol   = jaccol * dvp[col];
-	asp[l]   -= pccol;
-	asp[u]   -= pcrow;
-	asp[col] += pccol;
-	asp[row] += pcrow;
-
-	/*compute the derivative w/r to the chemical concentration*/
-	pcrow   = jacrow * dvv[row];
-	pccol   = jaccol * dvv[col];
-	asv[l]   -= pccol;
-	asv[u]   -= pcrow;
-	asv[col] += pccol;
-	asv[row] += pcrow;
-
-	/*compute the derivative w/r to the interstitial concentration*/
-	pcrow   = jacrow * dvi[row];
-	pccol   = jaccol * dvi[col];
-	asi[l]   -= pccol;
-	asi[u]   -= pcrow;
-	asi[col] += pccol;
-	asi[row] += pcrow;
+	/*the derivatives w/r to the chemical, potential, vacancy and interstitial values*/
+	rs = jacrow * dvs[row];
+	cs_ = jaccol * dvs[col];
+	rp = jacrow * dvp[row];
+	cp = jaccol * dvp[col];
+	rv = jacrow * dvv[row];
+	cv = jaccol * dvv[col];
+	ri = jacrow * dvi[row];
+	ci = jaccol * dvi[col];
 
 	/*derivitive of diffusivity w/r to psi*/
-	pcrow   = ehed * (diff * ced * spot - 0.5 * dprt[row] * grad);
-	pccol   = ehed * (diff * ced * spot + 0.5 * dprt[col] * grad);
-	asp[l]   -= pccol;
-	asp[u]   -= pcrow;
-	asp[col] += pccol;
-	asp[row] += pcrow;
+	rd = ehed * (diff * ced * spot - 0.5 * dprt[row] * grad);
+	cd = ehed * (diff * ced * spot + 0.5 * dprt[col] * grad);
 
+	for(k = 0; k < nrow; k++) {
+	    double *q;
+	    q = to[k].b;  q[row] += flux; q[col] -= flux;
+	    q = to[k].ss; q[l] -= cs_; q[u] -= rs; q[col] += cs_; q[row] += rs;
+	    q = to[k].sp; q[l] -= cp; q[u] -= rp; q[col] += cp; q[row] += rp;
+	    q = to[k].sv; q[l] -= cv; q[u] -= rv; q[col] += cv; q[row] += rv;
+	    q = to[k].si; q[l] -= ci; q[u] -= ri; q[col] += ci; q[row] += ri;
+	    q = to[k].sp; q[l] -= cd; q[u] -= rd; q[col] += cd; q[row] += rd;
+	}
     }
 }
 

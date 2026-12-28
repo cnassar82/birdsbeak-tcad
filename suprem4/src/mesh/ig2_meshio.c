@@ -20,6 +20,7 @@ static char sccsid[]="$Header: ig2_meshio.c rev 5.1 7/3/91 08:30:45";
 #include "dbaccess.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <ctype.h>
 #include "material.h"
 #include "impurity.h"
@@ -29,6 +30,85 @@ static char sccsid[]="$Header: ig2_meshio.c rev 5.1 7/3/91 08:30:45";
 
 #define nop(J,I) nd[ tri[I]->nd[J] ]->pt
 #define ngh(J,I) tri[I]->nb[J]
+
+/* The mesh hand-over to and from the geometry core, within one process: the records of the structure file as binary
+ * numbers (core/src/str_file.cpp, read_exchange and write_exchange; both sides must agree).  The text gave every double
+ * back exactly, so the values are the same; writing and reading it took 14 % of a flow (2026-12-28). */
+static const char core_magic[8] = { 'S', '4', 'M', 'E', 'S', 'H', '1', 0 };
+enum { X_DIM, X_NVRT, X_NEDG, X_POINTS, X_REGIONS, X_TRIANGLES, X_SPECIES, X_NODES, X_ORIENTATION, X_VERSION, X_TRAILER, X_COUNT };
+
+static int read_core_mesh(FILE *lu, const char *name, const double *scal)
+{
+    int h[X_COUNT], i, j, k, bad = 0, *t = NULL;
+    double *d = NULL, temp;
+    char *text = NULL, *line, *end;
+#define GET(to, size, n) if ((n) > 0 && fread(to, size, (size_t)(n), lu) != (size_t)(n)) { bad = 1; goto done; }
+    GET(h, sizeof(int), X_COUNT);
+    GET(&temp, sizeof(double), 1);
+    for (i = 0; i < X_COUNT; i++) if (h[i] < 0) bad = 1;
+    if (bad || h[X_DIM] != 2 || h[X_NVRT] != 3 || h[X_NEDG] != 3 || h[X_SPECIES] > MAXIMP) { bad = 1; goto done; }
+    dis_all();
+    process_surface_clear();
+    nvrt = h[X_NVRT]; nedg = h[X_NEDG];
+    set_dim(h[X_DIM]);
+    i = 2 * h[X_POINTS]; if ((k = h[X_SPECIES]) < 1) k = 1;
+    d = salloc(double, i > k ? i : k);
+    i = 9 * h[X_TRIANGLES];
+    j = 2 * h[X_NODES]; if (j > i) i = j;
+    if (h[X_REGIONS] > i) i = h[X_REGIONS];
+    if (h[X_SPECIES] > i) i = h[X_SPECIES];
+    t = salloc(int, i + 1);
+    text = salloc(char, (h[X_VERSION] > h[X_TRAILER] ? h[X_VERSION] : h[X_TRAILER]) + 1);
+    GET(text, 1, h[X_VERSION]);
+    GET(d, sizeof(double), 2 * h[X_POINTS]);
+    for (i = 0; i < h[X_POINTS]; i++) {
+	float cord[MAXDIM];
+	cord[0] = d[2 * i] * scal[0]; cord[1] = d[2 * i + 1] * scal[1];
+	(void)mk_pt(2, cord);
+    }
+    GET(t, sizeof(int), h[X_REGIONS]);
+    for (i = 0; i < h[X_REGIONS]; i++) (void)mk_reg(t[i]);
+    GET(t, sizeof(int), 9 * h[X_TRIANGLES]);
+    for (i = 0; i < h[X_TRIANGLES]; i++) {
+	const int *r = t + 9 * i;
+	int vert[MAXVRT], bc[MAXSID];
+	for (j = 0; j < 3; j++) { vert[j] = r[1 + j] - 1; bc[j] = r[4 + j] > 0 ? r[4 + j] - 1 : r[4 + j]; }
+	k = mk_ele(3, vert, 3, bc, r[0] - 1, TRUE);
+	set_father(k, r[7]); set_offspr(k, r[8]);
+    }
+    sub_ornt = h[X_ORIENTATION];
+    last_temp = temp;
+    if (last_temp == 0.0) last_temp = 1173.0;
+    n_imp = h[X_SPECIES];
+    GET(t, sizeof(int), n_imp);
+    for (i = 0; i < n_imp; i++) { soltoimp[i] = t[i]; imptosol[soltoimp[i]] = i; }
+    GET(t, sizeof(int), 2 * h[X_NODES]);
+    for (i = 0; i < h[X_NODES]; i++) {
+	k = mk_nd(t[2 * i], t[2 * i + 1]);
+	GET(d, sizeof(double), n_imp);
+	for (j = 0; j < num_sol(k); j++) set_sol_nd(k, j, d[j]);
+    }
+    GET(t, sizeof(int), n_imp);
+    for (i = 0; i < n_imp; i++) {
+	if (t[i]) SET_FLAGS(soltoimp[i], IMPLANTED_IMP);
+	else CLEAR_FLAGS(soltoimp[i], IMPLANTED_IMP);
+    }
+    GET(text, 1, h[X_TRAILER]);
+    text[h[X_TRAILER]] = 0;
+    for (line = text; *line; line = end) {
+	if ((end = strchr(line, '\n'))) *end++ = 0; else end = line + strlen(line);
+	if (*line == 'G' && !process_surface_read(line, scal[0], scal[1])) bad = 1;
+    }
+#undef GET
+    if (np == 0 || ne == 0 || num_reg == 0) bad = 1;
+ done:
+    if (d) free(d);
+    if (t) free(t);
+    if (text) free(text);
+    if (bad) { fprintf(stderr, "ig2_read: the mesh hand-over %s is not usable\n", name); return -1; }
+    check_active();
+    return 0;
+}
 
 /*-----------------IG2_READ---------------------------------------------
  * Do the read.
@@ -61,6 +141,16 @@ ig2_read (name, flip, scale)
     if ((lu = fopen(name, "r")) == NULL) {
 	fprintf(stderr, "ig2_read: cannot open %s\n", name);
 	return (-1);
+    }
+
+    {
+	char magic[sizeof core_magic];
+	if (fread(magic, 1, sizeof magic, lu) == sizeof magic && !memcmp(magic, core_magic, sizeof magic)) {
+	    ierr = read_core_mesh(lu, name, scal);
+	    fclose(lu);
+	    return ierr;
+	}
+	rewind(lu);
     }
 
     /* Junk the previous mesh */
@@ -436,6 +526,71 @@ int ig2_write (name, lflip, scale)
     /* a full disk shows only here: the file would be cut short */
     i = ferror(lu);
     if (fclose(lu) || i) {
+	fprintf(stderr, "ig2_write: could not write all of %s (disk full?)\n", name);
+	return(-1);
+    }
+    return(0);
+}
+
+/* The present mesh for the geometry core: ig2_write(name, 0, 1.0) as binary numbers.  Text where a person or a tool is
+ * going to read the file (SUPREM4_CORE_DUMP_EVERY keeps the inputs) or with SUPREM4_CORE_TEXT set. */
+int ig2_write_core(char *name)
+{
+    static int text_wanted = -1;
+    FILE *lu;
+    int h[X_COUNT], i, j, *t;
+    double *d, temp;
+    char buf[64], *trailer = NULL;
+    size_t length = 0;
+    FILE *mem;
+    int ok = 1;
+    if (text_wanted < 0)
+	text_wanted = getenv("SUPREM4_CORE_TEXT") || getenv("SUPREM4_CORE_DUMP_EVERY") || getenv("SUPREM4_DIAG_LIVE_TRIANGLES");
+    if (text_wanted || mode != TWOD || nvrt != 3 || nedg != 3) return ig2_write(name, 0, 1.0);
+    if (!(mem = open_memstream(&trailer, &length))) return ig2_write(name, 0, 1.0);
+    process_surface_write(mem, 1e+4, 1e+4);
+    fclose(mem);
+    if ((lu = fopen(name, "wb")) == NULL) {
+	fprintf(stderr, "ig2_write: cannot open %s\n", name);
+	free(trailer);
+	return(-1);
+    }
+#define PUT(from, size, n) if ((n) > 0 && fwrite(from, size, (size_t)(n), lu) != (size_t)(n)) ok = 0;
+    h[X_DIM] = mode; h[X_NVRT] = nvrt; h[X_NEDG] = nedg;
+    h[X_POINTS] = np; h[X_REGIONS] = num_reg; h[X_TRIANGLES] = ne; h[X_SPECIES] = n_imp; h[X_NODES] = nn;
+    h[X_ORIENTATION] = sub_ornt; h[X_VERSION] = strlen(VERSION); h[X_TRAILER] = length;
+    sprintf(buf, "%e", last_temp); temp = atof(buf);		/* the digits a structure file keeps */
+    PUT(core_magic, 1, sizeof core_magic);
+    PUT(h, sizeof(int), X_COUNT);
+    PUT(&temp, sizeof(double), 1);
+    PUT(VERSION, 1, h[X_VERSION]);
+    d = salloc(double, 2 * np + n_imp + 1);
+    t = salloc(int, 9 * ne + 2 * nn + num_reg + n_imp + 1);
+    for (i = 0; i < np; i++) for (j = 0; j < 2; j++) d[2 * i + j] = cordinate(i,j) * 1e+4;
+    PUT(d, sizeof(double), 2 * np);
+    for (i = 0; i < num_reg; i++) t[i] = mat_reg(i);
+    PUT(t, sizeof(int), num_reg);
+    for (i = 0; i < ne; i++) {
+	int *r = t + 9 * i;
+	r[0] = reg_tri(i) + 1;
+	for (j = 0; j < 3; j++) { r[1 + j] = pt_nd(vert_tri(i,j)) + 1; r[4 + j] = tcode(i, j); }
+	r[7] = father(i); r[8] = offspr(i);
+    }
+    PUT(t, sizeof(int), 9 * ne);
+    for (i = 0; i < n_imp; i++) t[i] = soltoimp[i];
+    PUT(t, sizeof(int), n_imp);
+    for (i = 0; i < nn; i++) { t[2 * i] = pt_nd(i); t[2 * i + 1] = mat_nd(i); }
+    PUT(t, sizeof(int), 2 * nn);
+    for (i = 0; i < nn; i++) {
+	for (j = 0; j < n_imp; j++) d[j] = sol_nd(i,j);
+	PUT(d, sizeof(double), n_imp);
+    }
+    for (i = 0; i < n_imp; i++) t[i] = IS_IMPLANTED(soltoimp[i]);
+    PUT(t, sizeof(int), n_imp);
+    PUT(trailer, 1, length);
+#undef PUT
+    free(d); free(t); free(trailer);
+    if (fclose(lu) || !ok) {
 	fprintf(stderr, "ig2_write: could not write all of %s (disk full?)\n", name);
 	return(-1);
     }

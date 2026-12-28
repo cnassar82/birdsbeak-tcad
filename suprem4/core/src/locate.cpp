@@ -31,18 +31,33 @@ TriangleLocator::TriangleLocator(const Mesh &m, int material) : m_(m)
     nx_ = std::max(1, std::min(4096, (int)std::ceil(w / cell_)));
     ny_ = std::max(1, std::min(4096, (int)std::ceil(h / cell_)));
     cell_ = std::max(w / nx_, h / ny_) * (1 + 1e-12);
-    bucket_.assign((size_t)nx_ * ny_, {});
-    for (int t = 0; t < (int)m.triangle.size(); ++t) {
-        if (material >= 0 && m.material_of(t) != material) continue;
-        double a = 1e300, b = 1e300, c = -1e300, d = -1e300;
-        for (int v : m.triangle[t].v) {
-            a = std::min(a, m.point[v].x); b = std::min(b, m.point[v].y);
-            c = std::max(c, m.point[v].x); d = std::max(d, m.point[v].y);
+    start_.assign((size_t)nx_ * ny_ + 1, 0);
+    // twice over the triangles: count, then fill (2026-12-28; it was one vector per cell)
+    for (int pass = 0; pass < 2; ++pass) {
+        for (int t = 0; t < (int)m.triangle.size(); ++t) {
+            if (material >= 0 && m.material_of(t) != material) continue;
+            double a = 1e300, b = 1e300, c = -1e300, d = -1e300;
+            for (int v : m.triangle[t].v) {
+                a = std::min(a, m.point[v].x); b = std::min(b, m.point[v].y);
+                c = std::max(c, m.point[v].x); d = std::max(d, m.point[v].y);
+            }
+            int i0 = std::clamp((int)((a - x0_) / cell_), 0, nx_ - 1), i1 = std::clamp((int)((c - x0_) / cell_), 0, nx_ - 1);
+            int j0 = std::clamp((int)((b - y0_) / cell_), 0, ny_ - 1), j1 = std::clamp((int)((d - y0_) / cell_), 0, ny_ - 1);
+            for (int i = i0; i <= i1; ++i)
+                for (int j = j0; j <= j1; ++j) {
+                    int &n = start_[(size_t)j * nx_ + i];
+                    if (pass) entry_[n] = {a, b, c, d, t};
+                    ++n;
+                }
         }
-        int i0 = std::clamp((int)((a - x0_) / cell_), 0, nx_ - 1), i1 = std::clamp((int)((c - x0_) / cell_), 0, nx_ - 1);
-        int j0 = std::clamp((int)((b - y0_) / cell_), 0, ny_ - 1), j1 = std::clamp((int)((d - y0_) / cell_), 0, ny_ - 1);
-        for (int i = i0; i <= i1; ++i)
-            for (int j = j0; j <= j1; ++j) bucket_[(size_t)j * nx_ + i].push_back(t);
+        if (!pass) {   // counts -> starts
+            int at = 0;
+            for (int &n : start_) { const int c = n; n = at; at += c; }
+            entry_.resize(at);
+        } else {       // the fill moved every start to its end
+            for (size_t c = start_.size() - 1; c > 0; --c) start_[c] = start_[c - 1];
+            start_[0] = 0;
+        }
     }
 }
 
@@ -60,10 +75,27 @@ double TriangleLocator::score(int t, const Point &p, double bary[3]) const
 
 // Euclidean distance from p to triangle t (p outside it); bary: the closest point, which lies
 // on the nearest edge or vertex (2026-12-02, audit C6).
-double TriangleLocator::distance(int t, const Point &p, double bary[3]) const
+// limit: a distance the caller would not use is not worked out: 1e300 comes back (squares decide, with a margin of
+// 1e-9 um far above their rounding, so every distance below the limit is the same as without it; 2026-12-28).
+double TriangleLocator::distance(int t, const Point &p, double bary[3], double limit) const
 {
     const Triangle &tr = m_.triangle[t];
     double best = 1e300;
+    if (limit < 1e100) {
+        const double far = limit * (1 + 1e-9) + 1e-9, far2 = far * far;
+        bool near = false;
+        for (int k = 0; k < 3 && !near; ++k) {
+            const Point &a = m_.point[tr.v[k]], &b = m_.point[tr.v[k == 2 ? 0 : k + 1]];
+            const double ex = b.x - a.x, ey = b.y - a.y, qx = p.x - a.x, qy = p.y - a.y, l2 = ex * ex + ey * ey;
+            const double along = qx * ex + qy * ey;
+            double d2;
+            if (along <= 0 || !(l2 > 0)) d2 = qx * qx + qy * qy;
+            else if (along >= l2) d2 = (p.x - b.x) * (p.x - b.x) + (p.y - b.y) * (p.y - b.y);
+            else { const double u = along / l2, dx = u * ex - qx, dy = u * ey - qy; d2 = dx * dx + dy * dy; }
+            near = !(d2 > far2);
+        }
+        if (!near) return 1e300;
+    }
     for (int k = 0; k < 3; ++k) {
         const Point &a = m_.point[tr.v[k]], &b = m_.point[tr.v[(k + 1) % 3]];
         const double ex = b.x - a.x, ey = b.y - a.y, l2 = ex * ex + ey * ey;
@@ -94,13 +126,30 @@ int TriangleLocator::locate(const Point &p, double bary[3]) const
     const double gx = std::max({x0_ - p.x, 0.0, p.x - (x0_ + nx_ * cell_)});
     const double gy = std::max({y0_ - p.y, 0.0, p.y - (y0_ + ny_ * cell_)});
     const double offset = std::hypot(gx, gy);
+    // a triangle the point is well inside of is the only one that contains it: no need to look at the others
+    if (offset == 0) {
+        const size_t c = (size_t)cj * nx_ + ci;
+        for (int q = start_[c]; q < start_[c + 1]; ++q) {
+            const Entry &e = entry_[q];
+            if (p.x < e.xa || p.x > e.xb || p.y < e.ya || p.y > e.yb) continue;
+            if (score(e.t, p, bary) > 1e-6) return e.t;
+        }
+    }
     auto visit = [&](int i, int j) {
         if (i < 0 || j < 0 || i >= nx_ || j >= ny_) return;
-        for (int t : bucket_[(size_t)j * nx_ + i]) {
+        const size_t c = (size_t)j * nx_ + i;
+        for (int q = start_[c]; q < start_[c + 1]; ++q) {
+            const Entry &e = entry_[q];
+            if (best >= 0) {   // its box is further away than the best so far (margin as in distance())
+                const double dx = std::max({e.xa - p.x, 0.0, p.x - e.xb}), dy = std::max({e.ya - p.y, 0.0, p.y - e.yb});
+                const double far = best_d * (1 + 1e-9) + 1e-9;
+                if (dx * dx + dy * dy > far * far) continue;
+            }
+            const int t = e.t;
             double s = score(t, p, b);
             if (s == -1e300) continue;   // degenerate: never chosen (as before)
             double d = 0;
-            if (s < -1e-12) d = distance(t, p, b);
+            if (s < -1e-12) d = distance(t, p, b, best_d);
             if (d < best_d || (d == 0 && best_d == 0 && s > best_s)) { best_d = d; best_s = s; best = t; std::copy(b, b + 3, bary); }
         }
     };

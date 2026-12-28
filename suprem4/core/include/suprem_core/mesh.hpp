@@ -57,7 +57,10 @@ struct Mesh {
     void rebuild_index();
 
   private:
-    std::map<std::pair<int, int>, int> node_index_;
+    // the nodes of a point: a chain through link_ from last_[point], the latest node first
+    struct Link { int material, next; };
+    std::vector<int> last_;
+    std::vector<Link> link_;
 };
 
 Mesh from_str(const StrFile &f);

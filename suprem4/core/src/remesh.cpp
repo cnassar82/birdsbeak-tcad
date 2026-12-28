@@ -126,10 +126,16 @@ double best_cavity_angle(const std::vector<Point> &P, size_t max_n = 24)
 }
 
 // ---------------------------------------------------------------- segment grid
+// Uniform grid over segments.  The cells are linked lists on zero pages (calloc): only the cells segments
+// pass through are ever touched.  A thin strip gave 2048 x 2048 vectors of which a few thousand were used, and
+// building and freeing them took a quarter of a 1D flow (2026-12-28).
 struct SegGrid {
     double x0 = 0, y0 = 0, cell = 1;
     int nx = 1, ny = 1;
-    std::vector<std::vector<int>> cells;
+    struct Free { void operator()(int *p) const { std::free(p); } };
+    std::unique_ptr<int[], Free> head;           // per cell: 1 + index of its first item, 0 = empty
+    struct Item { int seg, next; };
+    std::vector<Item> item;
     mutable std::vector<int> stamp;
     mutable int cur = 0;
 
@@ -150,14 +156,22 @@ struct SegGrid {
         nx = (int)std::clamp(std::ceil((x1 - x0) / cell), 1.0, 2048.0);
         ny = (int)std::clamp(std::ceil((y1 - y0) / cell), 1.0, 2048.0);
         cell = std::max({(x1 - x0) / nx, (y1 - y0) / ny, 1e-9}) * (1 + 1e-12);
-        cells.assign((size_t)nx * ny, {});
+        head.reset(static_cast<int *>(std::calloc((size_t)nx * ny, sizeof(int))));
+        if (!head) throw std::bad_alloc();
+        item.clear();
         stamp.assign(s.size(), -1);
-        for (int i = 0; i < (int)s.size(); ++i) {
+        cur = 0;
+        // from the last segment to the first: every cell lists its segments in ascending order
+        for (int i = (int)s.size() - 1; i >= 0; --i) {
             const Point &a = s[i].first, &b = s[i].second;
             int i0, i1, j0, j1;
             range(std::min(a.x, b.x), std::min(a.y, b.y), std::max(a.x, b.x), std::max(a.y, b.y), i0, j0, i1, j1);
-            for (int u = i0; u <= i1; ++u)
-                for (int v = j0; v <= j1; ++v) cells[(size_t)v * nx + u].push_back(i);
+            for (int v = j0; v <= j1; ++v)
+                for (int u = i0; u <= i1; ++u) {
+                    int &h = head[(size_t)v * nx + u];
+                    item.push_back({i, h});
+                    h = (int)item.size();
+                }
         }
     }
     void range(double xa, double ya, double xb, double yb, int &i0, int &j0, int &i1, int &j1) const
@@ -169,13 +183,16 @@ struct SegGrid {
     }
     template <class F> void query(double xa, double ya, double xb, double yb, F f) const
     {
+        if (!head) return;
         ++cur;
         int i0, i1, j0, j1;
         range(std::min(xa, xb), std::min(ya, yb), std::max(xa, xb), std::max(ya, yb), i0, j0, i1, j1);
         for (int u = i0; u <= i1; ++u)
             for (int v = j0; v <= j1; ++v)
-                for (int k : cells[(size_t)v * nx + u])
+                for (int q = head[(size_t)v * nx + u]; q; q = item[q - 1].next) {
+                    const int k = item[q - 1].seg;
                     if (stamp[k] != cur) { stamp[k] = cur; f(k); }
+                }
     }
 };
 
@@ -1250,39 +1267,80 @@ Triple triple_of(const Work &w, int t)
     return k;
 }
 
+// Do the angles at c and d facing the edge (a, b) add up to more than pi?  The sign of the sine of the sum decides
+// where it is clear, the angles themselves (with the 1e-9 margin of the test) elsewhere.
+bool beyond_pi(const Point &a, const Point &b, const Point &c, const Point &d)
+{
+    const double ux = a.x - c.x, uy = a.y - c.y, vx = b.x - c.x, vy = b.y - c.y;
+    const double wx = a.x - d.x, wy = a.y - d.y, zx = b.x - d.x, zy = b.y - d.y;
+    const double sc = std::fabs(ux * vy - uy * vx), cc = ux * vx + uy * vy, sd = std::fabs(wx * zy - wy * zx), cd = wx * zx + wy * zy;
+    const double p = sc * cd, q = cc * sd, sum = p + q, margin = 1e-6 * (std::fabs(sc) + std::fabs(cc)) * (std::fabs(sd) + std::fabs(cd));
+    if (sum > margin) return false;
+    if (sum < -margin) return true;
+    return angle_at(c, a, b) + angle_at(d, b, a) > PI + 1e-9;
+}
+
 // keep: triangles (Geo triples) whose shared edges are never flipped
 int delaunay_flips(Work &w, const std::set<Triple> *keep = nullptr)
 {
+    const int nt = (int)w.T.size();
+    // opposite[3 t + k]: 3 u + j, edge j of triangle u is edge k of t the other way round; -1 none (2026-12-28: linked
+    // once and kept up to date; it was a hash map of all edges built for every pass)
+    std::vector<int> opposite(3 * (size_t)nt, -1);
+    bool manifold = true;
+    auto link = [&]() {
+        std::vector<std::pair<uint64_t, int>> e(3 * (size_t)nt);
+        for (int t = 0; t < nt; ++t)
+            for (int k = 0; k < 3; ++k) e[3 * (size_t)t + k] = {dkey(w.T[t][k], w.T[t][(k + 1) % 3]), 3 * t + k};
+        std::sort(e.begin(), e.end());
+        for (size_t q = 1; q < e.size(); ++q) if (e[q].first == e[q - 1].first) manifold = false;
+        for (auto &x : e) {   // of several equal edges the last one counts, as with the map
+            const uint64_t back = (x.first << 32) | (x.first >> 32);
+            auto it = std::upper_bound(e.begin(), e.end(), std::make_pair(back, INT32_MAX));
+            opposite[x.second] = it != e.begin() && (it - 1)->first == back ? (it - 1)->second : -1;
+        }
+    };
+    link();
+    std::vector<char> kept, dirty(nt, 1), touched(nt, 0), next(nt, 0);
+    if (keep) { kept.resize(nt); for (int t = 0; t < nt; ++t) kept[t] = (char)keep->count(triple_of(w, t)); }
     int total = 0;
     for (int pass = 0; pass < 200; ++pass) {
-        std::unordered_map<uint64_t, std::pair<int, int>> dir;   // directed edge -> (triangle, local index of edge start)
-        for (int t = 0; t < (int)w.T.size(); ++t)
-            for (int k = 0; k < 3; ++k) dir[dkey(w.T[t][k], w.T[t][(k + 1) % 3])] = {t, k};
-        std::vector<char> touched(w.T.size(), 0);
+        std::fill(touched.begin(), touched.end(), 0);
+        std::fill(next.begin(), next.end(), 0);
         int flips = 0;
-        for (int t = 0; t < (int)w.T.size(); ++t) {
+        for (int t = 0; t < nt; ++t) {
             if (touched[t]) continue;
             for (int k = 0; k < 3 && !touched[t]; ++k) {
-                int a = w.T[t][k], b = w.T[t][(k + 1) % 3], c = w.T[t][(k + 2) % 3];
-                auto it = dir.find(dkey(b, a));
-                if (it == dir.end()) continue;
-                int u = it->second.first;
+                const int o = opposite[3 * (size_t)t + k];
+                if (o < 0) continue;
+                const int u = o / 3, j = o % 3;
+                if (!dirty[t] && !dirty[u]) continue;   // the pass before looked at this very pair
                 if (touched[u] || w.R[u] != w.R[t]) continue;
-                if (keep && keep->count(triple_of(w, t)) && keep->count(triple_of(w, u))) continue;
-                int d = w.T[u][(it->second.second + 2) % 3];
-                double ac = angle_at(w.P[c], w.P[a], w.P[b]), ad = angle_at(w.P[d], w.P[b], w.P[a]);
-                if (ac + ad <= PI + 1e-9) continue;
+                if (keep && kept[t] && kept[u]) continue;
+                const int a = w.T[t][k], b = w.T[t][(k + 1) % 3], c = w.T[t][(k + 2) % 3], d = w.T[u][(j + 2) % 3];
+                if (!beyond_pi(w.P[a], w.P[b], w.P[c], w.P[d])) continue;
                 if (cross(w.P[a], w.P[d], w.P[c]) <= 0 || cross(w.P[d], w.P[b], w.P[c]) <= 0) continue;
+                const int ad = opposite[3 * (size_t)u + (j + 1) % 3], db = opposite[3 * (size_t)u + (j + 2) % 3];
+                const int bc = opposite[3 * (size_t)t + (k + 1) % 3], ca = opposite[3 * (size_t)t + (k + 2) % 3];
                 w.T[t] = {a, d, c};
                 w.T[u] = {d, b, c};
+                const int side[6] = {ad, 3 * u + 2, ca, db, bc, 3 * t + 1};
+                for (int q = 0; q < 6; ++q) {
+                    const int me = q < 3 ? 3 * t + q : 3 * u + q - 3;
+                    opposite[me] = side[q];
+                    if (side[q] >= 0) opposite[side[q]] = me;
+                }
                 char rq = (char)(w.req[t] && w.req[u]);
                 w.req[t] = w.req[u] = rq;
-                touched[t] = touched[u] = 1;
+                touched[t] = touched[u] = next[t] = next[u] = 1;
+                if (keep) { kept[t] = (char)keep->count(triple_of(w, t)); kept[u] = (char)keep->count(triple_of(w, u)); }
                 ++flips;
             }
         }
         total += flips;
         if (!flips) break;
+        dirty.swap(next);
+        if (!manifold) { link(); std::fill(dirty.begin(), dirty.end(), 1); }
     }
     return total;
 }

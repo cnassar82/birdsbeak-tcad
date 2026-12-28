@@ -24,6 +24,8 @@ static char sccsid[]="FEsolve.c 3.6 9/9/88 23:46:05";
 #include "FEmath.h"
 #ifdef SUPREM_FE_UMFPACK
 #include "pivoted_solver.h"
+#include <suitesparse/amd.h>
+#include "block_lu.h"
 static double FEweightednorm(int n,double *weight,double *rhs)
 {
     double sum=0,value;int k;
@@ -450,6 +452,156 @@ FEmilne( ia, aoff, a, il, loff, l, rhs, solo, deln, delm, derr)
  * Newton solver with Jacobian recyling, auto damping.
  *----------------------------------------------------------------------*/
 #ifdef SUPREM_FE_UMFPACK
+/* The flow equations by the block LU of the diffusion solver (math/block_lu.c, 2026-12-28): FEdf unknowns per node,
+ * the nodes in AMD order.  UMFPACK takes the system where that is not usable. */
+static struct {
+    struct blu *lu;
+    int n,nb,aoff,*ia,factored;
+    int *place;			/* node -> its number in the block LU */
+    size_t *low,*up;		/* where A(ia[j],k) and A(k,ia[j]) go: 2 x offset, + 1 for an edge block */
+    double *b,*x;
+} FEblk;
+
+static void FEblock_free(void)
+{
+    blu_free(FEblk.lu);free(FEblk.ia);free(FEblk.place);free(FEblk.low);free(FEblk.up);free(FEblk.b);free(FEblk.x);
+    memset(&FEblk,0,sizeof FEblk);
+}
+
+static int FEint_order(const void *a,const void *b) { return *(const int *)a-*(const int *)b; }
+
+/* the neighbour lists of the nodes, sorted, for the numbering `place` (NULL: as they are) */
+static int FEblock_graph(int nv,int nb,const int *ia,const int *place,int **xadj_out,int **adj_out)
+{
+    int n=nv*nb,k,j,m,*xadj=calloc((size_t)nv+2,sizeof(int)),*adj=NULL,lo,hi,i;
+    if(!xadj)return 0;
+#define FENODE(q) (place?place[(q)/nb]:(q)/nb)
+    for(k=0;k<n;k++)for(j=ia[k];j<ia[k+1];j++)if(k/nb!=ia[j]/nb){xadj[FENODE(k)+2]++;xadj[FENODE(ia[j])+2]++;}
+    for(i=2;i<nv+2;i++)xadj[i]+=xadj[i-1];
+    adj=malloc(((size_t)xadj[nv+1]+1)*sizeof(int));
+    if(!adj){free(xadj);return 0;}
+    for(k=0;k<n;k++)for(j=ia[k];j<ia[k+1];j++)if(k/nb!=ia[j]/nb) {
+        int u=FENODE(k),v=FENODE(ia[j]);
+        adj[xadj[u+1]++]=v;adj[xadj[v+1]++]=u;
+    }
+#undef FENODE
+    for(m=i=0,lo=0;i<nv;i++) {
+        hi=xadj[i+1];
+        qsort(adj+lo,hi-lo,sizeof(int),FEint_order);
+        xadj[i]=m;
+        for(j=lo;j<hi;j++)if(j==lo || adj[j]!=adj[j-1]){int c=adj[j];adj[m++]=c;}
+        lo=hi;
+    }
+    xadj[nv]=m;
+    *xadj_out=xadj;*adj_out=adj;
+    return 1;
+}
+
+static size_t FEblock_place(const int *xadj,const int *adj,int nb,int row,int col,const int *place)
+{
+    int u=place[row/nb],v=place[col/nb];
+    size_t at=(size_t)(row%nb)*nb+col%nb;
+    if(u==v)return 2*((size_t)u*nb*nb+at);
+    { int *q=bsearch(&v,adj+xadj[u],xadj[u+1]-xadj[u],sizeof(int),FEint_order); return 2*((size_t)(q-adj)*nb*nb+at)+1; }
+}
+
+static int FEblock_analyze(int n,int nb,int *ia,int aoff)
+{
+    int nv=n/nb,*xadj=NULL,*adj=NULL,*perm=NULL,i,j,k,ok=0;
+    FEblock_free();
+    if(nb<1 || nb>BLU_MAX_NB || n%nb)return 0;
+    perm=malloc((size_t)nv*sizeof(int));
+    FEblk.place=malloc((size_t)nv*sizeof(int));
+    FEblk.ia=malloc((size_t)ia[n]*sizeof(int));
+    FEblk.low=malloc((size_t)ia[n]*sizeof(size_t));FEblk.up=malloc((size_t)ia[n]*sizeof(size_t));
+    FEblk.b=malloc((size_t)n*sizeof(double));FEblk.x=malloc((size_t)n*sizeof(double));
+    if(!perm || !FEblk.place || !FEblk.ia || !FEblk.low || !FEblk.up || !FEblk.b || !FEblk.x)goto done;
+    if(!FEblock_graph(nv,nb,ia,NULL,&xadj,&adj))goto done;
+    if(amd_order(nv,xadj,adj,perm,NULL,NULL)<AMD_OK)goto done;
+    for(i=0;i<nv;i++)FEblk.place[perm[i]]=i;
+    free(xadj);free(adj);xadj=adj=NULL;
+    if(!FEblock_graph(nv,nb,ia,FEblk.place,&xadj,&adj))goto done;
+    for(k=0;k<n;k++)for(j=ia[k];j<ia[k+1];j++) {
+        FEblk.low[j]=FEblock_place(xadj,adj,nb,ia[j],k,FEblk.place);
+        FEblk.up[j]=FEblock_place(xadj,adj,nb,k,ia[j],FEblk.place);
+    }
+    memcpy(FEblk.ia,ia,(size_t)ia[n]*sizeof(int));
+    FEblk.n=n;FEblk.nb=nb;FEblk.aoff=aoff;
+    FEblk.lu=blu_analyze(nv,nb,xadj,adj);
+    ok=FEblk.lu!=NULL;
+ done:
+    free(perm);free(xadj);free(adj);
+    if(!ok)FEblock_free();
+    return ok;
+}
+
+/* the row and column scales the convergence norms use, as suprem_pivoted_factor() makes them */
+static int FEblock_scales(struct suprem_pivoted *p,int n,int *ia,int aoff,double *a,double *scale)
+{
+    int k,j;
+    suprem_pivoted_clear_numeric(p);
+    p->row_scale=calloc(n,sizeof(double));p->column_scale=malloc((size_t)n*sizeof(double));p->n=n;
+    if(!p->row_scale || !p->column_scale)return 0;
+#define FEMAX(r,v) { double q=fabs(v); if(!isfinite(q))return 0; if(q>p->row_scale[r])p->row_scale[r]=q; }
+    for(k=0;k<n;k++) {
+        if(!(scale[k]>0) || !isfinite(scale[k]))return 0;
+        p->column_scale[k]=scale[k];
+    }
+    for(k=0;k<n;k++) {
+        FEMAX(k,a[k]*scale[k])
+        for(j=ia[k];j<ia[k+1];j++){FEMAX(ia[j],a[j]*scale[k])FEMAX(k,a[j+aoff]*scale[ia[j]])}
+    }
+#undef FEMAX
+    for(k=0;k<n;k++) {
+        if(!(p->row_scale[k]>0))return 0;
+        p->row_scale[k]=1/p->row_scale[k];
+        if(!isfinite(p->row_scale[k]))return 0;
+    }
+    return 1;
+}
+
+static int FEfactor(struct suprem_pivoted *p,int n,int *ia,int aoff,double *a,double *scale)
+{
+    static int wanted=-1;
+    if(wanted<0){const char *e=getenv("SUPREM4_FE_SOLVER");wanted=!(e && !strcmp(e,"umfpack"));}
+    FEblk.factored=0;
+    if(wanted && n>0 && ia[0]==n+1 && FEblock_scales(p,n,ia,aoff,a,scale)) {
+        int nb=FEdf,k,j;
+        if((FEblk.lu && FEblk.n==n && FEblk.nb==nb && FEblk.aoff==aoff && FEblk.ia[n]==ia[n] &&
+            !memcmp(FEblk.ia,ia,(size_t)ia[n]*sizeof(int))) || FEblock_analyze(n,nb,ia,aoff)) {
+            double *part[2];
+            part[0]=blu_diag(FEblk.lu);part[1]=blu_edge(FEblk.lu);
+            blu_clear(FEblk.lu);
+            for(k=0;k<n;k++) {
+                part[0][(size_t)FEblk.place[k/nb]*nb*nb+(k%nb)*(nb+1)]+=a[k];
+                for(j=ia[k];j<ia[k+1];j++) {
+                    part[FEblk.low[j]&1][FEblk.low[j]>>1]+=a[j];
+                    part[FEblk.up[j]&1][FEblk.up[j]>>1]+=a[j+aoff];
+                }
+            }
+            if(!blu_factor(FEblk.lu)){FEblk.factored=1;return UMFPACK_OK;}
+        }
+    }
+    return suprem_pivoted_factor(p,n,ia,aoff,a,scale);
+}
+
+static int FEbacksolve(struct suprem_pivoted *p,int n,int *ia,int aoff,double *a,double *scale,double *rhs)
+{
+    int k,status;
+    if(FEblk.factored) {
+        const int nb=FEblk.nb;
+        for(k=0;k<n;k++)FEblk.b[(size_t)FEblk.place[k/nb]*nb+k%nb]=rhs[k];
+        if(blu_solve(FEblk.lu,FEblk.b,FEblk.x,1e-12,BLU_MOST)) {
+            for(k=0;k<n;k++)rhs[k]=FEblk.x[(size_t)FEblk.place[k/nb]*nb+k%nb];
+            return UMFPACK_OK;
+        }
+        FEblk.factored=0;	/* accuracy not reached: UMFPACK, which pivots freely */
+        status=suprem_pivoted_factor(p,n,ia,aoff,a,scale);
+        if(status!=UMFPACK_OK)return status;
+    }
+    return suprem_pivoted_solve(p,rhs);
+}
+
 /* Fully globalized Newton on the actual assembled residual.  Always rebuild
  * the Jacobian; backtrack with an Armijo decrease rather than an arbitrary
  * one-percent minimum step or a synthetic zero residual after a small update.
@@ -478,12 +630,12 @@ static int FEnewton_pivoted(int *ia,int aoff,double *a,double *rhs)
     const int stall_check=geometry_core_enabled();
     VECTOR2 scales[k]=FEabe[j];
     for(iteration=0;iteration<nloop;iteration++) {
-        if(linear && iteration>0 && solver.numeric) {
+        if(linear && iteration>0 && (solver.numeric || FEblk.factored)) {
             /* refinement: residual at the current solution, factor of the (constant) matrix */
             noderiv=1;FEassmb(ia,aoff,a,rhs);
         } else {
         noderiv=0;FEassmb(ia,aoff,a,rhs);
-        status=suprem_pivoted_factor(&solver,neq,ia,aoff,a,scales);
+        status=FEfactor(&solver,neq,ia,aoff,a,scales);
         if(status!=UMFPACK_OK) {
             fprintf(stderr,"FE pivoted factorization failed: status=%d lambda=%g\n",status,lambda);break;
         }
@@ -494,7 +646,7 @@ static int FEnewton_pivoted(int *ia,int aoff,double *a,double *rhs)
         if(iteration==0)for(k=0;k<neq;k++)weight[k]=solver.row_scale[k];
         before=FEweightednorm(neq,weight,rhs);
         if(!isfinite(before))break;
-        status=suprem_pivoted_solve(&solver,rhs);
+        status=FEbacksolve(&solver,neq,ia,aoff,a,scales,rhs);
         if(status!=UMFPACK_OK)break;
         VECTOR2 {old[k]=FEnd[i]->sol[j];step[k]=rhs[k];}
         update=FEupdnorm(step);
@@ -580,9 +732,9 @@ static int FEnewton_pivoted(int *ia,int aoff,double *a,double *rhs)
                 double *wprev=salloc(double,neq);
                 noderiv=0; FEassmb(ia,aoff,a,rhs);
                 af_prev=FEweightednorm(neq,weight,rhs);
-                if(suprem_pivoted_factor(&solver,neq,ia,aoff,a,scales)!=UMFPACK_OK) { free(wprev); break; }
+                if(FEfactor(&solver,neq,ia,aoff,a,scales)!=UMFPACK_OK) { free(wprev); break; }
                 cu_prev=FEweightednorm(neq,solver.row_scale,rhs);
-                if(suprem_pivoted_solve(&solver,rhs)!=UMFPACK_OK) { free(wprev); break; }
+                if(FEbacksolve(&solver,neq,ia,aoff,a,scales,rhs)!=UMFPACK_OK) { free(wprev); break; }
                 VECTOR2 { wprev[k]=FEnd[i]->sol[j]; step2[k]=rhs[k]; }
                 upd2=FEupdnorm(step2);
                 if(!isfinite(upd2) || (ws>0 && upd2>4.0*update)) { free(wprev); break; }

@@ -34,10 +34,16 @@ struct StrFile {
     std::vector<StrNode> node;
     std::vector<int> implanted;          // "I" record
     std::vector<std::string> trailer;    // later records (process surface), kept verbatim
+    bool binary = false;                 // read from the binary hand-over (below), not from a structure file
 };
 
 // Throws std::runtime_error with the line number on malformed input.
 StrFile read_str(const std::string &path);
 void write_str(const StrFile &f, const std::string &path);
+
+// The hand-over between SUPREM and the core within one process: the records of a structure file as binary numbers
+// (mesh/ig2_meshio.c, ig2_write_core and read_core_mesh; both sides must agree).  %.17g gives every double back
+// exactly, so the text carried the same values at 14 % of the time of a flow.  read_str() takes either.
+void write_exchange(const StrFile &f, const std::string &path);
 
 }  // namespace suprem_core
