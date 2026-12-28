@@ -108,18 +108,10 @@ The NMOS devices ran on the build before fix 8 up to the source/drain implant an
 - The loop type is decided again at each diffusion card without `continue`, from the damage left at that time.
 - The threshold implant's spreading at 850-900 C rests on Keys' anneal at 750 C; no measurement of the inert phosphorus diffusivity between 800 and 900 C was used.
 
-## 5. New boron activation and cluster values (2026-12-28)
+## 5. New boron activation time (2026-12-28)
 
-Sections 1 to 4 describe the file before this change. In `data/models/five_stream.mod`:
-
-| | before | now |
-|---|---|---|
-| `act.tau.0` (E 4.0 eV) | 2.0e-15 | 7.2e-15 |
-| `cl.ac` | 1.1e-8 | 8.5e-9 |
-| `cl.fac` | 4.5 | 11.6 |
-| `cl.tau.0` (E 4.5 eV); time constant at 1050 C | 4.0079e-18; 0.55 s | 5.35e-19; 0.074 s |
-
-`act.thresh` stays at 1e19. **Fitted** to the P+ SRP of CMOS180 alone (3e15 cm-2, 20 keV, 1050 C 5 s). **Check:** everything else below.
+Sections 1 to 4 describe the file before this change. In `data/models/five_stream.mod` one value changed: `act.tau.0` of boron (E 4.0 eV) from 2.0e-15 to 7.2e-15.
+**Fitted** to the P+ SRP of CMOS180 alone (3e15 cm-2, 20 keV, 1050 C 5 s). **Check:** everything else below.
 The CMOS161 and CMOS180 run sheets give the same P+ implant and RTA, yet the two profiles differ by a factor of 1.47. The CMOS180 profile shows no silicide, so its depth zero is
 taken as the bare silicon surface (an inference; the report does not say).
 
@@ -135,9 +127,12 @@ CMOS161 PMOS 0.4 um (check), restarted from the gate etch, same build and deck, 
 
 | | before | now |
 |---|---|---|
-| Threshold minus UCB's SPICE card, body 0 / 1 / 2 / 3 V, mV | -26 / -11 / +9 / +40 | -26 / -9 / +12 / +45 |
-| ID-VDS against the measurement, 1 / 2 / 3 / 4 V gate, drain 0.5 to 3 V | +14 to +15 / +6 to +9 / +6 to +14 / +5 to +11 % | +13 to +14 / +5 to +8 / +5 to +12 / +4 to +9 % |
+| Threshold minus UCB's SPICE card, body 0 / 1 / 2 / 3 V, mV | -26 / -11 / +9 / +40 | -26 / -9 / +12 / +44 |
+| ID-VDS against the measurement, 1 / 2 / 3 / 4 V gate, drain 0.5 to 3 V | +14 to +15 / +6 to +9 / +6 to +14 / +5 to +11 % | +13 to +14 / +5 to +8 / +5 to +12 / +4 to +10 % |
 
+- **The cluster values are not tested by the P+ SRP.** With this `act.tau.0` the fit is the same with other cluster values and with `cl.ac=0` (1.10 to 1.11 and 1.38), so `cl.*` keep their
+  earlier values. Commit `b988bb7` had changed three of them without support from the data; the change also weakened the cluster dissolution that the regression test guards.
+- Regression tests: all 39 pass. Michel 1987: 23.9 nm rms, as before.
 - **Still wrong:** the P+ sheet resistance is further off. The CMOS180 profile itself integrates to about 110 ohm/sq, so its SRP and its four-point probe cannot both be matched.
 - The tail of CMOS180 beyond 180 nm stays 1.8 times off. The PMOS threshold and current errors are not caused by the P+ values; the verdict of section 3 stands.
 - Not rerun: PMOS 1 um, saturation at 3 V drain, NMOS devices.
