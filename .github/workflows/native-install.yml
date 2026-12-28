@@ -1,0 +1,104 @@
+# The installations without Docker: install.sh on Linux over the release before, and the WSL2 installer on Windows.
+# Both build SUPREM-IV and Genius from source and then use the page (tests/gui). By hand, and on pushes to
+# test-install/*: before a release.
+name: Native installation
+
+on:
+  push:
+    branches: ["test-install/**"]
+  workflow_dispatch:
+    inputs:
+      from:
+        description: "Release to upgrade from (Linux)"
+        default: v0.47.0
+
+permissions:
+  contents: read
+
+env:
+  FROM: ${{ inputs.from || 'v0.47.0' }}
+  TOKEN: wafer-fab-page-test
+
+jobs:
+  linux:
+    name: Linux (upgrade)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Install the release before
+        run: |
+          git clone -q . ~/birdsbeak-tcad
+          cd ~/birdsbeak-tcad
+          git checkout -q "$(git -C "$GITHUB_WORKSPACE" rev-parse "$FROM^{commit}")"
+          ./install.sh --deps install
+      - name: install.sh --update to this commit (keeps the simulators, and says so when they changed)
+        run: |
+          cd ~/birdsbeak-tcad
+          set -o pipefail
+          git checkout -q "$GITHUB_SHA"
+          ./install.sh --update | tee "$RUNNER_TEMP/update.log"
+          if ! git diff --quiet "$(git -C "$GITHUB_WORKSPACE" rev-parse "$FROM^{commit}")" "$GITHUB_SHA" -- suprem4/src suprem4/data; then
+            grep "SUPREM-IV changed since the installed build" "$RUNNER_TEMP/update.log"
+          fi
+      - name: A full installation of this commit over it
+        run: cd ~/birdsbeak-tcad && ./install.sh
+      - name: Use it in the page
+        run: |
+          python3 -m venv /tmp/pw && /tmp/pw/bin/pip install -q playwright
+          BIRDSBEAK_VIEWER_TOKEN=$TOKEN BIRDSBEAK_WEBGL_PORT=8765 nohup ~/birdsbeak/bin/tcad-fab > fab.log 2>&1 &
+          for _ in $(seq 60); do curl -fs -o /dev/null http://localhost:8765/fab.html && break; sleep 0.5; done
+          /tmp/pw/bin/python tests/gui/drive_new_project.py "http://localhost:8765/fab.html#t=$TOKEN" out/new
+          /tmp/pw/bin/python tests/gui/drive_fab.py "http://localhost:8765/fab.html#t=$TOKEN" ucbcmos161 out/example --devices nmos_cap --hours 0.5
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: native-linux
+          path: |
+            out
+            fab.log
+
+  windows:
+    name: Windows (WSL2 installer)
+    runs-on: windows-2025
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v7
+      - name: A Windows with WSL2 and Ubuntu
+        shell: pwsh
+        run: |
+          $env:WSL_UTF8 = "1"
+          wsl --update --web-download
+          wsl --set-default-version 2
+          wsl --install -d Ubuntu-24.04 --no-launch --web-download
+          wsl -d Ubuntu-24.04 -u root -- bash -c "id -un; uname -r"
+      - name: The installer, as the website runs it (irm ... | iex), with this branch
+        shell: powershell
+        run: |
+          $s = Get-Content -Raw packaging\windows\install-wsl2.ps1
+          $s = $s.Replace('[string]$Branch = "main"', '[string]$Branch = "' + $env:GITHUB_REF_NAME + '"')
+          $s | iex
+      - name: The Start Menu shortcut, and the page in Edge
+        shell: pwsh
+        run: |
+          $env:PYTHONUTF8 = "1"
+          $sh = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath("Programs")) "Bird's Beak TCAD Wafer Fab.lnk"))
+          "$($sh.TargetPath) $($sh.Arguments)"
+          $env:BIRDSBEAK_VIEWER_TOKEN = $env:TOKEN; $env:BIRDSBEAK_WEBGL_PORT = "8765"; $env:WSLENV = "BIRDSBEAK_VIEWER_TOKEN:BIRDSBEAK_WEBGL_PORT"
+          Start-Process $sh.TargetPath -ArgumentList $sh.Arguments -RedirectStandardOutput fab.log -RedirectStandardError fab.err
+          foreach ($i in 1..90) { try { Invoke-WebRequest http://localhost:8765/fab.html -UseBasicParsing -TimeoutSec 2 | Out-Null; "page is up"; break } catch { Start-Sleep 1 } }
+          Get-Content fab.log, fab.err
+          python -m pip install -q playwright
+          python tests/gui/drive_new_project.py "http://localhost:8765/fab.html#t=$env:TOKEN" out/new --channel msedge
+          if ($LASTEXITCODE) { exit 1 }
+          python tests/gui/drive_fab.py "http://localhost:8765/fab.html#t=$env:TOKEN" ucbcmos161 out/example --devices nmos_cap --hours 0.6 --channel msedge
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: native-windows
+          path: |
+            out
+            fab.log
+            fab.err

@@ -105,6 +105,8 @@ jobs:
         run: |
           /tmp/pw/bin/python tests/gui/drive_fab.py "http://localhost:8765/fab.html#t=wafer-fab-page-test" \
             ucbcmos161 out --devices nmos_cap --hours 0.4
+      - name: Draw a new project in the page and run it
+        run: /tmp/pw/bin/python tests/gui/drive_new_project.py "http://localhost:8765/fab.html#t=wafer-fab-page-test" out/new
       - name: The files belong to the user, not to root
         run: |
           test -z "$(find projects ! -user "$(id -un)" -print -quit)"

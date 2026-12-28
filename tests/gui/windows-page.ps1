@@ -1,5 +1,5 @@
 # CI only: start the container on Windows with packaging/windows/run-docker.bat, projects folder on the C: drive, and
-# run an example through the page in Edge.
+# run an example and a newly drawn project through the page in Edge.
 param([string]$Image = "birdsbeak-tcad:ci", [string]$Example = "ucbcmos161", [string]$Devices = "nmos_cap")
 $ErrorActionPreference = "Stop"
 # Docker Desktop turns C:\Users\... into the engine's path; a plain engine wants that path itself
@@ -15,5 +15,7 @@ Get-Content launcher.log
 python -m pip install -q playwright
 python tests/gui/drive_fab.py "http://localhost:8765/fab.html#t=wafer-fab-page-test" $Example out --devices $Devices --hours 0.6 --channel msedge
 $code = $LASTEXITCODE
+python tests/gui/drive_new_project.py "http://localhost:8765/fab.html#t=wafer-fab-page-test" out/new --channel msedge
+if ($LASTEXITCODE) { $code = 1 }
 if (-not (Test-Path "C:\tcad_projects\$Example\runs\fab\report.html")) { Write-Error "no report in the projects folder on C:"; $code = 1 }
 exit $code
