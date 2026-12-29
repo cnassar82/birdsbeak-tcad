@@ -1,9 +1,31 @@
 # Structure Viewer
 
-Click a finished node in the Wafer Fab, or a file in the Viewer's own window (**↗**), to open a structure. The Viewer reads SUPREM-IV `.str`, Genius `.vtu` and `.dat`, and Medici/Genius TIF and TIF3D files.
+Click a finished node in the Wafer Fab and choose **Show the structure**, or open a file directly in a dedicated Viewer tab (**↗**). The Viewer reads SUPREM-IV `.str` files, Genius `.vtu` and `.dat` files, `process3d` 3D `.vtu` structures, and Medici/Genius TIF / TIF3D files.
 
-- **Field:** materials, net doping, individual dopants, potential, electric field, carrier densities and current. A SUPREM-IV structure has two net dopings: **Net doping** (`NetDoping`) counts all dopant, so an implant shows as soon as it is done, and **Net active doping** (`NetActive`) counts only the active part, which an anneal raises. Donor and Acceptor count all dopant too; files that store their own doping (Genius) show that as Net doping. Either net doping on a log scale is a signed-log map (acceptors blue, donors yellow to red, |N| < 1e12 cm⁻³ green at the junction; metals gray); **abs** shows the magnitude instead.
-- **Overlays:** the metallurgical **junction**, the **depletion edges** on Genius results that carry electron and hole densities, the mesh, and contours. **Y stretch** enlarges the depth axis.
-- **Cuts:** a line cut opens a profile, which saves as CSV or an image. **Compare structures → Add structure…** draws the same cut through other 2D structures, one colour each (the [Wafer Fab](wafer-fab.md#comparing-wafers) uses it to compare wafers).
-- **Overlays in a profile** add measured or literature data (for example an example's `reference/csv/*.csv`): the first column is depth and every other column is one series. **x shift** moves a series, so depths measured below the silicon surface line up.
-- **Electrical results:** a Genius `.dat` table, a CSV/TSV table, or a whole test (`*.measurement.json`, with all of its curves). Set the device width to scale 2D currents (per µm) to a real device, and add more results or measured data as overlays: Genius tables and tests are drawn with the same terminals, one colour per file; plain CSVs are drawn as markers.
+## 2D Structures & Fields
+
+- **Fields:** materials, net doping, individual dopants, electrostatic potential, electric field, electron/hole densities, and current density.
+- **Total vs. active doping:** A SUPREM-IV `.str` carries two net doping fields: **Net doping** (`NetDoping`) counts all chemical dopant so implants show immediately before annealing, while **Net active doping** (`NetActive`) counts only the electrically active fraction. Donor and Acceptor count total dopant; Genius `.vtu` files show their solved active doping as Net doping. On a log scale, either net doping field renders as a signed-log map (acceptors blue, donors yellow to red, $|N| < 10^{12}\,\text{cm}^{-3}$ green at the junction; metals grey); toggle **abs** to view magnitude instead.
+- **Overlays:** Toggle the metallurgical **junction**, **depletion edges** (on Genius `.vtu` files carrying carrier densities, drawn where majority carriers drop below half the net doping), the **mesh**, and iso-contours. **Y stretch** enlarges the vertical axis for thin surface structures.
+- **Vector overlays (Genius `.vtu`):** Enable **current** (amber) and **E-field** (cyan) arrows on solved electrical structures, with adjustable **Arrow size** and **Length** scaling (`Log (5 decades)`, `Linear`, or `Uniform`).
+
+## 1D Line Cuts, Wafer Comparison & SRP Overlays
+
+- **Line cuts:** Draw a cut line across any 2D structure to inspect a 1D profile and export it as CSV or an image. **Depth from the silicon surface** aligns cuts across wafers with different top film thicknesses.
+- **Comparing structures:** In a profile's **Compare structures** section, click **Add structure…** to plot the same line cut through additional 2D files in distinct colours. In the Wafer Fab, Ctrl+clicking nodes and clicking **Compare** (or **Compare all at this cell**) opens this view automatically ([Comparing wafers](wafer-fab.md#comparing-wafers)).
+- **1D Profile / SRP:** On a finished node in Wafer Fab, **1D Profile / SRP** plots vertical doping profiles—and equilibrium carrier concentrations—directly against measured spreading-resistance (SRP) or SIMS CSV files (first column depth, remaining columns series, with an **x shift** control to align surface offsets).
+
+## 3D & 2.5D Structures (WebGL2)
+
+Opening a 3D `process3d` or 2.5D extruded `.vtu` structure switches the Viewer into interactive GPU WebGL2 3D mode:
+
+- Orbit, pan, and zoom through the 3D volume coloured by materials, net doping, stress components (`Stress xx[GPa]`, etc.), or Genius electrical fields.
+- Use the **cutaway sliders** to slice along X, Y, or Z and inspect interior channels, buried layers, and junctions, or extract 2D cross-section slices.
+
+## Electrical Curves
+
+Open a Genius `.dat` sweep table, a whole test (`*.measurement.json`), or a plain CSV/TSV file:
+
+- **Bias-named curves:** Curves opened from a finished electrical node are labelled by their bias conditions (e.g., `output · VGS = -1 V`, `transfer · VDS = 0.05 V, VBS = -2 V`) rather than raw filenames.
+- **Curve-tracer breakdown (`bvdss.dat`):** Breakdown files default to plotting and extracting against the device's own terminal voltage `P(...)` instead of the applied voltage `Vapp(...)` (which includes the tracer's load resistor). Other sweeps use `Vapp(...)`.
+- **Width scaling & overlays:** Set **Device width** to scale 2D per-µm currents to a drawn transistor width, and click **Add result…** or **Add measured CSV…** to overlay additional simulated tests (lines) or measured reference CSVs (markers).

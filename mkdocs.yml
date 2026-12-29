@@ -32,6 +32,7 @@ nav:
   - Structure Viewer: viewer.md
   - Project Reports: reports.md
   - Process Modeling: process-modeling.md
+  - Choosing Process Models: model-selection.md
   - Diffusion and Oxidation Models: diffusion-oxidation-models.md
   - Calibration Parameters: calibration-parameters.md
   - Meshing Strategy & Best Practices: meshing.md

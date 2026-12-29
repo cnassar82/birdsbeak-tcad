@@ -38,15 +38,15 @@ The starter project deposits its field oxide. Grow it instead, and look at the b
 
 ## 4. Open and Run an Example CMOS Flow
 
-1. Click **Examples…** and open **RIT Advanced CMOS 2014**. `process.in` opens with the `nmos` and `pmos` devices ready to run.
-2. Click **Devices…** in the DOE panel to inspect the GDS cells (`NMOS` and `PMOS`), cut lines, and mask openings along each cut.
-3. Set **Workers** to match your CPU cores and click **▶ Run wafers**. Wafer Fab runs the shared process steps once, branches where masks differ, and then runs each device's Genius electrical tests (`genius/nmos.inp`, `genius/pmos.inp`) in parallel.
-4. Click any finished node to inspect its cross-section in the Viewer, open **Results** to check extracted parameters ($V_t$, $S$, $I_{\text{on}}$), or click **📄 Report** to generate a self-contained HTML engineering report comparing simulation against the RIT reference data.
+1. Click **Examples…** and open **UCB CMOS 161** (or **RIT PMOS150** for a faster single-transistor flow). `process.in` opens with its default devices ready to run.
+2. Click **Devices…** in the DOE panel to inspect the GDS cells, cut lines, and mask openings along each cut. For a quick first look at **UCB CMOS 161**, you can switch off the longer gate lengths under **Devices** and run just `nmos_l04` and `pmos_l04`.
+3. Set **Workers** to match your CPU cores and click **▶ Run wafers**. Wafer Fab runs the shared process steps once, branches where masks differ, and then runs each device's Genius electrical tests in parallel.
+4. Click any finished node to inspect its cross-section in the Viewer, open **Results** to check extracted parameters ($V_t$, $S$, $I_{\text{on}}$), or click **📄 Report** to generate a self-contained HTML engineering report comparing simulation against measured wafer data.
 
 ## 5. Next Steps
 
-- [Wafer Fab (`tcad-fab`) Guide](wafer-fab.md): cell editor, DOE split trees, parallel workers, Viewer, and experimental 2.5D/3D flows.
+- [Wafer Fab (`tcad-fab`) Guide](wafer-fab.md): layout editor, cell editor, DOE split trees, parallel workers, Viewer, and experimental 2.5D/3D flows.
 - [GUI Walkthrough (UCB161 NMOS)](ucb161-gui-walkthrough.md): a full step-by-step tutorial building a 0.4 µm NMOS from scratch in Wafer Fab.
-- [Process Modeling](process-modeling.md), [Meshing Strategy & Best Practices](meshing.md), and [Device Simulation](device-simulation.md): what SUPREM-IV and Genius model, how to size meshes, and the cards behind them.
+- [Choosing Process Models](model-selection.md), [Process Modeling](process-modeling.md), [Meshing Strategy & Best Practices](meshing.md), and [Device Simulation](device-simulation.md): model trade-offs for implant/diffusion/oxidation, how to size meshes, and the cards behind them.
 - [Mask-Driven Process Decks](mask-decks.md): run one deck for every device in a GDS layout.
 - [Command Reference](reference/commands.md): every SUPREM-IV card and parameter.

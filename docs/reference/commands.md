@@ -26,7 +26,7 @@ Covers **47 commands** (2 new commands and 271 new parameters tagged `NEW` relat
 | [`generic`](#generic) | this card allows definitions of the generic impurity constants when these change - make sure diffuse_init code changes as well as command |
 | [`germanium`](#germanium) | Configure germanium diffusion parameters. |
 | [`gold`](#gold) | Configure gold diffusion and trap parameters. |
-| [`implant`](#implant) | Perform analytical (Gaussian, Pearson, dual-Pearson, tilted) ion implantation. |
+| [`implant`](#implant) | Perform analytical (Gaussian, Pearson, dual-Pearson, tilted) or Monte Carlo BCA ion implantation. |
 | [`initialize`](#initialize) | Initialize the simulation mesh, wafer orientation, and background doping (or read a structure file). |
 | [`interstitial`](#interstitial) | Configure silicon self-interstitial diffusion, recombination, and {311} cluster kinetics. |
 | [`isilicon`](#isilicon) | Configure implanted silicon damage/interstitial parameters. |
@@ -706,7 +706,7 @@ Configure gold diffusion and trap parameters.
 
 ## `implant`
 
-Perform analytical (Gaussian, Pearson, dual-Pearson, tilted) ion implantation.
+Perform analytical (Gaussian, Pearson, dual-Pearson, tilted) or Monte Carlo BCA ion implantation.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|

@@ -38,7 +38,7 @@ FALLBACK_CARD_DESC = {
     "eliminate": "Remove mesh lines in specified regions to coarsen the initial rectangular grid.",
     "method": "Configure numerical discretization, solvers, oxidation/diffusion models, and mesh limits.",
     "diffuse": "Perform thermal diffusion, oxidation, or continuous temperature-ramp annealing.",
-    "implant": "Perform analytical (Gaussian, Pearson, dual-Pearson, tilted) ion implantation.",
+    "implant": "Perform analytical (Gaussian, Pearson, dual-Pearson, tilted) or Monte Carlo BCA ion implantation.",
     "deposit": "Deposit a conformal or planar material layer onto the top surface of the structure.",
     "etch": "Remove material isotropically, directionally, by polygon, CMP, or all of a material.",
     "structure": "Write or read a SUPREM-IV structure file (.str) or export mesh/doping data.",

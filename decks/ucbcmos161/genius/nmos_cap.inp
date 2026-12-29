@@ -7,4 +7,4 @@ physics mobility=IALM qf=1e10 vandort=on poly_depletion=on nint=3e11
 CONTACT Type=GateContact  ID=gate WorkFunction=4.17
 CONTACT Type=OhmicContact ID=body Label=backside
 
-test cv gate=gate body=body vg.start=-4 vg.stop=3 vg.step=0.1 half_width=0.2
+test cv gate=gate body=body vg.start=-4 vg.stop=4 vg.step=0.1 half_width=0.2

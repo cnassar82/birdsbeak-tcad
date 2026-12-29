@@ -21,7 +21,7 @@ Commands tagged [NEW] were added in the Bird's Beak TCAD fork.
   generic          this card allows definitions of the generic impurity constants when these change - make sure diffuse_init code changes as well as command
   germanium        Configure germanium diffusion parameters.
   gold             Configure gold diffusion and trap parameters.
-  implant          Perform analytical (Gaussian, Pearson, dual-Pearson, tilted) ion implantation.
+  implant          Perform analytical (Gaussian, Pearson, dual-Pearson, tilted) or Monte Carlo BCA ion implantation.
   initialize       Initialize the simulation mesh, wafer orientation, and background doping (or read a structure file).
   interstitial     Configure silicon self-interstitial diffusion, recombination, and {311} cluster kinetics.
   isilicon         Configure implanted silicon damage/interstitial parameters.

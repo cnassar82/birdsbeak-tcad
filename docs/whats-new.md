@@ -1,5 +1,13 @@
 # What's New
 
+## Bird's Beak TCAD v0.5
+
+A polish and consistency release bringing the manual, website, plots, and benchmark reports fully up to date with the v0.48–v0.49 simulator updates.
+
+- **New manual chapter — [Choosing Process Models](model-selection.md):** High-level side-by-side guide comparing all ion implantation (`gauss`, `pearson`, `dualpearson`, `montecarlo`), diffusion (`fermi`, `steady`, `two.dim`, `full.cpl`, experimental `five.stream`), and oxidation (`erfc`, `vertical`, `compress`, `viscous`, experimental `eta`) models, their physical assumptions, runtime trade-offs, and practical selection rules.
+- **Manual polish & accuracy pass:** Documented Monte Carlo BCA implantation (`montecarlo`) in [Process Modeling](process-modeling.md) and the [Command Reference](reference/commands.md); expanded [Structure Viewer](viewer.md) to cover 3D WebGL2 views, vector overlays, and SRP overlays; completed `test diode`, `quantum`, and `bbt` entries in [Device Simulation](device-simulation.md); removed retired Tk workbench references; reorganized [Example Flows](examples.md) into Supported and Unsupported tiers with all 13 flows documented; updated [Getting Started](getting-started.md) to open a supported example; and added solver comparison switches and `BIRDSBEAK_` variables to [Settings](reference/settings.md).
+- **Refreshed website, figures, and reports on the v0.49/v0.5 solver:** Re-ran **UCB CMOS161** (with gate $C$–$V$ extended to `4 V` to match Fig. 10) and **UCB CMOS180** end-to-end through the Wafer Fab GUI (`0` errors), rebuilt their shipped HTML reports, regenerated all website plots and screenshots with a unified style via `pages/tools/make_website_plots.py`, and rewrote the website copy for clarity and consistency.
+
 ## Bird's Beak TCAD v0.49
 
 Released on 28 December 2026. It includes v0.48, which was not released separately.
@@ -56,7 +64,7 @@ Released on 26 December 2026. It includes v0.46, which was not released separate
 - **New addresses:** the repository is `cnassar82/birdsbeak-tcad` (the old address leads there), the Docker image `ghcr.io/cnassar82/birdsbeak-tcad`, and this site `cnassar82.github.io/birdsbeak-tcad`. The old image name gets new versions until v0.49.
 
 - **1D devices:** **New project…** has templates for a MOS capacitor, a P-N diode and a bipolar transistor. There is a [diode test](device-simulation.md#electrical-tests), and **1D Profile / SRP** compares a doping profile with measured SRP files.
-- **New example:** [UCB CMOS161 in 1D](examples.md#1-ucb-cmos-161-035-m-measured-cmos-benchmark) runs only the SRP columns and the gate C–V, for calibration.
+- **New example:** [UCB CMOS161 in 1D](examples.md#1-ucb-cmos-161-1d-calibration-columns) runs only the SRP columns and the gate C–V, for calibration.
 - **Examples… menu:** the two UCB CMOS161 examples come first, then RIT Sub-CMOS and RIT PMOS150. UCB CMOS180, RIT 100 nm CMOS and RIT silicon-on-glass are now under **Unsupported**, and the RIT 1991 NPN is no longer an example. Copies in your projects folder stay.
 
 ## Open TCAD v0.46

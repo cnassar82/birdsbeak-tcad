@@ -16,11 +16,13 @@ If you use Bird's Beak TCAD in teaching or research, please cite the software me
 
 ## Developer Technical Notes
 
-Detailed implementation and validation engineering notes live in `suprem4/doc/`:
+Detailed implementation, calibration, and audit engineering notes live in `suprem4/doc/`:
 
-- `suprem4/doc/ucb_cmos161_benchmark.md` — UCB CMOS 161 calibration, SRP/C–V/sheet-resistance validation, and activation kinetics.
-- `suprem4/doc/ucb161_calibration_and_audit_20261203.md` — December 2026 calibration audit (IALM, van Dort $\Delta E_g/2$).
-- `suprem4/doc/dual_pearson.md` and `suprem4/doc/implant_tilt.md` — Dual-Pearson and tilted implant tables.
-- `suprem4/doc/mesh_speed_audit_20261128.md` and `suprem4/doc/mesh_transparency_20261128.md` — Geometry core meshing and performance audits.
-- `suprem4/doc/rit_cmos_gate_oxide_shielding.md` and `suprem4/doc/rit_cmos_full_flow_repair_20261119.md` — RIT CMOS full-flow geometry repairs.
+- `suprem4/doc/ucb161_key_findings_20261225.md` and `suprem4/doc/ucb_cmos161_benchmark.md` — UCB CMOS 161 calibration against measured curves and BSIM3 SPICE cards, SRP/C–V/sheet-resistance validation, and activation kinetics.
+- `suprem4/doc/calibration_lessons_rit100_20261225.md` — RIT 100 nm Advanced CMOS calibration against Athena/Atlas.
+- `suprem4/doc/dual_pearson.md`, `suprem4/doc/implant_tilt.md`, and `suprem4/doc/monte_carlo_implant.md` — Dual-Pearson tables, tilted implants, and Monte Carlo BCA implantation.
+- `suprem4/doc/hollauer_models_20261227.md` and `suprem4/doc/five_stream_audit_20261227.md` — Experimental `five.stream` pair diffusion, `eta` diffuse-interface oxidation, and RIT wet oxidation rate fit.
+- `suprem4/doc/solver_speed_20261228.md` — v0.49 block-LU diffusion/flow solver and binary geometry-core mesh hand-over benchmarks.
+- `suprem4/doc/meshing_findings_20261224.md`, `suprem4/doc/mesh_speed_audit_20261128.md`, and `suprem4/doc/mesh_transparency_20261128.md` — Geometry core meshing, `keep.grid`, and performance audits.
+- `suprem4/doc/process3d_design.md` — 3D process simulation (`process3d`) architecture and numerics.
 - `suprem4/doc/roadmap_2d_cmos_25nm.md` — Long-term 2D CMOS TCAD roadmap.

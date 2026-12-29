@@ -32,6 +32,7 @@ The slow-step rule is off by default: wall time per diffusion step depends on ho
 ## Simulators, Folders and Cores
 
 - **SUPREM-IV, Genius and projects folder:** auto-detected from the installed prefix (`PREFIX/bin/suprem4`, `PREFIX/lib/genius/bin/genius.LINUX`, the `--projects` folder of `install.sh`) or the source checkout; the Settings dialog shows which are in use. To test a custom build, set `TCAD_SUPREM4`, `TCAD_GENIUS` and `TCAD_GENIUS_DIR` before starting `tcad-fab`, or the keys `suprem4`, `genius`, `genius_dir` and `projects` in `settings.json`.
+- **Environment variables:** Bird's Beak TCAD variables use the `BIRDSBEAK_` prefix (for example `BIRDSBEAK_VIEWER_TOKEN` for a fixed 16+ character browser access token, `BIRDSBEAK_WEBGL_PORT`, and `BIRDSBEAK_WEBGL_HOST`; legacy `OPEN_TCAD_` names from v0.46 and earlier still work as fallbacks). `TCAD_PROJECTS` overrides the projects folder.
 - **Genius CPU cores (MPI processes per run, under **Runs in parallel** in the DOE panel):** splits each Genius run over this many processes with `mpirun` (Open MPI); empty means 1. Results are the same as on one core. It pays off on large 3D devices only, because the sparse solves are limited by memory bandwidth: on a 4-core laptop, 2 cores give about 1.2–1.4× on a 500k-unknown 3D device. Device tests that run side by side share the cores, so fewer of them run at once.
 
 ## Additional Built-In SUPREM-IV Defaults (Developer Reference)
@@ -45,4 +46,6 @@ The following internal defaults are compiled into `suprem4/src/include/suprem_op
 
 The `suprem4` launcher also sets `OPENBLAS_CORETYPE=Haswell` on processors with AVX2 and FMA (nearly every PC since 2013). OpenBLAS would otherwise choose its code by processor; the last digit then differs, and an adaptive mesh turns that into a slightly different mesh and result. Set the variable yourself to use another variant. On older processors a deck still runs, but its numbers can differ slightly from the shipped reports.
 
-Setting any switch to `0`, `off`, `no`, `false`, or `legacy` reverts that specific subsystem to legacy behavior for regression debugging.
+For solver regression comparisons against v0.48, `SUPREM4_DIFF_SOLVER=umfpack` and `SUPREM4_FE_SOLVER=umfpack` restore UMFPACK in place of the v0.49 dense-block LU solver, and `SUPREM4_CORE_TEXT=1` restores text mesh hand-over to the geometry core in place of binary transfer.
+
+Setting any boolean switch (including diagnostic dumps such as `SUPREM4_DIAG_LIVE_TRIANGLES` and `SUPREM4_DEPOSIT_DUMP`) to `0`, `off`, `no`, `false`, `legacy`, or an empty value disables it or reverts that subsystem to legacy behavior.

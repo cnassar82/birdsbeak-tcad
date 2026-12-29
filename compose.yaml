@@ -6,7 +6,7 @@
 # The port is published on this computer only (127.0.0.1).
 #
 # Override image tag or projects folder with environment variables:
-#   BIRDSBEAK_IMAGE=ghcr.io/cnassar82/birdsbeak-tcad:release-v0.49 TCAD_PROJECTS="$HOME/tcad_projects" docker compose up
+#   BIRDSBEAK_IMAGE=ghcr.io/cnassar82/birdsbeak-tcad:release-v0.5 TCAD_PROJECTS="$HOME/tcad_projects" docker compose up
 # (OPEN_TCAD_*: the names of these variables up to v0.46)
 
 services:

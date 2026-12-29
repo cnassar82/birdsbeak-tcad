@@ -2,6 +2,20 @@
 
 All notable changes in Bird's Beak TCAD (Open TCAD up to v0.46) relative to upstream **SUPREM-IV.GS (9433)** and **Genius Open-Source Edition (1.7.4)**.
 
+## [0.5.0] — 2026-12-28
+
+Polish and consistency release aligning the manual, website, plots, and benchmark reports with the v0.48–v0.49 simulator updates.
+
+- **New manual chapter — `docs/model-selection.md` (*Choosing Process Models*):** High-level guide explaining the conceptual differences, physical assumptions, speed/accuracy trade-offs, and selection rules across all ion implantation (`gauss`, `pearson`, `dualpearson`, `montecarlo`), diffusion (`fermi`, `steady`, `two.dim`, `full.cpl`, experimental `five.stream`), and oxidation (`erfc`, `vertical`, `compress`, `viscous`, experimental `eta`) models.
+- **Manual polish & accuracy updates:**
+  - Documented Monte Carlo BCA ion implantation (`montecarlo`) in `docs/process-modeling.md` and `docs/reference/commands.md` (`gen_command_ref.py`), and clarified built-in `modelrc` defaults vs. the older `calibrated_2026.mod` snapshot.
+  - Enriched `docs/diffusion-oxidation-models.md` with practical `five.stream` and `eta` takeaways from the December audits.
+  - Completed `docs/device-simulation.md` (`test diode`, `quantum`, `bbt`) and removed a stale reference to the retired Tk workbench's manual contact dialog.
+  - Expanded `docs/viewer.md` to cover 3D WebGL2 views, vector overlays, 1D Profile / SRP overlays, bias-named curves, and `P(...)` curve-tracer defaults.
+  - Reorganized `docs/examples.md` into Supported (4) and Unsupported / Experimental (9) tiers with all 13 flows documented (adding the previously missing `ucbcmos161_3d` entry), updated `docs/getting-started.md` to open a Supported example, refreshed `docs/reference/settings.md` (`BIRDSBEAK_` variables and v0.49 solver comparison switches) and `docs/reference/licenses.md`, and cleaned up `docs/validation.md`.
+- **Refreshed UCB CMOS161 & CMOS180 runs through the Wafer Fab GUI:** Extended `decks/ucbcmos161{,_1d}/genius/nmos_cap.inp` gate $C$–$V$ sweep from `3 V` to `4 V` to cover Berkeley's full Fig. 10 range, re-ran `ucbcmos161` (9 wafers, 137/137 nodes) and `ucbcmos180` (2 wafers, 19/19 nodes) end-to-end through `tcad-fab` on the v0.49/v0.5 block-LU binary (0 errors), and rebuilt `docs/examples/ucbcmos161.html` and `docs/examples/ucbcmos180.html`.
+- **Website plots & prose (`pages/`):** Added `pages/tools/make_website_plots.py` to generate all 2D website and README calibration figures with a unified visual theme (fixing the mismatched styling and zero-doping surface drop on `ucb161_nmos_sd_srp.png` and extending `ucb161_nmos_cv.png` to `4 V`), recaptured `pages/img/layout_editor.png` (showing full device links) and `pages/img/tcad_fab_wafer_flow.png` from the v0.5 run, corrected the FinFET caption discrepancy, and rewrote `pages/index.html` into one consistent, natural human voice.
+
 ## [0.49.0] — 2026-12-28
 
 Includes v0.48, which was not released separately.

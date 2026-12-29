@@ -1,6 +1,6 @@
 # Diffusion and Oxidation Models
 
-SUPREM-IV has four models for how dopants diffuse and seven for how oxide grows, plus one [experimental model](#experimental-models) of each kind. This page explains what each one solves, when to use it, and what range its parameters can realistically have. The dopant diffusivities themselves are on the [Calibration Parameters](calibration-parameters.md) page.
+SUPREM-IV has four models for how dopants diffuse and seven for how oxide grows, plus one [experimental model](#experimental-models) of each kind. For a high-level comparison of trade-offs across **implant, diffusion, and oxidation** models, see [Choosing Process Models](model-selection.md). This page explains the equations each diffusion and oxidation model solves, when to use it, and what range its parameters can realistically have. The dopant diffusivities themselves are on the [Calibration Parameters](calibration-parameters.md) page.
 
 You choose both with the `method` card, one option of each kind:
 
@@ -283,10 +283,10 @@ method two.dim eta
 
 ### `five.stream`: Dopant–Defect Pairs
 
-The other models assume that dopants and defects pair up and come apart instantly. `five.stream` solves the pairs as species of their own, beside the dopant, the interstitials and the vacancies. That matters when the pairs are not at equilibrium, at high concentration and in short anneals. It also adds:
+The other models assume that dopants and defects pair up and come apart instantly. `five.stream` solves the pairs as species of their own, beside the dopant, the interstitials and the vacancies (five species in silicon: $A$, $AI$, $AV$, $I$, $V$). In the dilute limit it reduces to `two.dim`, and under strong, fast pairing to `full.cpl`. At high concentration and in short anneals, explicit pair kinetics produce effects the standard models miss—including phosphorus kink-and-tail diffusion (for example, 5 × 10¹⁵ cm⁻² P at 50 keV, 900 °C for 10 min reaches 0.289 µm at 10¹⁸ cm⁻³ vs. 0.192 µm in `two.dim`). It also adds:
 
-- **Dislocation loops** (`interst silicon sloop.0=… loop.dmin=… loop.cmin=…`), which form where the implant damage was high and hold interstitials longer than {311} defects do.
-- **Phosphorus–interstitial clusters** (`phosphorus silicon pcl.ac=…`), and boron clusters that dissolve again (`boron silicon cl.tau.0=…`).
+- **Dislocation loops** (`interst silicon sloop.0=… loop.dmin=… loop.cmin=…`), which evolve from reversible `{311}` defects where implant damage is high and hold interstitials longer than `{311}` defects do.
+- **Phosphorus–interstitial clusters** (`phosphorus silicon pcl.ac=…`), boron clusters that dissolve again (`boron silicon cl.tau.0=…`), and clearing of stored interstitials in silicon regrown by SPER after an amorphizing implant.
 
 With the default parameters it gives nearly the results of `two.dim`: 319, 384 and 701 nm in the table [above](#what-difference-it-makes). Its own parameters are in a file that you load after `initialize`. The file also switches the model on:
 
@@ -304,7 +304,7 @@ With the file the last value becomes 297 nm. Set `plus.n=1` on the implants, and
 | PMOS threshold at 0.4 µm against UCB's SPICE card, no body bias | +2 mV | −26 mV |
 | PMOS drain current at 0.4 µm, 1 to 4 V gate | −4 to +8 % | +4 to +14 % |
 
-The NMOS thresholds at 0.4 and 1 µm come out 8 to 15 mV closer to the card. The PMOS is worse, so the example decks keep `two.dim`. The solver is also slower: the 1D runs of the table above took two to five times as long as with `two.dim`.
+The NMOS thresholds at 0.4 and 1 µm come out 8 to 15 mV closer to the card, and low-temperature phosphorus TED (Keys 2001, 750 °C) improves from 35–43 nm to 21.7 nm rms. The PMOS is worse—mainly because `five_stream.mod` uses a 2.98 eV phosphorus diffusivity fitted to Keys' 750 °C anneal, which spreads the channel implant faster during the 850–900 °C gate oxidation—so the example decks keep `two.dim`. The solver is also slower: the 1D runs of the table above took two to five times as long as with `two.dim`.
 
 ### `eta`: Diffuse-Interface Oxidation
 
@@ -317,8 +317,8 @@ The growth rates are the ones above, so a flat wet oxide is the same within 1 %.
 | `eta` | 363 nm | 240 nm | 123 nm | 53 s |
 | `eta` with stress | 335 nm | 96 nm | 41 nm | 86 s |
 
-- **Polysilicon oxidizes too:** 68 nm in 20 min of steam at 900 °C, against 69 nm with `compress`.
-- **Stress slows the growth more than in `viscous`**, also in the open field, and the difference grows with time. Which of the two is closer to a real wafer is not known. Never set `Vr` or `Vd` without `Vc`.
+- **Polysilicon oxidizes too—and lifts:** 68 nm in 20 min of steam at 900 °C, against 69 nm with `compress`. Unlike `compress` (which only consumes polysilicon), `eta` also lifts the lower corner of a poly gate as oxide grows underneath it.
+- **Stress slows the growth more than in `viscous`**, also in the open field, and the difference grows with time (on a full 120 min CMOS161 LOCOS cut with stress on, `eta` grows 563 nm vs. 634 nm for `viscous`, while running faster: 306 s vs. 554 s). Which of the two is closer to a real wafer is not known, and the activation volumes are not fitted for `eta`. Never set `Vr` or `Vd` without `Vc`. Stress is elastic-only and resets at each `diffuse` card without `continue`.
 - **`layer.width`** on the `method` card is the width of the layer. Keep it below a quarter of the thinnest oxide between poly and silicon; a warning tells you when it is not.
 
 `suprem4/doc/hollauer_models_20261227.md` and `suprem4/doc/five_stream_audit_20261227.md` have all the checks, and the errors found in the printed equations.

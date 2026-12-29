@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Bird's Beak TCAD: SUPREM is back</title>
+<title>Bird's Beak TCAD: Open-Source Process and Device Simulation</title>
 <link rel="icon" type="image/svg+xml" href="img/birdsbeak-icon-small.svg">
-<meta name="description" content="Bird's Beak TCAD revives Stanford's classic SUPREM-IV.GS process simulator as a modern 64-bit process and device simulation suite, driven by the Wafer Fab browser GUI and compared with measured wafer data.">
+<meta name="description" content="Bird's Beak TCAD updates Stanford's SUPREM-IV.GS process simulator to 64-bit, connects it to the Genius device simulator, and runs full CMOS flows from GDS layouts in a browser GUI.">
 <style>
   :root {
     --ink: #1c2230; --muted: #5a6478; --line: #dfe3ea; --paper: #ffffff; --wash: #f5f6f9;
@@ -44,7 +44,7 @@
                 color: #fff; padding: 6rem 0 5rem; }
   header.hero h1 { font-size: clamp(2.6rem, 6vw, 4.2rem); margin: 0 0 0.4rem; letter-spacing: -0.01em; }
   header.hero h1 span { color: var(--ember); }
-  header.hero .tag { font-size: clamp(1.2rem, 2.4vw, 1.55rem); color: #e9ecf3; margin: 0 0 1.4rem; max-width: 46ch; }
+  header.hero .tag { font-size: clamp(1.2rem, 2.4vw, 1.55rem); color: #e9ecf3; margin: 0 0 1.4rem; max-width: 48ch; }
   header.hero p { color: #b9c1d1; max-width: 64ch; }
   header.hero code { background: rgba(255, 255, 255, 0.12); color: #f1f4fa; }
   .buttons { display: flex; flex-wrap: wrap; gap: 0.8rem; margin-top: 2rem; }
@@ -82,17 +82,9 @@
   figure.screenshot figcaption { color: #b9c1d1; padding: 0.3rem 0.4rem 0.2rem; }
   figure.screenshot figcaption code { background: rgba(255, 255, 255, 0.12); color: #f1f4fa; }
   figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 0.6rem; max-width: none; }
-  figcaption .when { display: inline-block; font-size: 0.78rem; font-weight: 600; color: var(--warn); background: #fff4dc;
-                     border-radius: 4px; padding: 0.05rem 0.4rem; margin-right: 0.3rem; }
   .figs2 { display: grid; gap: 1.2rem; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); margin: 1.6rem 0; }
   .figs2 figure { margin: 0; }
 
-  table { border-collapse: collapse; width: 100%; max-width: 900px; margin: 1rem 0 0.4rem; font-size: 0.95rem; background: var(--paper); }
-  .scroll { overflow-x: auto; }
-  th, td { text-align: left; padding: 0.5rem 0.7rem; border-bottom: 1px solid var(--line); vertical-align: top; }
-  th { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
-  td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .ok { color: var(--good); font-weight: 600; } .mid { color: var(--warn); font-weight: 600; } .no { color: var(--bad); font-weight: 600; }
   .note { font-size: 0.88rem; color: var(--muted); }
 
   pre { background: var(--night); color: #e9ecf3; padding: 1rem 1.2rem; border-radius: 8px; overflow-x: auto; max-width: 820px;
@@ -116,10 +108,10 @@
     <a class="brand" href="#top"><img src="img/birdsbeak-icon-small.svg" alt="">Bird's Beak <span>TCAD</span></a>
     <a class="link optional" href="#history">History</a>
     <a class="link" href="#wafer-fab">Wafer Fab</a>
-    <a class="link optional" href="#today">What's inside</a>
-    <a class="link" href="#calibration">Calibration</a>
+    <a class="link optional" href="#today">What changed</a>
+    <a class="link" href="#calibration">Benchmarks</a>
     <a class="link" href="#process3d">2.5D / 3D</a>
-    <a class="link optional" href="#start">Try it</a>
+    <a class="link optional" href="#start">Install</a>
     <a class="link" href="manual/">Manual</a>
     <a class="link" href="https://github.com/cnassar82/birdsbeak-tcad">GitHub</a>
   </div>
@@ -127,52 +119,55 @@
 
 <header class="hero" id="top">
   <div class="wrap">
-    <p class="kicker">Open-source process and device simulation</p>
+    <p class="kicker">Open-source process and device TCAD</p>
     <h1>SUPREM is <span>back.</span></h1>
-    <p class="tag">Bird's Beak TCAD revives Stanford's classic SUPREM-IV.GS process simulator as a modern 64-bit process and device simulation suite.</p>
-    <p>Draw a transistor in the browser's layout editor and write the fab process once. The <b>Wafer Fab</b> (<code>tcad-fab</code>)
-       browser GUI runs SUPREM across CPU cores to build each device's cross-section (with experimental <b>2.5D</b> and
-       <b>3D</b> support), then solves its I–V and C–V curves in Genius. Every calibration is checked against public
-       process flows and measured silicon, and the parts that do not match yet are listed too.</p>
+    <p class="tag">Full-flow, open-source semiconductor process and device simulation, from GDS masks to measured silicon I–V curves.</p>
+    <p>Commercial TCAD suites cost tens of thousands of dollars per seat, while open-source tools have mostly stopped at
+       device simulation on idealized analytic doping profiles. Bird's Beak TCAD closes that gap. It revives Stanford's
+       SUPREM-IV.GS as a fast 64-bit process simulator with modern meshing, Monte Carlo and dual-Pearson implants,
+       transient enhanced diffusion, and LOCOS oxidation, then hands the finished structures to Genius for electrical
+       characterization.</p>
+    <p>Draw your own masks in the browser or load a GDS file, write one process deck for every transistor in the layout,
+       and run split-lot wafer flows across your CPU cores. Thirteen university CMOS, TFT, FinFET, and nanosheet flows
+       ship ready to run and are compared directly against published silicon data.</p>
     <div class="buttons">
-      <a class="btn primary" href="#start">Get started</a>
-      <a class="btn ghost" href="#wafer-fab">Explore Wafer Fab</a>
-      <a class="btn ghost" href="#calibration">See measured comparisons</a>
+      <a class="btn primary" href="#start">Install</a>
+      <a class="btn ghost" href="#wafer-fab">Wafer Fab GUI</a>
+      <a class="btn ghost" href="#calibration">Silicon benchmarks</a>
     </div>
     <div class="facts">
-      <div><b>1977</b>first SUPREM, Stanford</div>
-      <div><b>1993</b>SUPREM-IV.GS, the last major Stanford version</div>
-      <div><b>2026</b>Bird's Beak TCAD v0.49</div>
+      <div><b>1977</b>SUPREM I, Stanford</div>
+      <div><b>1993</b>SUPREM-IV.GS 9433</div>
+      <div><b>2026</b>Bird's Beak TCAD v0.5</div>
     </div>
   </div>
 </header>
 
 <section id="history">
   <div class="wrap">
-    <p class="kicker">History</p>
-    <h2>Fifty years of SUPREM</h2>
-    <p class="lead">SUPREM, the <b>S</b>tanford <b>U</b>niversity <b>PR</b>ocess <b>E</b>ngineering <b>M</b>odels program, is where process simulation
-      began. Commercial TCAD eventually moved on to newer engines, while the open Stanford code stopped in the mid-1990s.</p>
+    <p class="kicker">Background</p>
+    <h2>A short history of SUPREM</h2>
+    <p class="lead">SUPREM (Stanford University Process Engineering Models) started silicon process simulation in the late
+      1970s. Commercial TCAD eventually moved to newer proprietary engines, while Stanford's public source code stopped
+      in the mid-1990s.</p>
     <ol class="timeline">
       <li><span class="year">1977</span> · <span class="what">SUPREM.</span> Stanford's Integrated Circuits Laboratory
-        releases the first process simulator: one-dimensional implant, diffusion and oxidation.</li>
-      <li><span class="year">1978–1983</span> · <span class="what">SUPREM II and SUPREM III.</span> Better physical
-        models and multi-layer structures. SUPREM III becomes the industry's standard 1D process simulator.</li>
-      <li><span class="year">Late 1980s</span> · <span class="what">SUPREM-IV.</span> Two dimensions, point-defect-based
-        diffusion, oxidation with moving boundaries and stress, developed by Mark Law, Conor Rafferty and colleagues in Robert
-        Dutton's group.</li>
-      <li><span class="year">1980s–1990s</span> · <span class="what">TSUPREM-4.</span> Technology Modeling Associates (TMA)
-        sells a commercial SUPREM alongside the MEDICI device simulator.</li>
+        releases the first 1D process simulator for implant, diffusion, and oxidation.</li>
+      <li><span class="year">1978–1983</span> · <span class="what">SUPREM II and III.</span> Adds multi-layer stacks and
+        stronger physical models; SUPREM III becomes the standard 1D process tool.</li>
+      <li><span class="year">Late 1980s</span> · <span class="what">SUPREM-IV.</span> Mark Law, Conor Rafferty, and
+        colleagues in Robert Dutton's group extend it to 2D with point-defect diffusion and moving-boundary oxidation.</li>
+      <li><span class="year">1980s–1990s</span> · <span class="what">TSUPREM-4.</span> Technology Modeling Associates
+        (TMA) sells a commercial version alongside MEDICI.</li>
       <li><span class="year">1993</span> · <span class="what">SUPREM-IV.GS.</span> Michael Deal and Stephen Hansen add
-        gallium arsenide to SUPREM-IV. Its version 9433 is where this project starts.</li>
-      <li><span class="year">1998–2004</span> · <span class="what">Consolidation.</span> Avant! buys TMA (1998), Synopsys
-        buys Avant! (2002) and then ISE (2004). Commercial tools move on to newer proprietary process engines.</li>
-      <li><span class="year">Mid-1990s–2025</span> · <span class="what">Asleep.</span> The open SUPREM-IV.GS stays as it was:
-        32-bit C, fragile meshing, 1990s model parameters. It still builds, but long modern CMOS flows break down
-        in its meshing.</li>
-      <li class="now"><span class="year">2026</span> · <span class="what">Bird's Beak TCAD.</span> SUPREM-IV.GS rebuilt as a
-        64-bit engine with a new geometry core and modernized models, paired with the open-source Genius device simulator,
-        driven from the Wafer Fab browser GUI, and compared with measured silicon.</li>
+        GaAs support. Version 9433 is the starting point for this repo.</li>
+      <li><span class="year">1998–2004</span> · <span class="what">Consolidation.</span> Avant! buys TMA (1998);
+        Synopsys buys Avant! (2002) and ISE (2004). Commercial tools shift to closed-source engines.</li>
+      <li><span class="year">Mid-1990s–2025</span> · <span class="what">Frozen.</span> Public SUPREM-IV.GS stays a
+        32-bit C program with 1990s model tables and a triangle mesher that usually breaks down during full CMOS flows.</li>
+      <li class="now"><span class="year">2026</span> · <span class="what">Bird's Beak TCAD.</span> SUPREM-IV.GS ported
+        to 64-bit with a new geometry core, a faster block-LU solver, and updated physics, wired to Genius and a browser
+        GUI and tested against published university wafer runs.</li>
     </ol>
   </div>
 </section>
@@ -180,36 +175,36 @@
 <section id="wafer-fab" class="alt">
   <div class="wrap">
     <p class="kicker">Wafer Fab · <code>tcad-fab</code></p>
-    <h2>One browser workspace from GDS layout to I–V curves</h2>
-    <p class="lead"><code>tcad-fab</code> is Bird's Beak TCAD's primary browser GUI. Instead of managing hand-edited decks and
-      directories by hand, you edit process steps as cells, define device cuts on a GDS layout, run split-lot DOEs with
-      per-step caching, and inspect structures, doping profiles, and electrical results in one place.</p>
+    <h2>Layout, process flow, and I–V curves in the browser</h2>
+    <p class="lead"><code>tcad-fab</code> is the main GUI. You write one mask-driven process deck as editable cells, place
+      device cuts on a GDS layout, run parameter splits with per-step caching, and inspect the resulting cross-sections
+      and I–V curves in the same window.</p>
     <figure class="screenshot">
-      <img src="img/tcad_fab_wafer_flow.png" alt="Bird's Beak TCAD Wafer Fab in the browser: process recipe, wafer flow of three devices, a transistor cross-section and its transfer curves" loading="lazy">
-      <figcaption><b>Berkeley's CMOS161 in the Wafer Fab:</b> the process recipe on the left, three devices in the
-        wafer flow, and one transistor's cross-section, transfer curves and extracted values.</figcaption>
+      <img src="img/tcad_fab_wafer_flow.png" alt="Bird's Beak TCAD Wafer Fab showing the UCB CMOS161 recipe, wafer split tree, finished NMOS cross-section, transfer curves, and extracted parameters" loading="lazy">
+      <figcaption>UC Berkeley CMOS161 in Wafer Fab: process cells on the left, nine wafers in the split tree, and the
+        finished 0.4 µm NMOS cross-section, transfer curves, and extracted parameters below and on the right.</figcaption>
     </figure>
     <figure class="screenshot">
-      <img src="img/layout_editor.png" alt="Layout editor of the Wafer Fab: the masks of a CMOS161 transistor with the gate selected and its corners listed" loading="lazy">
-      <figcaption><b>New in v0.48, the layout editor:</b> draw the masks in the same page, or change those of a GDS file.
-        The red line is the cut that SUPREM simulates; here the gate of Berkeley's 0.4 µm NMOS is selected.</figcaption>
+      <img src="img/layout_editor.png" alt="Wafer Fab GDS layout editor showing the UCB CMOS161 0.4 um NMOS cell with its polysilicon gate selected" loading="lazy">
+      <figcaption>GDS layout editor: draw masks in the browser or edit an existing GDS file. The red dashed line is the 2D
+        cut that SUPREM simulates; here the polysilicon gate of the 0.4 µm NMOS is selected.</figcaption>
     </figure>
     <div class="grid">
       <div class="card">
-        <h3>Layout editor &amp; device cuts</h3>
-        <p>Draw the masks in the page or open your own GDS file, place 1D, 2D, 2.5D, or 3D device cuts on it, and build every transistor from one shared process deck.</p>
+        <h3>Layout editor and device cuts</h3>
+        <p>Draw masks or import a GDSII file, place 1D points, 2D cuts, or experimental 2.5D/3D devices, and build every device from one process deck.</p>
       </div>
       <div class="card">
-        <h3>Live DOE split tree</h3>
-        <p>Sweep implant doses, anneals, or cell variants across wafers. Identical upstream steps share cached checkpoints and run in parallel across CPU cores.</p>
+        <h3>Split-lot DOE tree</h3>
+        <p>Sweep doses, anneal conditions, or step variants across wafers. Identical upstream steps run once, cache to disk, and run in parallel across CPU cores.</p>
       </div>
       <div class="card">
-        <h3>Integrated electrical tests</h3>
-        <p>Configure transfer, output, C–V, and breakdown tests with polarity-aware wizards; extract V<sub>T</sub>, K, SS, DIBL, I<sub>on</sub>/I<sub>off</sub>, and export CSVs.</p>
+        <h3>Electrical test setup</h3>
+        <p>Configure MOSFET transfer, output, breakdown, quasi-static C–V, diode, and bipolar sweeps in Genius and extract V<sub>T</sub>, K, SS, DIBL, and I<sub>on</sub>/I<sub>off</sub>.</p>
       </div>
       <div class="card">
-        <h3>Docked 2D/3D Viewer &amp; reports</h3>
-        <p>Inspect doping maps, junctions, depletion edges, electric-field / current-density vectors, 1D cuts, and build standalone HTML reports in one click.</p>
+        <h3>2D/3D viewer and reports</h3>
+        <p>Plot doping maps, junctions, depletion edges, current and E-field vectors, and 1D SRP overlays, then export a standalone HTML report for the project.</p>
       </div>
     </div>
   </div>
@@ -217,341 +212,266 @@
 
 <section id="today">
   <div class="wrap">
-    <p class="kicker">What's inside</p>
-    <h2>The same SUPREM, rebuilt plank by plank</h2>
-    <p class="lead">The decks, commands and physics of SUPREM-IV.GS are still there. Around them, nearly everything that
-      kept the old 32-bit code from running a full modern CMOS process has been replaced.</p>
+    <p class="kicker">Under the hood</p>
+    <h2>What changed in SUPREM-IV and Genius</h2>
+    <p class="lead">SUPREM-IV.GS keeps its original card syntax, so existing decks stay readable, but the meshing core,
+      linear solvers, and physical models have been expanded well beyond the 1993 code to handle modern CMOS, TFT, and
+      3D process steps.</p>
     <div class="grid">
       <div class="card">
-        <h3>A new geometry and meshing core</h3>
+        <h3>Geometry core and solver speed</h3>
         <ul>
-          <li>Oxidation, etch, CMP planarization and deposition on a conforming mesh that stays valid through LOCOS CMOS flows.</li>
-          <li>Thin films and gate oxides stay resolved; wide and narrow devices share one meshing rule.</li>
-          <li>A separate device mesh for the electrical solve, with a structured layer under the gate oxide.</li>
+          <li>A C++ geometry and meshing core (CDT + Mmg2d) handles oxidation, etching, CMP planarization, and conformal deposition through full LOCOS and STI flows.</li>
+          <li>A dense-block LU solver for diffusion and oxide flow (with UMFPACK fallback) and binary mesh transfer make single-core SUPREM-IV runs 2–3× faster than v0.48.</li>
+          <li>Before electrical solves, <code>regrid device</code> adds a structured 1 nm silicon layer under thin gate oxides and inside poly gates so channel currents stay mesh-independent.</li>
         </ul>
       </div>
       <div class="card">
-        <h3>Modernized process physics</h3>
+        <h3>New implant and damage models</h3>
         <ul>
-          <li>Transient enhanced diffusion with {311} defects and boron clusters, plus temperature-adaptive ramp stepping.</li>
-          <li>Dual-Pearson implant tables with tilt, SRIM damage, amorphization and solid-phase regrowth.</li>
-          <li>Interface trapping of boron and phosphorus, polysilicon activation, and solid-source predeposition.</li>
-          <li>Wet oxidation rates fitted to oxides measured at RIT.</li>
-          <li>Two optional models, experimental and not calibrated: dopant–defect pair diffusion and diffuse-interface oxidation.</li>
+          <li><b>Dual-Pearson channeling</b> (<code>dualpearson</code>) with tilt, wafer rotation, multi-rotation (<code>mult.rot</code>), and screen-oxide dechanneling control.</li>
+          <li><b>3D Monte Carlo BCA</b> (<code>montecarlo</code>) with a diamond-cubic Si lattice, Debye vibrations, dynamic self-amorphization, BF₂ dissociation, and 2D gate/spacer shadowing.</li>
+          <li><b>Implant damage and SPER:</b> SRIM-2013 vacancy damage, amorphization, and Olson–Roth solid-phase epitaxial regrowth for low-temperature activation (e.g., 600 °C TFTs).</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>New diffusion and oxidation models</h3>
+        <ul>
+          <li><b>TED and clustering:</b> {311} interstitial defects, boron–interstitial clusters, transient activation kinetics (<code>act.tau</code>), poly active limits (<code>act.poly</code>), and P/B interface trapping.</li>
+          <li><b>Furnace and salicide steps:</b> continuous temperature ramps, gas-flow pyrogenic steam and HCl oxidation, solid-source predeposition, titanium salicide (TiSi₂), and RIT-fitted wet oxidation rates.</li>
+          <li><b>Experimental models:</b> 5-species dopant–defect pair diffusion with EOR dislocation loops and P/B clusters (<code>five.stream</code>), and diffuse-interface oxidation with poly oxidation and gate lifting (<code>eta</code>).</li>
         </ul>
       </div>
       <div class="card">
         <h3>Device simulation with Genius</h3>
         <ul>
-          <li>The open-source Genius simulator (Cogenda) solves every structure SUPREM builds, accelerated ~4.5× via analytical IALM derivatives, ADOL-C cleanup and alternating transfer sweeps.</li>
-          <li>Unified inversion-layer mobility (IALM), van Dort quantum correction, Fermi–Dirac poly depletion, quasi-static C–V, and BVDSS.</li>
-          <li>V<sub>T</sub>, swing, K, γ, DIBL, I<sub>on</sub>/I<sub>off</sub> and bipolar gain extracted automatically.</li>
+          <li>Open-source Genius solves 1D, 2D, 2.5D, and 3D structures from SUPREM and writes XML <code>.vtu</code> files natively (no VTK 5.8 build needed).</li>
+          <li>IALM inversion/accumulation mobility (Darwish surface roughness, Canali velocity saturation, per-process <code>nint</code>), corrected van Dort QM, density-gradient confinement (<code>QDDM</code>), poly depletion with BGN, and Hurkx/local band-to-band tunneling.</li>
+          <li>Quasi-static C–V, Valdinoci curve-tracer breakdown, 3D piezoresistive stress coupling, and extraction for MOSFETs, capacitors, diodes, and BJTs.</li>
         </ul>
       </div>
     </div>
+    <p class="note" style="margin-top:1.4rem;">For a guide to the trade-offs between the implant, diffusion, and oxidation models, see <a href="manual/model-selection/">Choosing Process Models</a> in the manual.</p>
   </div>
 </section>
 
 <section id="calibration" class="alt">
   <div class="wrap">
-    <p class="kicker">Calibration</p>
-    <h2>Checked against public silicon data</h2>
-    <p class="lead">A simulator is only as good as the silicon it has been compared against. Commercial calibrations rely on
-      private fab data. Ours use only process flows and measurements that universities have published, so anyone can
-      reproduce and check every curve.</p>
+    <p class="kicker">Benchmarks</p>
+    <h2>Compared against university silicon data</h2>
+    <p class="lead">Because commercial fab data are private, every benchmark in this repository uses published university
+      run sheets and wafer measurements. All UCB CMOS161 and CMOS180 plots below come from v0.5 runs executed through the
+      Wafer Fab GUI on 28 December 2026.</p>
     <div class="grid">
       <div class="card">
         <h3>1. UC Berkeley CMOS161</h3>
-        <p>The process the models were calibrated on: a 0.35 µm twin-well CMOS baseline (Baseline Report IV, UCB/ERL M05/15)
-          with doping profiles, gate C–V, I–V curves of 0.4 µm transistors and V<sub>T</sub> against gate length.</p>
+        <p>Primary calibration benchmark: a 0.35 µm twin-well CMOS baseline (UCB/ERL M05/15) with measured SRP doping
+          profiles, gate C–V, 0.4 µm I–V curves, V<sub>T</sub>(L) roll-off, and BSIM3 SPICE cards.</p>
       </div>
       <div class="card">
         <h3>2. UC Berkeley CMOS180</h3>
-        <p>The next baseline run, on six-inch wafers (Baseline Report VI, UCB/EECS-2008-168). It uses CMOS161's process
-          and mobility models unchanged; only its gate length was chosen with the help of its own curves.</p>
+        <p>Berkeley's later six-inch 0.35 µm baseline (UCB/EECS-2008-168). Reuses CMOS161's process and mobility
+          settings, with printed gate length inferred from SEM photos and I–V curves.</p>
       </div>
       <div class="card">
-        <h3>More shipped flows</h3>
-        <p>RIT Sub-CMOS, metal-gate PMOS, Advanced CMOS, silicon-on-glass TFTs, FinFETs and nanosheets also ship as
-          examples, each with a report that compares it with published data.</p>
+        <h3>Eleven more shipped flows</h3>
+        <p>RIT Sub-CMOS, RIT metal-gate PMOS, RIT 100 nm and 0.5 µm CMOS, silicon-on-glass TFTs, STI splits, FinFETs, and
+          gate-all-around nanosheets are included under <b>Examples…</b> with digitized reference data and HTML reports.</p>
       </div>
-    </div>
-    <div class="callout">
-      <p><b>About the figures below.</b> They come from the shipped examples, run in the Wafer Fab with v0.48 on
-        28 December 2026. <b>No process is fully calibrated yet:</b> that would take doping profiles, C–V, I<sub>D</sub>–V<sub>G</sub> and
-        I<sub>D</sub>–V<sub>D</sub> all matching at once. The tables say which numbers were fitted and which were only compared.</p>
     </div>
   </div>
 </section>
 
 <section id="ucb161">
   <div class="wrap">
-    <p class="kicker">Focus example 1</p>
+    <p class="kicker">Benchmark 1</p>
     <h2>UC Berkeley CMOS161: 0.4 µm twin-well CMOS</h2>
-    <p class="lead">Berkeley published the full run sheet of CMOS161 along with doping profiles, gate C–V and transistor curves. We
-      recalibrated on it in December 2026, against the curves and against Berkeley's own SPICE model of these transistors, with
-      published constants for diffusion, boron segregation and mobility wherever there are any.</p>
+    <p class="lead">Berkeley published the full CMOS161 run sheet along with SRP profiles, gate C–V, transistor I–V curves,
+      and a BSIM3v3 SPICE card. Published physical constants (boron segregation, diffusivity, surface roughness, and
+      velocity saturation) are kept fixed; only process-specific quantities such as printed gate length (0.43 µm), series
+      resistance, and interface scattering charge (<code>nint=3e11</code>) are fitted.</p>
     <figure>
-      <img src="img/ucb161_nmos_l04_cross_section.png" alt="Simulated UCB CMOS161 NMOS with 0.4 micrometre gate, coloured by net doping" loading="lazy">
-      <figcaption>Finished NMOS with a 0.4 µm gate: LOCOS field oxide, 8 nm gate oxide, TEOS spacers, and TiSi₂ on
-        source, drain and gate.</figcaption>
+      <img src="img/ucb161_nmos_l04_cross_section.png" alt="Simulated UCB CMOS161 NMOS with 0.4 um gate, coloured by net chemical doping" loading="lazy">
+      <figcaption>Simulated 0.4 µm NMOS cross-section showing LOCOS field oxide, 7.8 nm gate oxide, TEOS sidewall spacers,
+        and TiSi₂ on the source, drain, and gate.</figcaption>
     </figure>
     <div class="figs2">
       <figure>
-        <img src="img/ucb161_channel_srp.png" alt="Doping against depth under the NMOS and PMOS gates: this work against Berkeley's spreading-resistance profiles" loading="lazy">
-        <figcaption>Doping under both gates against Berkeley's spreading-resistance profiles. The n-well matches within 4 % in dose; the p-well holds 26 % more boron than measured.</figcaption>
+        <img src="img/ucb161_channel_srp.png" alt="Channel doping versus depth under the NMOS and PMOS gates compared against Berkeley SRP data" loading="lazy">
+        <figcaption>Channel doping under both gates versus Berkeley's SRP data. The integrated n-well dose agrees within
+          3 %; the p-well holds 25 % more boron than measured.</figcaption>
       </figure>
       <figure>
-        <img src="img/ucb161_nmos_cv.png" alt="NMOS gate C-V: this work against Berkeley's measured curve" loading="lazy">
-        <figcaption>NMOS gate C–V (Fig. 10, 100 × 100 µm capacitor). Accumulation, which shows the 8 nm oxide, agrees within 2 %. In inversion the simulation rises 0.2 to 0.3 V early and ends 2 % too high.</figcaption>
+        <img src="img/ucb161_nmos_cv.png" alt="NMOS gate C-V from -4 V to 4 V compared against Berkeley's measured Fig. 10 curve" loading="lazy">
+        <figcaption>NMOS gate C–V (Fig. 10, 100 × 100 µm capacitor). Accumulation (8 nm oxide) and strong inversion both
+          agree within 2 %; the quasi-static inversion rise starts 0.21–0.31 V early.</figcaption>
       </figure>
     </div>
     <figure>
-      <img src="img/ucb161_cmos_l04_idvg.png" alt="PMOS and NMOS transfer curves of CMOS161 on a log axis against measured data" loading="lazy">
-      <figcaption>Transfer curves at L = 0.4 µm, |V<sub>DS</sub>| = 0.05 and 3.3 V (Figs. 11–12). The swing agrees within 7 %. The simulated NMOS turns on about 0.08 V earlier than this transistor. At 3.3 V drain it carries 75 % more current at a 1 V gate and 2 to 6 % more from 2 V on; the PMOS is 11 to 21 % low at −3.3 V drain.</figcaption>
+      <img src="img/ucb161_cmos_l04_idvg.png" alt="PMOS and NMOS log-scale transfer curves at |VDS| = 0.05 and 3.3 V versus Berkeley measurements" loading="lazy">
+      <figcaption>Transfer curves at L = 0.4 µm, |V<sub>DS</sub>| = 0.05 and 3.3 V (Figs. 11–12). Subthreshold swing
+        matches within 7 %. The 2D NMOS turns on about 0.08 V early relative to the 2.5 µm wide wafer device (roughly half
+        of that is the LOCOS narrow-width shift omitted in 2D).</figcaption>
     </figure>
     <div class="figs2">
       <figure>
-        <img src="img/ucb161_nmos_l04_idvd.png" alt="NMOS ID-VD family at VG 1 to 4 V: this work against measured" loading="lazy">
-        <figcaption>NMOS output curves (Fig. 17a): on average 1 %, −1 % and −4 % off at V<sub>G</sub> = 2, 3 and 4 V, but 34 % too high at 1 V.</figcaption>
+        <img src="img/ucb161_nmos_l04_idvd.png" alt="NMOS ID-VD output family at VG = 1 to 4 V compared against measured data" loading="lazy">
+        <figcaption>NMOS output family (Fig. 17): mean error is +2 %, +1 %, and −1 % at V<sub>G</sub> = 2, 3, and 4 V,
+          and +37 % at 1 V.</figcaption>
       </figure>
       <figure>
-        <img src="img/ucb161_pmos_l04_idvd.png" alt="PMOS ID-VD family at VG -1 to -4 V: this work against measured" loading="lazy">
-        <figcaption>PMOS output curves (Fig. 17b): on average −2 %, 1 %, 6 % and 5 % off at V<sub>G</sub> = −1, −2, −3 and −4 V.</figcaption>
+        <img src="img/ucb161_pmos_l04_idvd.png" alt="PMOS ID-VD output family at VG = -1 to -4 V compared against measured data" loading="lazy">
+        <figcaption>PMOS output family (Fig. 17): mean error is −5 %, −1 %, +3 %, and +3 % at V<sub>G</sub> = −1, −2, −3,
+          and −4 V. (The dipped measured points near 1.28 V are in Berkeley's published Fig. 17.)</figcaption>
       </figure>
     </div>
-    <h3>Against Berkeley's measurements</h3>
-    <div class="scroll">
-    <table>
-      <thead><tr><th>Quantity</th><th>Simulated</th><th>Measured</th><th>Difference</th><th>Fitted?</th></tr></thead>
-      <tbody>
-        <tr><td>NMOS V<sub>T</sub>, L = 2 µm</td><td class="num">0.649 V</td><td class="num">0.671 V</td><td class="num mid">−22 mV</td><td>partly</td></tr>
-        <tr><td>PMOS V<sub>T</sub>, L = 2 µm</td><td class="num">−0.613 V</td><td class="num">−0.602 V</td><td class="num ok">−11 mV</td><td>partly</td></tr>
-        <tr><td>NMOS V<sub>T</sub>, L = 0.4 µm</td><td class="num">0.595 V</td><td class="num">0.67 V</td><td class="num no">−75 mV</td><td>partly</td></tr>
-        <tr><td>PMOS V<sub>T</sub>, L = 0.4 µm</td><td class="num">−0.561 V</td><td class="num">−0.57 V</td><td class="num ok">9 mV</td><td>yes</td></tr>
-        <tr><td>Swing, NMOS / PMOS</td><td class="num">86 / 84 mV/dec</td><td class="num">85 / 90 mV/dec</td><td class="num ok">+1 / −7 %</td><td>no</td></tr>
-        <tr><td>Drain current at 3.5 V drain, 4 V gate, NMOS / PMOS</td><td class="num">1051 / 535 µA</td><td class="num">1008 / 530 µA</td><td class="num ok">+4 / +1 %</td><td>partly</td></tr>
-        <tr><td>NMOS K = µC<sub>ox</sub></td><td class="num">81 µA/V²</td><td class="num">68 µA/V²</td><td class="num mid">+19 %</td><td>partly</td></tr>
-        <tr><td>PMOS K = µC<sub>ox</sub></td><td class="num">29 µA/V²</td><td class="num">28 µA/V²</td><td class="num ok">+2 %</td><td>partly</td></tr>
-        <tr><td>Gate oxide</td><td class="num">7.8 nm</td><td class="num">8 nm</td><td class="num ok">−2 %</td><td>yes</td></tr>
-        <tr><td>Source/drain sheet resistance, N+ / P+</td><td class="num">58 / 74 Ω/sq</td><td class="num">40 / 80 Ω/sq</td><td class="num no">+45 / −8 %</td><td>no</td></tr>
-        <tr><td>N-well sheet resistance</td><td class="num">989 Ω/sq</td><td class="num">770 Ω/sq</td><td class="num no">+28 %</td><td>no</td></tr>
-      </tbody>
-    </table>
-    </div>
-    <p class="note">"Partly": the gate length, scattering charge, series resistance and width were fitted to the linear curves at 50 mV drain, the NMOS threshold was in view when boron segregation was chosen, and the 2 µm thresholds were part of an earlier fit. Source: UC Berkeley Microlab, Baseline Report IV (CMOS161), UCB/ERL M05/15, 2005.</p>
-
-    <h3>What doesn't match yet</h3>
-    <ul>
-      <li><b>NMOS threshold and current at low gate voltage.</b> The threshold is 75 mV below Berkeley's table. Part of that is the
-        2.5 µm width of the measured transistor, which raises its threshold by 30 to 37 mV; a 2D cut does not have this effect.
-        Against Berkeley's SPICE model for a wide transistor the threshold is 11 mV low and the current at a 1 V gate 18 % high.</li>
-      <li><b>PMOS current at full drain voltage.</b> It is 11 to 21 % below the transfer curve but within 6 % of the output curves.
-        The two measured figures differ from each other by more than 10 %.</li>
-      <li><b>NMOS threshold against gate length.</b> It falls by 54 mV from 2 to 0.4 µm in the simulation; on Berkeley's wafers it stays flat.</li>
-      <li><b>Gate C–V in inversion.</b> The simulated curve rises 0.2 to 0.3 V early. Berkeley does not give the measuring
-        frequency; a measurement at 1 MHz would explain most of the shift.</li>
-      <li><b>N⁺ source/drain and p-well.</b> The N⁺ sheet resistance is 45 % too high and the p-well holds 26 % too much boron.</li>
-      <li><b>Leakage.</b> The device model has no junction-defect leakage, so the simulated off-state current is far below the
-        measured 1.2e-11 A/µm.</li>
-    </ul>
-    <p>The full account is in the <a href="manual/validation/">manual</a> and the
-      <a href="manual/examples/ucbcmos161.html">example report</a>.</p>
+    <p>Full parameter tables, BSIM3 wide-device comparisons, and remaining discrepancies are in the
+      <a href="manual/validation/">Model Validation chapter</a> and the
+      <a href="manual/examples/ucbcmos161.html">UCB CMOS161 HTML report</a>.</p>
   </div>
 </section>
 
 <section id="ucb180" class="alt">
   <div class="wrap">
-    <p class="kicker">Focus example 2</p>
-    <h2>UC Berkeley CMOS180: does the calibration carry over?</h2>
-    <p class="lead">CMOS180 is the same laboratory's later 0.35 µm process on six-inch wafers. Its deck takes CMOS161's process
-      models, mobility and electrical width as they are. The series resistance is CMOS180's own measured contacts plus an extra
-      part fitted on CMOS161.</p>
-    <div class="callout">
-      <p><b>One thing was chosen with the measured curves in view: the gate length.</b> The gates are drawn 0.30 µm long.
-        Simulated at that length, the transistors carried about twice the measured current. Berkeley's SEM photos,
-        the drain shift and the body effect all point to about 0.40 µm on the wafer, which Berkeley does not state. The deck uses 0.40 µm,
-        so the currents below are not a blind test.</p>
-    </div>
+    <p class="kicker">Benchmark 2</p>
+    <h2>UC Berkeley CMOS180: second baseline run</h2>
+    <p class="lead">CMOS180 is Berkeley's later 0.35 µm baseline on six-inch wafers. The deck keeps CMOS161's process
+      models, mobility, and electrical width unchanged, using CMOS180's measured contact resistance plus the extrinsic
+      series resistance from CMOS161. Because simulating the drawn 0.30 µm gate gave about 2× the measured current while
+      Berkeley's SEM photos and DIBL point to ~0.40 µm, the deck simulates a 0.40 µm printed gate (so this is not a blind test).</p>
     <div class="figs2">
       <figure>
-        <img src="img/ucb180_nmos_l03_cross_section.png" alt="Simulated UCB CMOS180 NMOS, coloured by net doping" loading="lazy">
-        <figcaption>Finished NMOS: 7.7 nm gate oxide, LOCOS, spacers and TiSi₂.</figcaption>
+        <img src="img/ucb180_nmos_l03_cross_section.png" alt="Simulated UCB CMOS180 NMOS cross-section coloured by net chemical doping" loading="lazy">
+        <figcaption>Simulated CMOS180 NMOS: 7.4 nm gate oxide, LOCOS isolation, oxide spacers, and TiSi₂.</figcaption>
       </figure>
       <figure>
-        <img src="img/ucb180_pmos_l03_cross_section.png" alt="Simulated UCB CMOS180 PMOS, coloured by net doping" loading="lazy">
-        <figcaption>PMOS from the same deck, with a p⁺ poly gate.</figcaption>
+        <img src="img/ucb180_pmos_l03_cross_section.png" alt="Simulated UCB CMOS180 PMOS cross-section coloured by net chemical doping" loading="lazy">
+        <figcaption>Companion PMOS from the same process deck with a p⁺ polysilicon gate.</figcaption>
       </figure>
     </div>
     <figure>
-      <img src="img/ucb180_cmos_l03_idvg.png" alt="PMOS and NMOS transfer curves of CMOS180 on a log axis against measured data" loading="lazy">
-      <figcaption>Transfer curves at |V<sub>DS</sub>| = 0.05 and 3.3 V (Fig. 6). At a 1 V gate and 3.3 V drain the simulation carries 23 % (NMOS) and 21 % (PMOS) too much current; from 2 V on both are within 7 %. The measured NMOS current stops falling at about 25 nA near 0 V; the simulated one does not.</figcaption>
+      <img src="img/ucb180_cmos_l03_idvg.png" alt="PMOS and NMOS log-scale transfer curves for CMOS180 at |VDS| = 0.05 and 3.3 V against measured data" loading="lazy">
+      <figcaption>Transfer curves at |V<sub>DS</sub>| = 0.05 and 3.3 V (Fig. 6). From 2 V gate upward, NMOS is within 2 %
+        and PMOS within 8 % at 3.3 V drain. The measured NMOS has a ~25 nA leakage floor near 0 V that simulation does not include.</figcaption>
     </figure>
     <div class="figs2">
       <figure>
-        <img src="img/ucb180_nmos_l03_idvd.png" alt="CMOS180 NMOS ID-VD family at VG 1 to 4 V against measured" loading="lazy">
-        <figcaption>NMOS output curves (Fig. 7): on average 1, 4 and 5 % too low at V<sub>G</sub> = 2, 3 and 4 V, and 16 % too high at 1 V.</figcaption>
+        <img src="img/ucb180_nmos_l03_idvd.png" alt="CMOS180 NMOS output curves at VG = 1 to 4 V against measured data" loading="lazy">
+        <figcaption>NMOS output family (Fig. 7): mean error is −2 to −3 % at V<sub>G</sub> = 2, 3, and 4 V, and +13 % at 1 V.</figcaption>
       </figure>
       <figure>
-        <img src="img/ucb180_pmos_l03_idvd.png" alt="CMOS180 PMOS ID-VD family at VG -1 to -4 V against measured" loading="lazy">
-        <figcaption>PMOS output curves (Fig. 7): on average 7 to 8 % too high at V<sub>G</sub> = −2, −3 and −4 V, and 16 % at −1 V.</figcaption>
+        <img src="img/ucb180_pmos_l03_idvd.png" alt="CMOS180 PMOS output curves at VG = -1 to -4 V against measured data" loading="lazy">
+        <figcaption>PMOS output family (Fig. 7): mean error is +6 to +9 % at V<sub>G</sub> = −2, −3, and −4 V, and +21 % at −1 V.</figcaption>
       </figure>
     </div>
-    <h3>Against Berkeley's Table 6 (W/L = 2.5/0.30 µm drawn)</h3>
-    <div class="scroll">
-    <table>
-      <thead><tr><th>Quantity</th><th>Simulated</th><th>Measured</th><th>Difference</th></tr></thead>
-      <tbody>
-        <tr><td>NMOS V<sub>T</sub></td><td class="num">0.464 V</td><td class="num">0.54 V</td><td class="num no">−76 mV</td></tr>
-        <tr><td>PMOS V<sub>T</sub></td><td class="num">−0.532 V</td><td class="num">−0.55 V</td><td class="num ok">18 mV</td></tr>
-        <tr><td>Swing, NMOS / PMOS</td><td class="num">81 / 83 mV/dec</td><td class="num">79 / 85 mV/dec</td><td class="num ok">+3 / −2 %</td></tr>
-        <tr><td>Gate oxide</td><td class="num">7.50 nm</td><td class="num">7.7 nm</td><td class="num ok">−3 %</td></tr>
-        <tr><td>Source/drain sheet resistance, N+ / P+</td><td class="num">58 / 75 Ω/sq</td><td class="num">52 / 64 Ω/sq</td><td class="num mid">+11 / +17 %</td></tr>
-        <tr><td>Drain current at 3.5 V drain, 4 V gate, NMOS / PMOS</td><td class="num">1285 / 580 µA</td><td class="num">1240 / 560 µA</td><td class="num ok">+4 / +4 %</td></tr>
-        <tr><td>Drain current at 50 mV drain, 2 V gate, NMOS / PMOS</td><td class="num">31.8 / 11.2 µA</td><td class="num">33.5 / 10.1 µA</td><td class="num mid">−5 / +11 %</td></tr>
-      </tbody>
-    </table>
-    </div>
-    <p class="note">Source: L. Petho and A. Pongracz, Baseline Report VI (CMOS180), UCB/EECS-2008-168, 2008.</p>
-    <h3>What doesn't match yet</h3>
-    <ul>
-      <li><b>NMOS threshold and body effect.</b> The threshold is 76 mV below Table 6 and 39 mV below the curves of Fig. 5. With 3 V on the
-        body the gap to those curves grows to 94 mV: the simulated body effect is too weak. The PMOS follows its curves within 7 mV at every body voltage.</li>
-      <li><b>PMOS current.</b> At 50 mV drain it is 9 to 18 % too high at equal gate drive, and the output curves are 7 to 16 % too high.</li>
-      <li><b>The gate length</b> is our inference. A direct length measurement would settle it, and with it how much of this agreement is real.</li>
-    </ul>
-    <p>All curves are in the <a href="manual/examples/ucbcmos180.html">example report</a>.</p>
+    <p>All curves, step cross-sections, and parameter comparisons are in the
+      <a href="manual/examples/ucbcmos180.html">UCB CMOS180 HTML report</a>.</p>
   </div>
 </section>
 
 <section id="process3d">
   <div class="wrap">
     <p class="kicker">Experimental</p>
-    <h2>2.5D and 3D: width effects and full-device simulation</h2>
-    <p class="lead">Bird's Beak TCAD supports two ways to bring the third dimension into device simulation from the same
-      process deck and GDS layout: <b>2.5D extrusion</b> (fast narrow-width modeling) and <b>full 3D process simulation</b>
-      (<code>process3d</code>). Both are <b>experimental</b>.</p>
-    <div class="callout">
-      <p><b>Experimental features.</b> Both <b>2.5D</b> and <b>3D</b> flows are still under active development. Compared
-        with the mature 2D SUPREM-IV flow, expect evolving meshing and physics behavior, longer run times, and higher
-        memory use. Validate 2.5D and 3D results against 2D baselines or measured data before relying on them for design.</p>
-    </div>
+    <h2>2.5D and 3D device simulation</h2>
+    <p class="lead">The same process deck and GDS layout can also drive 3D Genius runs in two ways. Both are experimental,
+      slower, and use much more memory than 2D, so check 2.5D and 3D runs against 2D baselines or reference data.</p>
     <div class="grid">
       <div class="card">
-        <h3>2.5D extrusion &amp; joined cuts <span class="mid">(Experimental)</span></h3>
+        <h3>2.5D extrusion and joined cuts</h3>
         <ul>
-          <li>Extrudes a 2D channel cut into a 3D Genius mesh, either uniformly across <code>width_um</code> or shaped by
-            orthogonal 2D width cuts through the gate and source/drain.</li>
-          <li>Captures LOCOS bird's beak, active-edge doping falloff, channel stop, and poly running over field oxide
-            using only a few 2D process runs.</li>
-          <li>Runs in minutes rather than hours; results are normalized by half-width (mirror symmetry about Z = 0).</li>
+          <li>Extrudes a 2D channel cut into a 3D Genius prism mesh, uniformly across <code>width_um</code> or shaped by orthogonal width cuts through the gate and source/drain.</li>
+          <li>Captures LOCOS bird's beak, active-edge doping falloff, channel stop, and poly over field oxide from a few 2D runs.</li>
+          <li>Finishes in minutes using mirror symmetry at Z = 0.</li>
         </ul>
       </div>
       <div class="card">
-        <h3>Full 3D window simulation <span class="mid">(Experimental)</span></h3>
+        <h3>Full 3D window simulation (<code>process3d</code>)</h3>
         <ul>
-          <li>Runs <code>process3d</code> directly on a rectangular GDS layout window: etch, deposit, implant, diffuse,
-            oxidize and grow epitaxial silicon in 3D from the same deck.</li>
-          <li>Meshes the finished 3D volume into conformal prism layers for Genius with contacts placed from GDS labels.</li>
-          <li>Queued separately in <code>tcad-fab</code> (<code>fab_slots_3d</code>, default 1) to manage desktop memory and run time.</li>
+          <li>Runs etch, deposit, selective epitaxy, sideways undercut, implant, diffusion, oxidation, and elastic stress directly on a rectangular GDS window.</li>
+          <li>Meshes the 3D volume for Genius with contacts assigned from GDS labels.</li>
+          <li>Queued under a separate concurrency limit (<code>fab_slots_3d</code>, default 1) to manage desktop RAM.</li>
         </ul>
       </div>
     </div>
 <!--3D-EXAMPLES-->
-    <h3>FinFET after RIT's 10 nm-node study</h3>
-    <p>A bulk n-FinFET with a 20 nm gate, a fin 6 nm wide and 40 nm tall, and an HfO₂/metal gate, after A. M. Walke's
-      RIT M.S. thesis (2017). The process runs in 3D from the bare wafer; Genius then solves the density-gradient
-      equations on the finished fin.</p>
+    <h3>10 nm-node bulk FinFET (RIT thesis study)</h3>
+    <p>A 3D bulk n-FinFET with a 20 nm gate, a 6 × 40 nm silicon fin, and an HfO₂/tungsten gate stack, modeled after
+      A. M. Walke's RIT M.S. thesis (2017). The process runs in 3D from a bare wafer, and Genius solves density-gradient
+      quantum confinement and band-to-band tunneling on the finished fin.</p>
     <figure>
-      <img src="img/finfet10nm_3d.png" alt="Simulated 3D FinFET: a cut across the fin under the gate, and a cut along the fin coloured by net doping" loading="lazy">
-      <figcaption>The finished fin in the Wafer Fab's 3D viewer. Left: tungsten wraps the fin on three sides, over HfO₂ and a
-        thin oxide. Right: n⁺ source and drain (red) with the p-type channel between them (blue).</figcaption>
+      <img src="img/finfet10nm_3d.png" alt="Simulated 3D FinFET showing a cut across the fin under the gate and a cut along the fin coloured by net doping" loading="lazy">
+      <figcaption>Finished fin in the Wafer Fab 3D viewer. Left: tungsten wraps three sides of the fin over HfO₂ and thin
+        oxide. Right: n⁺ source and drain (red) on either side of the p-type channel (blue).</figcaption>
     </figure>
     <figure>
-      <img src="img/finfet10nm_idvg.png" alt="FinFET ID-VG at 0.05 and 0.75 V drain against the thesis's simulation" loading="lazy">
-      <figcaption>I<sub>D</sub>–V<sub>G</sub> against the thesis's own simulation (it has no measured device). The threshold is
-        0.32 V here and 0.44 V in the thesis, and the swing 67 against 75 mV/dec.</figcaption>
+      <img src="img/finfet10nm_idvg.png" alt="FinFET ID-VG at 0.05 and 0.75 V drain compared against the RIT thesis Victory Device curves" loading="lazy">
+      <figcaption>I<sub>D</sub>–V<sub>G</sub> compared against the thesis's Victory Device simulations (no hardware was
+        fabricated). With no fitted parameters, the deck lands between the thesis's Fig. 3.4 and Fig. 5.7, which differ by
+        55–75 mV from each other. Full details in the <a href="manual/examples/rit_finfet10nm.html">FinFET HTML report</a>.</figcaption>
     </figure>
-    <h3>Gate-all-around nanosheet FET</h3>
-    <p>Three silicon sheets, each 22 nm wide and 7 nm thick, with a 14 nm gate all around them, after M. Pelosi's
-      M.S. thesis (Politecnico di Torino, 2021). The 3D process grows a Si/SiGe stack, recesses the SiGe for inner
-      spacers, regrows the source and drain by selective epitaxy, releases the sheets and wraps them in oxide, HfO₂
-      and metal. This example is experimental.</p>
+    <h3>14 nm gate-all-around nanosheet FET</h3>
+    <p>Three stacked silicon sheets (22 nm wide, 7 nm thick) surrounded by a 14 nm metal gate, modeled after M. Pelosi's
+      M.S. thesis (Politecnico di Torino, 2021). The 3D deck grows a Si/SiGe stack, recesses SiGe for inner spacers,
+      grows faceted source/drain epitaxy, releases the sheets, and wraps them in oxide, HfO₂, and tungsten.</p>
     <figure>
-      <img src="img/nanosheet14nm_3d.png" alt="Simulated 3D nanosheet transistor: a cut across the sheets under the gate, and a cut along them coloured by net doping" loading="lazy">
-      <figcaption>The n-channel device in the Wafer Fab's 3D viewer. Left: the gate surrounds each of the three sheets, over
-        HfO₂ and a thin oxide. Right: n⁺ source and drain (red), grown together from the three sheets, with the channels
-        between them (blue).</figcaption>
+      <img src="img/nanosheet14nm_3d.png" alt="Simulated 3D gate-all-around nanosheet transistor showing cuts across and along the three silicon sheets" loading="lazy">
+      <figcaption>N-channel nanosheet in the Wafer Fab 3D viewer. Left: gate stack wrapped around all three sheets. Right:
+        merged n⁺ epitaxial source and drain (red) connecting the three channels (blue). See the
+        <a href="manual/examples/polito_nanosheet14nm.html">nanosheet HTML report</a> for I–V comparisons against the thesis.</figcaption>
     </figure>
-    <div class="scroll">
-    <table>
-      <thead><tr><th>Whole device</th><th>This simulation</th><th>Thesis, isolated from the substrate</th><th>Thesis, not isolated</th></tr></thead>
-      <tbody>
-        <tr><td>On current at 1 V, n</td><td class="num">103 µA</td><td class="num">102–104 µA</td><td class="num">157 µA</td></tr>
-        <tr><td>On current at 1 V, p</td><td class="num">73 µA</td><td class="num">65 µA</td><td class="num">95 µA</td></tr>
-        <tr><td>Swing, n / p</td><td class="num">76 / 77 mV/dec</td><td class="num">74–82 / 76 mV/dec</td><td class="num">92 / 68 mV/dec</td></tr>
-        <tr><td>Threshold, n / p (<strong>fitted</strong>)</td><td class="num">0.450 / −0.432 V</td><td class="num">0.441–0.471 / −0.438 V</td><td class="num">0.479 / −0.431 V</td></tr>
-      </tbody>
-    </table>
-    </div>
-    <p>The thesis is a simulation too, so none of this is a comparison with measurements. The gate work functions are
-      fitted to its thresholds. <strong>What does not match:</strong> our device has no isolation from the substrate, but
-      behaves like the thesis's isolated ones. The leakage the thesis finds through the substrate is missing, and we
-      have not settled why.</p>
 <!--/3D-EXAMPLES-->
   </div>
 </section>
 
 <section id="ai" class="alt">
   <div class="wrap">
-    <p class="kicker">How it is built</p>
-    <h2>Written with AI, checked against silicon</h2>
-    <p class="lead">Reviving a large 1990s C code base is a lot of work for one person. We do it with frontier AI models
-      as the main engineering help: reading the legacy code, tracing crashes, writing new meshing and physics modules,
-      and running verification suites.</p>
-    <p>An AI can write code that compiles and runs and still gives the wrong physics. So every change has to pass the
-      same test a process engineer would apply:</p>
-    <div class="grid">
-      <div class="card"><h3>Measured data decide</h3><p>Published measurements are the reference. A model change is kept when it moves the simulation toward measured wafers, not when it looks right.</p></div>
-      <div class="card"><h3>Measure before fixing</h3><p>Every problem is traced to its root cause with a small, repeatable case before anything changes: one mechanism at a time, with before-and-after numbers.</p></div>
-      <div class="card"><h3>Fits are named</h3><p>One set of physical constants serves every process. What a deck does fit to its own fab's curves, such as an interface charge or a series resistance, is called a fit, and no fitted number is presented as a prediction.</p></div>
-      <div class="card"><h3>Everything written down</h3><p>Calibration strategies, rejected hypotheses, and remaining gaps are documented in the repository right next to the code they concern.</p></div>
-    </div>
+    <p class="kicker">Development notes</p>
+    <h2>Using AI on a 1990s C codebase</h2>
+    <p class="lead">Rewriting a 30-year-old C process simulator alone would take years. Most of the code changes in this
+      repo were written with AI coding tools reading legacy C, tracking down crashes, implementing new meshing and physics
+      modules, and writing tests.</p>
+    <p>Because AI-written physics code can compile cleanly and still give wrong answers, every change is checked against
+      published silicon measurements, isolated on small test cases before editing, and logged with audit notes in
+      <code>suprem4/doc/</code>. Process-specific fits like interface charge or contact resistance are kept separate from
+      the shared defaults and labeled as fits.</p>
   </div>
 </section>
 
 <section id="start">
   <div class="wrap">
-    <p class="kicker">Get started</p>
-    <h2>Try it</h2>
-    <p class="lead">Bird's Beak TCAD runs on Linux, Windows 10/11 (native WSL2 installer or Docker), and macOS (Docker).
-      Launch <b>Wafer Fab</b> (<code>tcad-fab</code>) and open the shipped examples from its <b>Examples…</b> menu.</p>
-<pre># Linux (builds SUPREM-IV with OpenBLAS and Genius)
+    <p class="kicker">Install</p>
+    <h2>Try it locally</h2>
+    <p class="lead">Bird's Beak TCAD runs on Linux, Windows 10/11 (WSL2 installer or Docker), and macOS (Docker). Start
+      <code>tcad-fab</code>, then open a flow from <b>Examples…</b> or click <b>New project…</b> to run a starter NMOS.</p>
+<pre># Linux (builds 64-bit SUPREM-IV with OpenBLAS and Genius)
 git clone https://github.com/cnassar82/birdsbeak-tcad.git
 cd birdsbeak-tcad
 ./install.sh --prefix "$HOME/birdsbeak" --deps install
 ~/birdsbeak/bin/tcad-fab
 
-# Windows 10/11 (PowerShell: installs into WSL2 with Start Menu shortcut for Wafer Fab)
+# Windows 10/11 (PowerShell: installs into WSL2 with a Start Menu shortcut)
 irm https://raw.githubusercontent.com/cnassar82/birdsbeak-tcad/main/packaging/windows/install-wsl2.ps1 | iex
 
-# Docker (Windows PowerShell, macOS, Linux: pre-built image from GHCR)
-# On Linux, first: mkdir -p ~/tcad_projects
+# Docker (Windows PowerShell, macOS, or Linux: pre-built GHCR image)
+# On Linux, create the folder first so you own the files: mkdir -p ~/tcad_projects
 docker run --rm -p 127.0.0.1:8765:8765 -v "$HOME/tcad_projects:/work" ghcr.io/cnassar82/birdsbeak-tcad:latest</pre>
-    <p>See the <a href="manual/installation/">installation guide</a> for Docker and WSL2 launchers, then
-      <a href="manual/getting-started/">Getting started</a> and the <a href="manual/examples/">example flows</a>.</p>
+    <p>See the <a href="manual/installation/">Installation guide</a> for Docker and WSL2 launchers, then
+      <a href="manual/getting-started/">Getting Started</a>, <a href="manual/model-selection/">Choosing Process Models</a>,
+      and the <a href="manual/examples/">Example Flows</a>.</p>
   </div>
 </section>
 
 <footer>
   <div class="wrap">
-    <p><b>Bird's Beak TCAD</b> is named after the tapered edge of a LOCOS oxide; up to v0.46 it was called Open TCAD.
-      Its process simulator continues Stanford University's SUPREM-IV.GS. Bird's Beak TCAD is an independent
-      project, not affiliated with or endorsed by Stanford University. Stanford's 1993 SUPREM-IV.GS manual lists SUPREM, SUPREM-III and SUPREM-IV as registered trademarks
-      of Stanford University; TSUPREM-4, MEDICI and Sentaurus are products of Synopsys.</p>
-    <p>New code is licensed under the GNU GPL v3.0. SUPREM-IV.GS keeps Stanford's terms and Genius keeps Cogenda's GPL;
-      see <a href="https://github.com/cnassar82/birdsbeak-tcad/blob/main/NOTICE">NOTICE</a>. Process flows and measurements
-      are © their authors: UC Berkeley, Rochester Institute of Technology and Politecnico di Torino.</p>
+    <p><b>Bird's Beak TCAD</b> takes its name from the tapered oxide edge grown under a LOCOS nitride mask (called Open TCAD through v0.46).
+      Its process simulator builds on Stanford University's SUPREM-IV.GS; Bird's Beak TCAD is an independent
+      project and is not affiliated with or endorsed by Stanford University. Stanford's 1993 SUPREM-IV.GS manual lists SUPREM,
+      SUPREM-III, and SUPREM-IV as registered trademarks of Stanford University; TSUPREM-4, MEDICI, and Sentaurus are
+      products of Synopsys.</p>
+    <p>New code is licensed under GNU GPL v3.0. SUPREM-IV.GS retains Stanford's terms and Genius retains Cogenda's GPL;
+      see <a href="https://github.com/cnassar82/birdsbeak-tcad/blob/main/NOTICE">NOTICE</a>. Published process flows and
+      measurement datasets remain © their respective authors at UC Berkeley, Rochester Institute of Technology, and
+      Politecnico di Torino.</p>
     <p><a href="https://github.com/cnassar82/birdsbeak-tcad">GitHub</a> · <a href="manual/">Manual</a> ·
       <a href="https://github.com/cnassar82/birdsbeak-tcad/blob/main/CHANGELOG.md">Changelog</a></p>
   </div>

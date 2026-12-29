@@ -30,7 +30,7 @@ Use the browser's zoom (Ctrl + / Ctrl −).
 
 ---
 
-## Known Limitations (v0.49)
+## Known Limitations (v0.5)
 
 1. **Silicide in RIT Adv-CMOS 2014:** The Adv-CMOS 2014 deck omits the optional $\text{TiSi}_2$ salicide step; extrinsic series resistance can instead be modeled via per-contact series resistance in Genius (see UCB CMOS 161 for an example with titanium silicide enabled).
 2. **$\text{N}_2\text{O}$ gate anneals:** SUPREM-IV has no $\text{N}_2\text{O}$ ambient model; $\text{N}_2\text{O}$ segments are run in $\text{N}_2$ with final $\text{O}_2$ soak calibrated to target $t_{\text{ox}}$.
@@ -40,7 +40,7 @@ Use the browser's zoom (Ctrl + / Ctrl −).
 6. **2.5D & 3D run time *(experimental)*:** While 2D devices run in parallel across **Workers** in Wafer Fab, experimental 3D `process3d` and 3D Genius runs are compute- and memory-intensive (minutes to hours) and default to one job at a time (`fab_slots_3d = 1`). Run a subset of devices (**Devices**) for quick iterations.
 7. **2.5D threshold and leakage with a bird's beak *(experimental)*:** the joined mesh carves the oxide layer by layer across the width. Where the gate oxide thickens within one layer, thin oxide stays over lightly doped silicon and turns on early. In `ucbcmos161_3d` the 2.5D transistor's threshold is 0.51 V against 0.67 V in 2D. Its strong-inversion current is not affected as much.
 8. **Raster-digitized RIT reference plots:** Several RIT reference curves (such as PMOS150 p. 76 and AdvCmos pp. 47–48) were digitized from raster slide images and carry pixel-level reading uncertainty (noted in each HTML report).
-9. **UCB CMOS 161 is not fully matched:** against UCB's SPICE card at $L = 0.4\,\mu$m, the NMOS carries 18 % too much current at a 1 V gate (6 % at 2 V, 1 % at 3 V), and the PMOS threshold is 45 mV high at 3 V body bias. The NMOS threshold is 75 mV below UCB's Table 8, but UCB's own NMOS transistors differ by 70 mV. The P⁺ junction holds 2.2 times too much boron at 85 to 120 nm. At 1 and 2 µm the NMOS threshold is 49 and 22 mV low, the PMOS threshold 18 and 11 mV high. The numbers are in `suprem4/doc/ucb161_key_findings_20261225.md`.
+9. **UCB CMOS 161 is not fully matched:** against UCB's wide-device SPICE card at $L = 0.4\,\mu$m, the NMOS carries ~18 % too much current at a 1 V gate and its $V_t$ is 14 mV low (78 mV below UCB's Table 8 narrow-width transistor, though UCB's own NMOS devices vary by 70 mV), while the PMOS $V_t$ is 49 mV high at 3 V body bias. At $L = 1$ and $2\,\mu$m the NMOS threshold is 51 and 22 mV low, and the PMOS threshold is 20 and 8 mV high. See [Model Validation](validation.md) and `suprem4/doc/ucb161_key_findings_20261225.md`.
 10. **Off-state leakage:** the device simulation has no defect-assisted junction generation, so simulated off-state currents are orders of magnitude below measured junction leakage (UCB CMOS 161 NMOS: 9e-14 against 1.2e-11 A/µm).
 11. **`method keep.grid`:** keeps the starting silicon columns, so a growing oxide over wide columns can stay one element thick and dopant segregation into it depends on the mesh (used by UCB CMOS161 after the gate oxide). See [Keep the grid](meshing.md#keep-the-grid-method-keepgrid).
 12. **Experimental process models:** `method five.stream` and `method eta` are not calibrated. On UCB CMOS161, `five.stream` makes the PMOS threshold and current worse than the default `two.dim`. See [Experimental Models](diffusion-oxidation-models.md#experimental-models).

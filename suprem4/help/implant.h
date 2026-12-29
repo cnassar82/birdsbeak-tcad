@@ -2,7 +2,7 @@ NAME
     implant
 
 SYNOPSIS
-    Perform analytical (Gaussian, Pearson, dual-Pearson, tilted) ion implantation.
+    Perform analytical (Gaussian, Pearson, dual-Pearson, tilted) or Monte Carlo BCA ion implantation.
 
 PARAMETERS
     dose               float   

@@ -21,7 +21,7 @@ The process mesh is sized for dopants: its first row under the gate is 2–6 nm 
 - **From GDS labels.** `CONTACT Type=OhmicContact ID=source` puts the electrode `source` on the conductor (aluminum, silicide, poly or molybdenum) under the GDS text label `source` in the device's cut. `Label=` names another label; `Label=backside` puts the electrode on the wafer backside; `Label=a+b` wires the conductors under several labels to one electrode (Kelvin force and sense fingers, `decks/rit_siog_tft`); `Material=` picks one conductor when several lie under a label.
 - **Gates.** A `GateContact` needs `WorkFunction=` (eV): 4.17 for n⁺ poly, 5.29 for p⁺ poly, 4.10 for aluminum, 4.6 for sputtered molybdenum. With `physics poly_depletion=on` the poly gate stays a doped semiconductor (Genius PolySi), so gate depletion follows the simulated poly doping (capped by `poly_active_max`).
 - **Contact resistance.** `physics contact_res=` (Ω·µm) adds a series resistance to every ohmic contact, for example the measured extrinsic resistance of UCB CMOS161.
-- **Manual contacts.** For a deck without a layout, **Assign contacts to checkpoint** lets you click the regions of a `.str` that form each electrode.
+- **Placing contacts in Wafer Fab.** Use **Layout…** to add or move GDS text labels on your masks, or **Electrical → + Contact…** to add `CONTACT` cards (including `Label=backside` and `Label=internal` for 1D structures) directly to `genius/<device>.inp`.
 
 ## Physical Models
 
@@ -129,16 +129,17 @@ test custom   prefix=breakdown                      # a run of your own Genius c
 SOLVE Type=DCSWEEP VScan=drain VStart=0 VStep=-0.5 VStop=-10 out.prefix=breakdown
 ```
 
-- **`physics`**: `mobility` (Genius default, IALM, Lucent, Philips, Lombardi, HP, Constant), `qf` (interface charge, cm⁻²), `dit` (interface traps, cm⁻² eV⁻¹, uniform over the gap), `nint` (interface charge that scatters the channel carriers, cm⁻², IALM only), `fermi`, `damping`, `poly_depletion`, `poly_active_max` (cm⁻³), `vandort` (on/off), `contact_res` (Ω·µm on ohmic contacts). See [Device Simulation](#physical-models).
+- **`physics`**: `mobility` (Genius default, IALM, Lucent, Philips, Lombardi, HP, Constant), `qf` (interface charge, cm⁻²), `dit` (interface traps, cm⁻² eV⁻¹, uniform over the gap), `nint` (interface charge that scatters the channel carriers, cm⁻², IALM only), `fermi`, `damping`, `poly_depletion`, `poly_active_max` (cm⁻³), `vandort` (on/off), `quantum` (`on`/`holes`, density-gradient quantum correction, replaces `vandort`), `bbt` (`local`/`hurkx`, band-to-band tunneling), `contact_res` (Ω·µm on ohmic contacts). See [Device Simulation](#physical-models).
 - **`CONTACT`**: the electrode `ID` sits on the conductor under the GDS label of the same name in the device's cut. `Label=` names another label, `Label=a+b` wires the conductors under several labels to one electrode (Kelvin force and sense fingers), and `Label=backside` puts it on the wafer backside. In a 1D bipolar device `Label=internal` puts the base contact on the buried base layer (`Depth=` in µm below the surface, if it should not be found automatically); it carries the majority carriers only. Use `Material=poly|aluminum|titanium|tisi2` only when separate conductors lie under the label. A `GateContact` needs `WorkFunction=` (eV).
 - **`test`** (one Genius run each, with extraction):
     - `transfer`: `vds`, `vgs.stop`, and optionally `vgs.start`, `vgs.step`, `ramp`, `criterion` (VT current, A), `vds.high` (DIBL), `body` and `vbs` (body biases), `phi_b` (the potential in γ's square roots, usually 2φF).
     - `output`: `vgs` (gate biases, comma-separated), `vds.stop`, and optionally `vds.step` and `ramp`.
     - `bvdss`: `vds.stop`, and optionally `criterion`, `impact` (local/nonlocal) and `region`.
     - `cv`: `vg.start`, `vg.stop`, and optionally `vg.step`, `x_center` and `half_width`.
+    - `diode`: `v.forward`, `v.reverse`, and optionally `v.step`, `reverse.step`, `criterion`, `impact`. Sweeps forward and reverse I–V of a P–N diode and extracts ideality factor, saturation current, turn-on voltage, on-resistance, and reverse current.
     - `gummel` (bipolar): `vce` (fixed VCE), `vbe.stop`, and optionally `vbe.start`, `vbe.step` and `ramp`. Extracts the peak gain, the IC and IB ideality factors (NF, NE) and IS.
     - `icvce` (bipolar): `ib` (base currents in A, comma-separated), `vce.stop`, and optionally `vce.step`. The base is current-driven; extracts the gain and the Early voltage (the VCE-axis intercept, negative for an NPN).
     - `custom`: `prefix=`, followed by your own Genius cards (no extraction).
-    - Every test takes `prefix=` (output file names; defaults `transfer`, `output`, `bvdss`, `cv`, `gummel`, `icvce`) and electrode names (`drain`, `gate`, `source`, `body`, or for the bipolar tests `emitter`, `base`, `collector`; defaults are those names).
+    - Every test takes `prefix=` (output file names; defaults `transfer`, `output`, `bvdss`, `cv`, `diode`, `gummel`, `icvce`) and electrode names (`drain`, `gate`, `source`, `body`; for diodes `anode`, `cathode`; for bipolar tests `emitter`, `base`, `collector`; defaults are those names).
 - Genius cards after a `test` card are added to that test's run. Genius cards before the first test (`MODEL`, `PMI`, …) go into every run before equilibrium. `{{name=value}}` factors work as in the process deck, and the DOE panel lists them.
 - Write biases in the device's own polarity: a PMOS file has negative voltages.
