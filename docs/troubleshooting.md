@@ -1,47 +1,70 @@
 # Troubleshooting, FAQ, and Known Limitations
 
+When a process deck stops early or a device curve looks off, the cause is usually one of two things: a deck syntax or solver-convergence issue you can fix directly, or a documented modeling limitation of the current engine. The first section covers diagnosing and fixing common Wafer Fab, SUPREM-IV, and Genius failures; the second lists known limitations in v0.5.
+
 ## Troubleshooting in Wafer Fab
 
 ### Browser says "missing or wrong viewer token" (Wafer Fab / Docker)
-Every API call to `tcad-fab` requires the secret token in the URL fragment (`#t=...`). Always open the full `http://localhost:8765/fab.html#t=...` URL printed by `tcad-fab` or Docker (or use the OS Docker launcher script, which opens the tokenized URL automatically). If you restart the container with a new random token, reload using the newly printed URL or set `BIRDSBEAK_VIEWER_TOKEN` to a fixed 16+ character secret.
 
-### A case failed — where do I see why?
-In **Wafer Fab**, click the red failed node in the wafer tree to read the end of its run log and open the case folder.
+Every API request to `tcad-fab` requires the secret token carried in the URL fragment (`#t=...`). If the token is missing or stale, the server returns `403` with `missing or wrong viewer token (reopen the viewer from Bird's Beak TCAD)`.
 
-A process that ends within seconds with `suprem4: stopped: this … command was rejected` has a card SUPREM-IV cannot read, and the message quotes it; the line above gives the reason, such as `parameter # does not exist for this command`. Comments must be on lines of their own: a `#` after a card is read as a parameter. A misspelt command name stops the run with `"…" is not a SUPREM-IV command`. Before v0.15 such a card was skipped and the run went on. In an interactive SUPREM-IV session the error is reported and the session waits for the next command.
+Always open the full `http://localhost:8765/fab.html#t=...` URL printed by `tcad-fab` or Docker (or use the OS Docker launcher script, which opens the tokenized URL automatically). If you restart a container with a fresh random token, reload from the newly printed URL, or set `BIRDSBEAK_VIEWER_TOKEN` to a fixed secret of at least 16 characters (shorter values are ignored with a warning on startup).
+
+### A case failed: where do I see why?
+
+In **Wafer Fab**, click the red failed node in the wafer tree to read the tail of its run log and open the case folder.
+
+If a SUPREM-IV run exits within seconds with:
+
+```text
+suprem4: stopped: this <command> command was rejected (see the message above): ... Fix the deck and run it again.
+```
+
+SUPREM-IV could not parse a card, quotes the offending line, and prints the reason immediately above it (for example, `parameter # does not exist for this command`). Put `#` comments on their own lines: a `#` appended to the end of a card is parsed as an unknown parameter name. A misspelled command name exits with:
+
+```text
+suprem4: stopped: "<name>" is not a SUPREM-IV command. Fix the deck and run it again.
+```
+
+Execution-time failures on core process steps (`implant`, `structure`, `etch`, `deposit`, `initialize`, `diffuse`, `regrid`) also halt batch runs with `suprem4: stopped: this <command> command failed (see the message above)` instead of skipping the step (before v0.15, rejected cards were skipped silently). In an interactive SUPREM-IV session, the error is still printed and the prompt waits for your next command.
 
 ### The run watchdog stopped a simulation early
-The Wafer Fab automatically guards against runaway mesh growth, solver stalls, and excessive runtime:
 
-- **Point blow-up:** Add `method max.points=20000` to your process deck (or adjust **Mesh point limit** in **Settings**).
-- **Timeout on a long 2D CMOS flow:** Full 2D twin-well CMOS runs (such as UCB CMOS 161 PMOS or RIT Sub-CMOS 2014) can take 30 minutes to several hours depending on mesh density and CPU speed. Raise the time limit in **Settings… → Run limits** if you set one, or enable `method max.points=20000`.
-- **"crawl: median … s per diffusion step":** you have set the slow-step limit in **Settings → Run limits**. It measures wall time, so a busy computer can trip it on a healthy run; raise it or set it to 0 (the default, off).
-- **Retrying:** Click **▶ Run wafers** again: finished nodes are reused and only the failed or stopped ones run.
+Wafer Fab monitors every SUPREM-IV log through its run guard (`workbench/run_guard.py`) to catch runaway mesh growth, solver hangs, and excessive runtimes before they waste hours. You can adjust the limits in the DOE panel (`⚙`) under **Design → Settings…**:
+
+- **Mesh blow-up (`mesh blow-up: a diffusion on N points > ...` or `a mesh event made N points > ...`):** Control automatic mesh coarsening inside SUPREM-IV by adding `method max.points=20000` to your process deck or lowering **Settings… → SUPREM-IV options → Mesh point limit** (default `25000`). If a legitimate silicide or oxidation step briefly spikes above the watchdog cap, raise **Settings… → Run limits → Stop when a diffusion is solved on more points than** (default `50000`) or **Stop when a mesh event makes more points than** (default `150000`).
+- **Timeout on a long 2D CMOS flow (`time limit: the case ran longer than ... h`):** Full 2D twin-well CMOS flows (such as UCB CMOS 161 PMOS or RIT Sub-CMOS 2014) can take 30 minutes to several hours depending on mesh density and CPU speed. Raise **Settings… → Run limits → Stop a case after (hours, 0 = no limit)** (default `0`, unlimited), or add `method max.points=20000` to bound mesh growth.
+- **Hang (`hang: no log output for N s`):** Triggered when the log stops growing for longer than **Settings… → Run limits → Stop when the log is silent for (s)** (default `1800` s). Check the tail of the log to see whether a viscous oxidation or diffusion step stalled.
+- **Slow-step limit (`crawl: median N s per diffusion step over the last W`):** Triggered only if you enabled **Settings… → Run limits → Stop when diffusion steps take longer than (s, median; 0 = off)** (over **Diffusion steps in that median**, default `8`). Because it measures wall-clock time, heavy load on the host machine can trip it on a healthy run; raise the threshold or set it back to `0` (the default, off).
+- **Retrying after fixing the deck or limits:** Click **▶ Run wafers** again. Finished nodes are reused automatically, and only failed or stopped nodes rerun.
 
 ### A LOCOS viscous oxidation step fails to converge
-In `process.in`, set `oxide stress.dep=false` before a viscous LOCOS step. Stress-dependent viscosity can stall the finite-element flow Newton solver near sharp nitride corners; disabling stress dependence preserves the bird's beak while converging reliably. Avoid `method erfc` for masked LOCOS, as SUPREM-IV's analytical `erfc` model ignores nitride masks.
+
+Keep `oxide stress.dep=false` before a viscous LOCOS step. This is already the default in `suprem4/data/modelrc`, so avoid overriding it to `true` (for example, when porting an older SUPREM-IV deck). Stress-dependent viscosity can stall the finite-element flow Newton solver near sharp nitride corners; keeping stress dependence off preserves the bird's beak while converging reliably. Do not substitute `method erfc` for masked LOCOS: SUPREM-IV's analytical `erfc` model ignores nitride masks.
 
 ### Genius reports missing contacts or mesh warnings
-- Ensure GDS contact labels (`source`, `drain`, `gate`, `body`) lie inside the device's cut interval on the contact layer in **Devices**.
-- Occasional obtuse-angle mesh warnings from contact export are informational; if a Genius sweep fails to converge, inspect the final `.str` structure in the built-in viewer to verify that the gate oxide is intact and that metal contacts touch the intended silicon/poly regions.
+
+- Verify that GDS contact labels (`source`, `drain`, `gate`, `body`) fall inside the device's cut interval on the contact layer in **Devices…**.
+- Occasional obtuse-angle mesh warnings during contact export are informational. If a Genius bias sweep fails to converge, inspect the final `.str` structure in the docked **Viewer** to verify that the gate oxide is continuous (no pinhole shorts) and that metal contacts touch the intended silicon or polysilicon regions.
 
 ### Text is too small or too large
-Use the browser's zoom (Ctrl + / Ctrl −).
+
+Use your browser's built-in zoom controls (`Ctrl +` / `Ctrl −`, or `Cmd +` / `Cmd −` on macOS).
 
 ---
 
 ## Known Limitations (v0.5)
 
-1. **Silicide in RIT Adv-CMOS 2014:** The Adv-CMOS 2014 deck omits the optional $\text{TiSi}_2$ salicide step; extrinsic series resistance can instead be modeled via per-contact series resistance in Genius (see UCB CMOS 161 for an example with titanium silicide enabled).
-2. **$\text{N}_2\text{O}$ gate anneals:** SUPREM-IV has no $\text{N}_2\text{O}$ ambient model; $\text{N}_2\text{O}$ segments are run in $\text{N}_2$ with final $\text{O}_2$ soak calibrated to target $t_{\text{ox}}$.
-3. **Genius AC small-signal solver:** Upstream Genius's AC solver is unreliable on arbitrary unstructured process meshes; Bird's Beak TCAD therefore implements gate $C$–$V$ via quasi-static DC sweeps and Gauss's-law oxide charge integration.
-4. **Reading `.vtu` into Genius (`IMPORT VTKFile`):** The default no-VTK build of Genius writes standard XML `.vtu` files natively (`vtk_native.h`) for the viewer, C–V extraction, and ParaView, but reading `.vtu` back into Genius requires building with `--with-vtk DIR`.
-5. **Polysilicon oxidation:** with the oxidation models of the examples (`vertical` and `viscous`), only the silicon grows oxide in a poly re-oxidation, and the gate keeps its etched length. `method compress` and the experimental `method eta` do oxidize poly (the RIT Advanced CMOS examples include the re-oxidized lengths as separate devices).
-6. **2.5D & 3D run time *(experimental)*:** While 2D devices run in parallel across **Workers** in Wafer Fab, experimental 3D `process3d` and 3D Genius runs are compute- and memory-intensive (minutes to hours) and default to one job at a time (`fab_slots_3d = 1`). Run a subset of devices (**Devices**) for quick iterations.
-7. **2.5D threshold and leakage with a bird's beak *(experimental)*:** the joined mesh carves the oxide layer by layer across the width. Where the gate oxide thickens within one layer, thin oxide stays over lightly doped silicon and turns on early. In `ucbcmos161_3d` the 2.5D transistor's threshold is 0.51 V against 0.67 V in 2D. Its strong-inversion current is not affected as much.
-8. **Raster-digitized RIT reference plots:** Several RIT reference curves (such as PMOS150 p. 76 and AdvCmos pp. 47–48) were digitized from raster slide images and carry pixel-level reading uncertainty (noted in each HTML report).
-9. **UCB CMOS 161 is not fully matched:** against UCB's wide-device SPICE card at $L = 0.4\,\mu$m, the NMOS carries ~18 % too much current at a 1 V gate and its $V_t$ is 14 mV low (78 mV below UCB's Table 8 narrow-width transistor, though UCB's own NMOS devices vary by 70 mV), while the PMOS $V_t$ is 49 mV high at 3 V body bias. At $L = 1$ and $2\,\mu$m the NMOS threshold is 51 and 22 mV low, and the PMOS threshold is 20 and 8 mV high. See [Model Validation](validation.md) and `suprem4/doc/ucb161_key_findings_20261225.md`.
-10. **Off-state leakage:** the device simulation has no defect-assisted junction generation, so simulated off-state currents are orders of magnitude below measured junction leakage (UCB CMOS 161 NMOS: 9e-14 against 1.2e-11 A/µm).
-11. **`method keep.grid`:** keeps the starting silicon columns, so a growing oxide over wide columns can stay one element thick and dopant segregation into it depends on the mesh (used by UCB CMOS161 after the gate oxide). See [Keep the grid](meshing.md#keep-the-grid-method-keepgrid).
-12. **Experimental process models:** `method five.stream` and `method eta` are not calibrated. On UCB CMOS161, `five.stream` makes the PMOS threshold and current worse than the default `two.dim`. See [Experimental Models](diffusion-oxidation-models.md#experimental-models).
-13. **Silicon-on-glass depth:** the SiOG example's glass is 10 µm deep; the floating-body and field-induced effects of the dissertation's Ch. 5 need a glass depth of about the channel length.
+1. **Silicide in RIT Adv-CMOS 2014:** The `rit_advcmos2014` deck omits the optional $\text{TiSi}_2$ salicide step. Model extrinsic series resistance via per-contact `contact_res` in Genius (see `ucbcmos161` for a full titanium salicide example).
+2. **$\text{N}_2\text{O}$ gate anneals:** SUPREM-IV has no $\text{N}_2\text{O}$ ambient model. Flows with $\text{N}_2\text{O}$ segments run them in $\text{N}_2$ with a final $\text{O}_2$ soak calibrated to the target $t_{\text{ox}}$.
+3. **Genius AC small-signal solver:** Upstream Genius's AC small-signal solver is unreliable on arbitrary unstructured process meshes. Bird's Beak TCAD computes gate $C$–$V$ instead via quasi-static DC sweeps and Gauss's-law oxide charge integration.
+4. **Reading `.vtu` back into Genius (`IMPORT VTKFile`):** The default no-VTK build of Genius writes standard XML `.vtu` files natively (`vtk_native.h`) for the Viewer, $C$–$V$ extraction, and ParaView, but importing `.vtu` back into Genius requires rebuilding with `install.sh --with-vtk DIR`.
+5. **Polysilicon oxidation:** Under the oxidation models used by the shipped examples (`vertical` and `viscous`), only silicon oxidizes during a poly re-oxidation, so the gate keeps its etched length. `method compress` and the experimental `method eta` do oxidize polysilicon; the RIT Advanced CMOS examples model re-oxidized gate lengths as separate layout devices instead.
+6. **2.5D and 3D run time *(experimental)*:** While 2D devices run in parallel across **Workers**, experimental 3D `process3d` and 2.5D/3D Genius runs are compute- and memory-intensive (minutes to hours, up to several GB per job) and default to one concurrent job across all decks (`fab_slots_3d = 1`, configurable in the DOE panel under **Runs in parallel → 3D jobs, all decks**). Disable unused devices under **Devices (mask sets)** for faster iterations.
+7. **2.5D threshold and leakage across a bird's beak *(experimental)*:** The joined 2.5D prism mesh carves the oxide layer by layer across the device width. Where the gate oxide thickens within a single Z-layer, thin oxide remains over lightly doped silicon at the beak edge and turns on early. In `ucbcmos161_3d`, the 2.5D transistor's threshold is 0.51 V against 0.67 V in 2D; strong-inversion current is much less affected.
+8. **Raster-digitized RIT reference plots:** Several RIT reference curves (such as PMOS150 p. 76 and AdvCmos2014 pp. 47–48) were digitized from raster slide images and carry pixel-level reading uncertainty (noted in each HTML report).
+9. **UCB CMOS 161 is not fully matched:** Against UCB's wide-device SPICE card at $L = 0.4\,\mu\text{m}$, NMOS carries ~18 % too much current at a 1 V gate and its $V_t$ is 14 mV low (78 mV below UCB's Table 8 narrow-width transistor, though UCB's own NMOS devices vary by up to 70 mV), while PMOS $V_t$ is 49 mV high at 3 V body bias. At $L = 1$ and $2\,\mu\text{m}$, NMOS $V_t$ is 51 and 22 mV low and PMOS $V_t$ is 20 and 8 mV high. See [Model Validation](validation.md) and `suprem4/doc/ucb161_key_findings_20261225.md`.
+10. **Off-state leakage:** Device simulation does not include defect-assisted junction generation, so simulated off-state currents lie orders of magnitude below measured junction leakage (UCB CMOS 161 NMOS: `~9e-14` vs. `1.2e-11 A/µm`).
+11. **`method keep.grid`:** Keeping the initial silicon column grid can leave a growing oxide over wide columns only one element thick, making dopant segregation into that oxide mesh-dependent (used by `ucbcmos161` after gate oxidation and by `rit_subcmos2014` with an explicit `regrid` after field oxidation). See [Keep the grid](meshing.md#keep-the-grid-method-keepgrid).
+12. **Experimental process models:** `method five.stream` and `method eta` are not calibrated. On UCB CMOS 161, `five.stream` degrades both PMOS threshold and drive current relative to the default `two.dim`. See [Experimental Models](diffusion-oxidation-models.md#experimental-models).
+13. **Silicon-on-glass substrate depth:** The `rit_siog_tft` example models the glass as 10 µm thick to keep the mesh compact. Capturing the floating-body and fringing-field effects of the dissertation's Ch. 5 requires a glass thickness of at least the channel length (40 µm in the dissertation).

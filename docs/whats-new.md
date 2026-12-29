@@ -1,21 +1,23 @@
 # What's New
 
+This page records notable changes in each release of Bird's Beak TCAD, including model changes that affect simulation results and upgrade notes when a full rebuild is required.
+
 ## Bird's Beak TCAD v0.5
 
-A polish and consistency release bringing the manual, website, plots, and benchmark reports fully up to date with the v0.48–v0.49 simulator updates.
+A documentation, validation-report, and website polish release aligning the manual, plots, and shipped benchmark reports with the v0.48–v0.49 simulator updates.
 
-- **New manual chapter — [Choosing Process Models](model-selection.md):** High-level side-by-side guide comparing all ion implantation (`gauss`, `pearson`, `dualpearson`, `montecarlo`), diffusion (`fermi`, `steady`, `two.dim`, `full.cpl`, experimental `five.stream`), and oxidation (`erfc`, `vertical`, `compress`, `viscous`, experimental `eta`) models, their physical assumptions, runtime trade-offs, and practical selection rules.
-- **Manual polish & accuracy pass:** Documented Monte Carlo BCA implantation (`montecarlo`) in [Process Modeling](process-modeling.md) and the [Command Reference](reference/commands.md); expanded [Structure Viewer](viewer.md) to cover 3D WebGL2 views, vector overlays, and SRP overlays; completed `test diode`, `quantum`, and `bbt` entries in [Device Simulation](device-simulation.md); removed retired Tk workbench references; reorganized [Example Flows](examples.md) into Supported and Unsupported tiers with all 13 flows documented; updated [Getting Started](getting-started.md) to open a supported example; and added solver comparison switches and `BIRDSBEAK_` variables to [Settings](reference/settings.md).
-- **Refreshed website, figures, and reports on the v0.49/v0.5 solver:** Re-ran **UCB CMOS161** (with gate $C$–$V$ extended to `4 V` to match Fig. 10) and **UCB CMOS180** end-to-end through the Wafer Fab GUI (`0` errors), rebuilt their shipped HTML reports, regenerated all website plots and screenshots with a unified style via `pages/tools/make_website_plots.py`, and rewrote the website copy for clarity and consistency.
+- **New manual chapter, [Choosing Process Models](model-selection.md):** Side-by-side practitioner guide comparing all ion implantation (`gauss`, `pearson`, `dualpearson`, `montecarlo`), diffusion (`fermi`, `steady`, `two.dim`, `full.cpl`, experimental `five.stream`), and oxidation (`erfc`, `vertical`, `compress`, `viscous`, experimental `eta`) models, their physical assumptions, runtime trade-offs, and selection rules.
+- **Manual accuracy and completeness pass:** Documented Monte Carlo BCA implantation (`montecarlo`) in [Process Modeling](process-modeling.md) and the [Command Reference](reference/commands.md); expanded [Structure Viewer](viewer.md) to cover 3D WebGL2 views, vector overlays, and SRP overlays; completed `test diode`, `quantum`, and `bbt` entries in [Device Simulation](device-simulation.md); removed retired Tk workbench references; reorganized [Example Flows](examples.md) into Supported and Unsupported tiers with all 13 shipped flows documented; updated [Getting Started](getting-started.md) to walk through a supported example; and added solver comparison switches and `BIRDSBEAK_` variables to [Settings](reference/settings.md).
+- **Refreshed website, figures, and reports on the v0.49/v0.5 solver:** Re-ran **UCB CMOS161** (with gate $C$–$V$ extended to `4 V` to match Fig. 10) and **UCB CMOS180** end to end through Wafer Fab (`0` errors), rebuilt their shipped HTML reports, regenerated all website plots and screenshots in a unified style via `pages/tools/make_website_plots.py`, and revised the website copy for clarity.
 
 ## Bird's Beak TCAD v0.49
 
-Released on 28 December 2026. It includes v0.48, which was not released separately.
+Released on 28 December 2026. Includes v0.48, which was not released separately.
 
-!!! warning "Update with the full installation"
-    Run `./install.sh`, not `./install.sh --update`. SUPREM-IV changed (in v0.48 its default parameters too), and `--update` keeps the installed simulators. Your projects and settings stay, but saved runs become stale and run again. With Docker, the new image is enough.
+!!! warning "Upgrade with a full installation"
+    Run `./install.sh`, not `./install.sh --update`. SUPREM-IV's solver changed (and v0.48 updated default wet-oxidation parameters), while `--update` keeps the previously compiled simulators. Your projects and settings remain intact, but cached runs from earlier versions become stale and rerun automatically. With Docker, pulling the new image is sufficient.
 
-- **SUPREM-IV is about 2 to 3 times as fast**, with the same models and parameters. Computing time of whole process flows on one core of a laptop:
+- **2× to 3× faster SUPREM-IV runs** with identical models and parameters. Single-core wall-clock times for complete process flows on a laptop:
 
     | Process flow | v0.48 | v0.49 |
     |---|---|---|
@@ -23,49 +25,48 @@ Released on 28 December 2026. It includes v0.48, which was not released separate
     | UCB CMOS161 NMOS, 0.4 µm | 14 min | 7 min |
     | RIT Sub-CMOS NMOS, 2 µm | 29 min | 15 min |
 
-    The electrical tests in Genius take as long as before.
+    Genius electrical test runtimes are unchanged.
 
-- **Results change slightly.** From the same mesh, doping profiles agree with v0.48 within 0.5 %. After an oxidation the mesh itself can come out differently, and then profiles move more: by up to 16 nm in the UCB CMOS161 NMOS, where v0.48 moves by up to 10 nm with another version of its math library.
-- **Not compared yet:** threshold voltages and currents. The example reports and the website still show the v0.48 runs.
-- **Docker:** this is the last version also published under the old image name `open_tcad`. The new name is `ghcr.io/cnassar82/birdsbeak-tcad`.
+- **Small numerical shifts:** On an identical mesh, doping profiles agree with v0.48 within 0.5 %. After oxidation, remeshing can shift node positions slightly; in UCB CMOS161 NMOS, profiles move by up to 16 nm (for comparison, v0.48 itself shifts by up to 10 nm across OpenBLAS versions).
+- **Benchmark reports at release time:** Threshold voltages and drive currents were not yet re-compared in v0.49 (the shipped reports and website stayed on v0.48 until v0.5).
+- **Docker image transition:** Last release also published under the legacy image name `open_tcad`. Use `ghcr.io/cnassar82/birdsbeak-tcad` going forward.
 
 ## Bird's Beak TCAD v0.48
 
 ### Results that change
 
-- **Wet oxides are thinner.** The wet oxidation rate at 1000 and 1100 °C is now fitted to oxides measured at RIT, which came out 9 to 17 % too thick before. The field oxide of UCB CMOS161, which was not part of the fit, is 8 % too thick instead of 25 %.
-- **The bird's beak is shorter** for the same reason, by more than the field oxide is thinner.
-- **Transistors change little:** thresholds by up to 8 mV in UCB CMOS161 at 0.4 µm, and by 1 to 3 mV in RIT Sub-CMOS and PMOS150. The manual has [the numbers and a line that brings the old rate back](diffusion-oxidation-models.md#how-fast-oxide-grows).
-- **UCB CMOS161 and CMOS180 were run again;** their reports and the website show the new results. At the shortest gates the PMOS thresholds are within 20 mV of UCB's tables, the NMOS thresholds about 75 mV below them. See [Validation](validation.md).
-- **1D runs:** `etch oxide dry` and `etch oxide isotropic` now remove the oxide. They did nothing before, without a message.
+- **Thinner wet oxides:** Wet oxidation rates at 1000 °C and 1100 °C are refitted to oxides measured at RIT, which previously simulated 9 to 17 % too thick. On UCB CMOS161 (held out of the fit), field oxide error drops from +25 % to +8 %.
+- **Shorter bird's beak:** The bird's beak shortens proportionally more than the flat field oxide thickness.
+- **Modest transistor shifts:** Threshold voltages change by up to 8 mV on UCB CMOS161 (0.4 µm) and by 1 to 3 mV on RIT Sub-CMOS and PMOS150. See [How Fast Oxide Grows](diffusion-oxidation-models.md#how-fast-oxide-grows) for the comparison numbers and the card that restores the previous rate.
+- **Updated UCB benchmarks:** UCB CMOS161 and CMOS180 were re-run and their reports updated. At the shortest gate lengths, PMOS thresholds sit within 20 mV of UCB's tables while NMOS thresholds sit about 75 mV below them. See [Validation](validation.md).
+- **1D oxide etching fix:** `etch oxide dry` and `etch oxide isotropic` now remove oxide in 1D runs instead of silently doing nothing.
 
 ### Wafer Fab
 
-- **Layout editor:** draw and edit the masks in the browser. **Layout…** in the DOE panel opens the GDS file of a deck, with its layers, cells and device cuts. See [Layout editor](wafer-fab.md#layout-editor).
-- **New project…** asks one thing: a new layout, or your own GDS file. A new layout starts with an NMOS transistor, its process, and three devices ready to run. It replaces the 1D and plain 2D templates; projects made from them still work. [Getting Started](getting-started.md) uses it.
-- **RIT Sub-CMOS runs faster:** all four transistors take 2 h 47 min on a GitHub runner instead of 4 h 2 min, with the same results.
+- **In-browser layout editor:** Draw and edit GDSII masks directly in the browser. Click **Layout…** in the DOE panel to open a deck's GDS file with its layers, cells, and device cuts. See [Layout editor](wafer-fab.md#layout-editor).
+- **Streamlined New project… dialog:** Choose either a **New layout** (which creates an editable NMOS transistor, its process deck, and three runnable devices) or import an existing GDS file. This replaces the separate 1D and plain 2D project templates; existing projects built from those templates continue to work. [Getting Started](getting-started.md) walks through this starter layout.
+- **Faster RIT Sub-CMOS runs:** All four transistors complete in 2 h 47 min on a GitHub runner instead of 4 h 2 min, with identical results.
 
 ### Windows
 
-- **The Docker launcher `run-docker.bat` opens the browser again.** On some computers it kept waiting for a page that was already up.
+- **Fixed Docker browser auto-open:** `run-docker.bat` opens the browser reliably again (previously it could stall waiting on an already-running server on some Windows machines).
 
 ### Experimental process models
 
-- **`method five.stream`** solves dopant–defect pairs, dislocation loops and dopant clusters. **`method eta`** oxidizes inside a thin moving layer, polysilicon too.
-- Both are off by default and **not calibrated**. On UCB CMOS161, `five.stream` is slightly better than the default for the NMOS and worse for the PMOS. See [Experimental Models](diffusion-oxidation-models.md#experimental-models).
+- **`method five.stream`** models dopant–defect pairs, dislocation loops, and dopant clusters. **`method eta`** models diffuse-interface oxidation, including polysilicon oxidation.
+- Both models are off by default and **uncalibrated**. On UCB CMOS161, `five.stream` slightly improves NMOS agreement but worsens PMOS agreement. See [Experimental Models](diffusion-oxidation-models.md#experimental-models).
 
 ## Bird's Beak TCAD v0.47
 
-Released on 26 December 2026. It includes v0.46, which was not released separately.
+Released on 26 December 2026. Includes v0.46, which was not released separately.
 
-- **New name:** Open TCAD is now **Bird's Beak TCAD**, after the tapered edge of a LOCOS oxide. SUPREM-IV, Genius and the commands (`tcad-fab`, `suprem4`, `tcad-selftest`) keep their names.
-- **Existing installations:** `./install.sh --update` updates them where they are, and saved runs stay valid. A full installation goes to `~/birdsbeak`; after it, you can delete `~/open-tcad`.
-- **Your projects and settings are kept**, also with Docker. Environment variables now start with `BIRDSBEAK_`; the old `OPEN_TCAD_` names still work.
-- **New addresses:** the repository is `cnassar82/birdsbeak-tcad` (the old address leads there), the Docker image `ghcr.io/cnassar82/birdsbeak-tcad`, and this site `cnassar82.github.io/birdsbeak-tcad`. The old image name gets new versions until v0.49.
-
-- **1D devices:** **New project…** has templates for a MOS capacitor, a P-N diode and a bipolar transistor. There is a [diode test](device-simulation.md#electrical-tests), and **1D Profile / SRP** compares a doping profile with measured SRP files.
-- **New example:** [UCB CMOS161 in 1D](examples.md#1-ucb-cmos-161-1d-calibration-columns) runs only the SRP columns and the gate C–V, for calibration.
-- **Examples… menu:** the two UCB CMOS161 examples come first, then RIT Sub-CMOS and RIT PMOS150. UCB CMOS180, RIT 100 nm CMOS and RIT silicon-on-glass are now under **Unsupported**, and the RIT 1991 NPN is no longer an example. Copies in your projects folder stay.
+- **New name:** Open TCAD was renamed **Bird's Beak TCAD**, after the tapered edge of a LOCOS field oxide. SUPREM-IV, Genius, and the CLI commands (`tcad-fab`, `suprem4`, `tcad-selftest`) keep their names.
+- **Upgrading existing installations:** `./install.sh --update` updates an existing installation in place and keeps cached runs valid. New full installations default to `~/birdsbeak`; once you install there, you can remove `~/open-tcad`.
+- **Preserved settings and projects:** Your projects and settings carry over automatically, including in Docker. Environment variables now use the `BIRDSBEAK_` prefix, while legacy `OPEN_TCAD_` names continue to work.
+- **Updated addresses:** Repository at `cnassar82/birdsbeak-tcad` (the old URL redirects), container image at `ghcr.io/cnassar82/birdsbeak-tcad`, and documentation at `cnassar82.github.io/birdsbeak-tcad`. The old image name continued receiving builds through v0.49.
+- **1D device support:** Added starter templates for a MOS capacitor, P-N diode, and bipolar transistor, a [diode electrical test](device-simulation.md#electrical-tests), and **1D Profile / SRP** overlays for comparing simulated doping profiles against measured SRP files.
+- **New example:** [UCB CMOS161 in 1D](examples.md#1-ucb-cmos-161-1d-calibration-columns) runs only the 1D SRP columns and gate $C$–$V$ capacitor for fast calibration.
+- **Reorganized Examples… menu:** Lists the two UCB CMOS161 flows first, followed by RIT Sub-CMOS and RIT PMOS150. UCB CMOS180, RIT 100 nm CMOS, and RIT silicon-on-glass moved under **Unsupported**, and RIT 1991 NPN was removed from the shipped examples (any copy already in your projects folder stays untouched).
 
 ## Open TCAD v0.46
 
@@ -132,7 +133,7 @@ Released on 26 December 2026. It includes v0.46, which was not released separate
 - **Always current:** the launchers for Windows, macOS and Linux get the newest image at every start.
 - **Tested before it is published:** each image has run an example through the Wafer Fab page on Linux and Windows.
 
-### Wafer Fab (`tcad-fab`) — new primary browser GUI
+### Wafer Fab (`tcad-fab`): new primary browser GUI
 
 - **Browser-based virtual wafer fab (`tcad-fab`):** The Open TCAD GUI (it replaces the Tk **Workbench**, `tcad-workbench`, which is no longer included). Displays a process deck as editable cells (`#%% cell` / `#%% variant` comment markers, keeping decks valid SUPREM-IV files) beside a live **DOE wafer-flow split tree**.
 - **In-browser editing & projects:** CodeMirror 6 cell and full-file editors with SUPREM-IV completion, **Process Wizards** (including **Extract measurement** and **Report item**), **Examples…** and **New project…** dialogs, and a GDS **Devices…** editor (1D points, 2D cuts, Mask layers editor, Generic device type, and experimental 2.5D/3D devices).
@@ -148,7 +149,7 @@ Released on 26 December 2026. It includes v0.46, which was not released separate
 
 ### 2.5D & 3D simulation *(experimental)*
 
-- **2.5D extrusion & joined cuts *(experimental)*:** Extrude a 2D channel cut into a 3D `PRISM6` / `TIF3D` Genius mesh — uniformly across `width_um`, or shaped across the width by orthogonal 2D width cuts (capturing LOCOS bird's beak, active-edge doping falloff, channel stop, and poly over field oxide) in minutes instead of hours. Configure mesh options via **2.5D mesh…** in the Electrical view.
+- **2.5D extrusion & joined cuts *(experimental)*:** Extrude a 2D channel cut into a 3D `PRISM6` / `TIF3D` Genius mesh, either uniformly across `width_um` or shaped across the width by orthogonal 2D width cuts (capturing LOCOS bird's beak, active-edge doping falloff, channel stop, and poly over field oxide) in minutes instead of hours. Configure mesh options via **2.5D mesh…** in the Electrical view.
 - **Full 3D window simulation (`process3d`, *experimental*):** Simulate a rectangular GDS layout window directly in 3D using the same process deck, with per-cell `.vtu`/state caching, exact restarts at splits, 3D device meshing for Genius, GDS-label contacts, and a **3D mesh…** form.
 - **Epitaxy, sideways etching and stress in 3D *(experimental)*:** grow faceted, doped silicon, SiGe or Si:C; recess or release a buried layer; solve the lattice-misfit stress and pass it to Genius. Enough for FinFETs and gate-all-around nanosheets, with a worked example in [3D Devices](process-3d.md).
 - **Structure Viewer updates:** GPU WebGL2 3D/2.5D viewer with live cutaway sliders and 2D slices; separate **Net doping** (all dopant, showing implants immediately) and **Net active doping** fields.

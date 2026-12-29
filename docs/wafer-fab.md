@@ -1,59 +1,70 @@
 # Wafer Fab (`tcad-fab`)
 
-**Bird's Beak TCAD Wafer Fab** (`tcad-fab`) is the browser GUI of Bird's Beak TCAD. It shows a process deck as a list of cells (the process recipe) beside the wafers of a design of experiments (the wafer flow). Each row of the wafer flow lines up with its cell. It creates projects, edits decks (cell by cell, or the whole file) with process wizards, edits device layouts (1D points, 2D cuts, and **experimental 2.5D and 3D** devices) and the design, shows the split tree, runs wafers and electrical tests in **parallel across multiple CPU cores**, and compares them in a docked 2D/3D Viewer.
+**Bird's Beak TCAD Wafer Fab** (`tcad-fab`) is the browser workspace for Bird's Beak TCAD. It pairs a process deck on the left (broken into recipe cells) with its design-of-experiments wafer flow on the right, row for row. From one interface you can create projects, edit decks with process wizards, draw or adjust GDS layouts, configure 1D, 2D, and experimental 2.5D/3D devices, run SUPREM-IV and Genius jobs in parallel across multiple CPU cores, inspect structures in a docked 2D/3D Viewer, and generate self-contained HTML reports.
 
-Start **Bird's Beak TCAD Wafer Fab** from your application menu, or `tcad-fab` from a shell, optionally with a deck:
+Start **Bird's Beak TCAD Wafer Fab** from your application menu, or launch `tcad-fab` from a shell (optionally passing a process deck):
 
 ```sh
 ~/birdsbeak/bin/tcad-fab ~/tcad_projects/my_cmos/process.in
 ```
 
-From a source checkout, use `python3 suprem_viewer/webapp/server.py --fab [DECK]` with a Python that has `gdstk`.
+From a source checkout, run `python3 suprem_viewer/webapp/server.py --fab [DECK]` using a Python environment that has `gdstk` installed.
 
-It uses the same local server, access token and theme as the Viewer. **↗** opens the Viewer in another tab, and **? Docs** opens this manual. The deck list shows the `.in` files of the projects in your projects folder.
+Wafer Fab runs on the same local server, access token, and theme as the standalone Structure Viewer. In the top bar, **Open…** opens any `.in` deck by path, **↗** opens the Viewer in a new browser tab, **? Docs** opens this manual, and the deck dropdown lists the `.in` files found in your projects folder (`~/tcad_projects` by default).
 
 ## Projects and devices
 
-**Examples…** lists the shipped example projects. The first time you open one, it is copied into your projects folder and you work on that copy. Later, **Open my copy** reopens it, and **New copy** copies the shipped example again beside it (`rit_advcmos2014_2`, …), for example to get a newer release's version. Each example opens with its process cells and its device layouts, and no experiment: the layouts the example runs by default are on, and you turn the others on and off under **Devices** in the DOE panel. Both `ucbcmos161` and `ucbcmos161_3d` include examples of all four dimensions: 1D columns, 2D cuts, 2.5D extruded/joined devices *(experimental, off by default)*, and 3D windows *(experimental, off by default; see [3D wafers (experimental)](#3d-wafers-experimental) and [2.5D wafers (experimental)](#25d-wafers-experimental))*.
+**Examples…** lists the shipped reference flows, grouped into **Supported** (maintained and benchmarked against measured data) and **Unsupported** (experimental or reference flows). The first time you open an example, **Copy and open** copies it into your projects folder so you work on your own editable copy. On later visits, **Open my copy** reopens your copy, and **New copy** makes a fresh copy beside it (`rit_advcmos2014_2`, and so on), which is useful after upgrading to a newer release. Most examples open with no saved DOE experiment (only `rit_advcmos100` ships a `process.fab.json` that assigns different re-oxidation variants to NMOS and PMOS); each example enables its default device set, and you can toggle additional devices under **Devices (mask sets)** in the DOE panel. Both `ucbcmos161` and `ucbcmos161_3d` include examples of all four device dimensions: 1D columns, 2D cuts, 2.5D extruded/joined devices *(experimental, off by default)*, and 3D windows *(experimental, off by default; see [3D wafers (experimental)](#3d-wafers-experimental) and [2.5D wafers (experimental)](#25d-wafers-experimental))*.
 
-**New project…** creates a project folder in your projects folder (or the folder you give), with the process deck `process.in`, the layout in `layout/` and the device simulation files in `genius/`. It asks one thing, where the layout comes from:
+**New project…** creates a project folder in your projects directory (or any folder you choose) containing `process.in`, `layout/`, and `genius/`. You pick one starting point for the layout:
 
-- **New layout** draws an NMOS transistor and opens it in the [layout editor](#layout-editor). The deck is the short process that makes it, and it runs as it is. Its three devices are the transistor (`nmos`, a 2D cut), its gate capacitor (`gate_cap`) and its drain junction (`drain_diode`), both 1D points, each with its electrical tests. Without the transistor, the project is a 1D calibration project: switch `nmos` off under **Devices**.
-- **My GDS file** copies your layout. The deck starts with a `mask name=… gds=…` card for every layer drawn in it, `maskgrid` for the X mesh and one masked implant as an example. **Layer file** is a KLayout `.lyp` file that names the layers; left empty, the one beside the GDS file with the same name is used, if there is one.
+- **New layout:** generates a starter NMOS transistor and opens it in the [layout editor](#layout-editor), along with a short runnable process deck. It defines three devices with ready-to-run electrical tests: the 2D transistor (`nmos`), a 1D gate capacitor (`gate_cap`), and a 1D drain junction (`drain_diode`). To turn the project into a fast 1D calibration deck, switch `nmos` off under **Devices (mask sets)**.
+- **My GDS file:** copies your GDS file into `layout/` and initializes `process.in` with a `mask name=… gds=…` card for every layer drawn in the layout, a `maskgrid` card for the X mesh, and an example masked implant. **Layer file** accepts a KLayout `.lyp` file that names the layers; leave it empty to auto-detect a `.lyp` file with the same stem beside the GDS file.
 
-A mask deck runs one case per **device**: a GDS cell and either a **1D point** (a vertical column at `(x, y)` simulated by SUPREM-IV with every mask at that point all-on or all-off), a straight **2D cut** through the cell (simulated by SUPREM-IV on the cross-section under the line), **2.5D** *(experimental)* (a 2D cut extruded into 3D, optionally shaped by orthogonal width cuts; see [2.5D wafers (experimental)](#25d-wafers-experimental)), or a **3D window** *(experimental)*, a rectangle of the cell (simulated by process3d on the volume under it; see [3D wafers (experimental)](#3d-wafers-experimental)). **Devices…** (DOE panel) edits them, and opens by itself after a new project from your GDS file:
+A mask deck simulates one case per **device**, combining a GDS cell with one of four geometry types:
 
-- Pick a device on the left, or **Add device**, then fill in its name, **Simulated as** (1D point, 2D cut, 2.5D or 3D window), GDS cell and coordinates. The cell is drawn on the deck's mask layers: click to place a 1D point, drag across it to draw a 2D cut (straight across or down; hold Shift for any angle), or drag a rectangle for a 3D window. **Deck X at cut start** places a cut in the deck's X coordinates. For a 2.5D device, pick the base cut and optionally tick width cuts (leave them unchecked for uniform extrusion of the base cut into 3D, or drag across the base cut to draw a new width cut at right angles to it).
-- The panel under the drawing lists, as you type, which masks are present or absent at a 1D point and its labels; where each mask is drawn along a 2D cut (in deck X) and the GDS labels it crosses; for a 3D window its size and the mask shapes and labels inside it; for a 2.5D device where each width cut applies along the base cut (or the uniform extrusion span).
-- **Apply** (or **Add**) puts the device into the list. **Save devices file** writes `layout/devices.json`, only if no one changed it since the dialog read it, and not while the deck's wafers run.
-- A mask deck without a devices file asks for its GDS layout and writes `layout/devices.json` beside the deck, naming the GDS where it is. **Draw a new layout…** starts an empty one in `layout/` instead.
+- **1D point:** a vertical column at `(x, y)` simulated by SUPREM-IV, where each mask is either completely open or completely closed at that point.
+- **2D cut:** a straight line through the cell simulated by SUPREM-IV on the cross-section beneath the line.
+- **2.5D *(experimental)*:** a 2D channel cut extruded into a 3D device mesh, optionally shaped across the width by orthogonal 2D width cuts (see [2.5D wafers (experimental)](#25d-wafers-experimental)).
+- **3D window *(experimental)*:** a rectangular region of the cell simulated in full 3D by `process3d` (see [3D wafers (experimental)](#3d-wafers-experimental)).
+
+Click **Devices…** in the DOE panel to edit `layout/devices.json` (this dialog opens automatically after creating a project from your own GDS file):
+
+- Choose an existing device on the left or click **Add device**, then set **Device name**, **Device type** (which sets electrical test polarity and starter templates), **Simulated as** (`1D point`, `2D cut`, `2.5D`, or `3D window`), **GDS cell**, and the coordinates.
+- The layout preview draws the cell on the deck's mask layers: click to place a 1D point, drag to draw a 2D cut (snapped horizontal or vertical; hold Shift for any angle), or drag a rectangle for a 3D window. **Deck X at cut start (µm)** shifts a 2D cut into the deck's X coordinate system. For a 2.5D device, pick the **Base cut** and optionally tick **Width cuts** (leave empty for uniform extrusion, or drag across the base cut on the drawing to create a new orthogonal width cut).
+- As you edit, the readout below the drawing updates live: present/absent masks and labels for a 1D point; mask intervals (in deck X) and intersected labels for a 2D cut; window dimensions, shapes, and labels for a 3D window; and matched X ranges (or uniform span) for a 2.5D device.
+- Click **Apply** (or **Add**) to update the device list, then **Save devices file** to write `layout/devices.json`. Saving is refused if the file changed on disk since the dialog opened, or while the deck's wafers are running.
+- If a mask deck has no `layout/devices.json` yet, **Devices…** prompts you to pick an existing GDS file (writing `layout/devices.json` beside the deck pointing to that GDS) or click **Draw a new layout…** to start an empty GDS file in `layout/`.
 
 ### Layout editor
 
-**Layout…** (DOE panel) or **Edit layout…** (Devices) opens the GDS file of the deck's devices: its cells and layers on the left, the drawing in the middle, and the numbers of what is selected on the right. The devices' cuts, points and windows are drawn in red.
+Click **Layout…** in the DOE panel (or **Edit layout…** inside **Devices…**) to open the built-in GDS layout editor. Cells and layers appear on the left, the drawing canvas in the center, and exact geometry properties on the right. Device cuts, 1D points, and 3D windows are overlaid in red.
 
 ![Layout editor with the gate of the UCB CMOS161 NMOS selected](images/layout-editor.png)
 
 *The 0.4 µm NMOS of UCB CMOS161 with its gate selected. The masks that cover the whole cell are hidden.*
 
-- **Tools:** Select (V), Rectangle (R), Polygon (P), Label (T) and Ruler (M). New shapes go on the layer that is marked in the list; its checkbox hides a layer. Everything you draw or drag lands on the **Grid**.
-- **Select:** click a shape; click again for the one under it; Shift+click adds. Drag the selection to move it, or an edge or corner of a single shape to stretch it. A drag that starts elsewhere selects everything inside the box. A double click on an edge adds a corner.
-- **Exact sizes:** type them on the right. **Width X** and **Height Y** change a rectangle about its centre, so a gate length is one number.
-- **Labels** name the contacts of a device. A label counts only on a shape of its own layer that the cut crosses; the panel says when there is none under it.
-- **Cells:** **Duplicate** copies a cell, for example for the next gate length. Give the copy a device in **Devices…** to simulate it. A renamed cell is renamed in `devices.json` too. A cell that a device uses, or that another cell contains, cannot be deleted.
-- **+ Layer** adds a mask layer. Saving the layout adds its `mask name=… gds=…` card to the deck. Add `edge.spac` in **Edit mask layers…** if its edges need mesh lines.
-- **Save layout** (Ctrl+S) writes the GDS file. It is refused while the deck's wafers run, and when the file changed on disk since the page read it. The file as it was before the first save is kept as `<name>.gds.bak`. Undo (Ctrl+Z) goes back to the last save. A layout outside the project folder asks first, because other projects may use it.
+- **Tools:** Select (`V`), Rectangle (`R`), Polygon (`P`), Label (`T`), and Ruler (`M`). New shapes go on the highlighted active layer; uncheck a layer's box to hide it. Everything you draw or drag snaps to the **Grid** (`0.0001` to `1` µm), while numbers typed in the right-hand panel are exact to the GDS database unit.
+- **Selecting and reshaping:** click a shape to select it (click again to cycle to shapes beneath it; Shift+click toggles selection). Drag the selection to move it, drag an edge or corner of a single polygon to stretch it, or drag on empty canvas to box-select. Double-click a polygon edge to insert a new vertex.
+- **Exact dimensions:** edit coordinates in the right-hand panel. For rectangles, **Width X (µm)** and **Height Y (µm)** resize symmetrically around the rectangle's center, so changing a gate length takes a single edit.
+- **Labels:** GDS text labels name device contacts. A label is recognized only when it sits inside a shape on the same layer that the device cut crosses; the property panel flags labels with no underlying shape.
+- **Cells:** use **+ Cell**, **Duplicate**, and **Delete** to manage cells. Duplicating a cell is the fastest way to create a second gate length; add a device pointing to it in **Devices…** to simulate it. Renaming a cell automatically updates `devices.json`. Cells referenced by a device or instanced inside another cell cannot be deleted.
+- **+ Layer:** adds a new mask layer. Saving the layout writes the corresponding `mask name=… gds=…` card into `process.in`. To add mesh refinement at mask edges, set `edge.spac` via **Edit mask layers…** inside **Devices…**.
+- **Saving and undo:** **Save layout** (`Ctrl+S`) writes the GDS file atomically after a read-back verification check. Saving is refused while wafers are running or if the file changed on disk since you opened it. Before the first save of a session, the original file is backed up as `<name>.gds.bak`. Undo (`Ctrl+Z`, up to 500 steps) and Redo (`Ctrl+Y` or `Ctrl+Shift+Z`) work back to the last save. If the GDS file lives outside the project folder, Wafer Fab asks for confirmation first so you do not inadvertently alter a shared layout.
 
-Paths and instances of other cells are shown with dashed outlines. They can be moved, copied and deleted, and a path can be made a polygon, but new ones cannot be drawn. For that, for boolean operations and for files with more than 200,000 polygon points, use KLayout. After a save, the wafers whose masks changed run again; 3D wafers run again after any change to the GDS file. The shipped examples also have a script, `layout/make_layout.py`: running it writes the example's own layout over your edits.
+Paths and cell instances render with dashed outlines. You can move, copy, and delete them, convert a path with **Make it a polygon**, or open an instanced cell by double-clicking it (or clicking **Open the cell**). New paths, boolean operations, and layouts exceeding 200,000 polygon vertices require KLayout. After saving a layout, only wafers whose rendered masks changed are re-simulated; 3D wafers re-run after any change to the GDS file.
+
+!!! note "Example layout generator scripts"
+    Shipped examples include a `layout/make_layout.py` script that regenerates the example's original GDS and `devices.json`. Running that script overwrites any edits you made in the layout editor.
 
 ## Cells
 
-The deck file is the only record of the process, and a deck needs no changes to open:
+The process deck `.in` file is the single source of truth; existing decks open without modification:
 
-- A cell ends after each checkpoint (`structure outfile=NAME.str`) and the `#|` report notes that follow it. A `#| @step NAME.str title="..."` note gives the cell its title.
-- A checkpoint is not a cell boundary when the run cannot be cut there: inside a loop or an etch polygon, or before a `diffuse … continue`. A tail holding only `quit` joins the last cell.
-- To place cells yourself, start each one with `#%% cell id=NAME title="..."`. Lines before the first marker form a setup cell.
-- A cell can hold alternative implementations of its step, for example dry or wet oxidation:
+- By default, a cell ends after each checkpoint (`structure outfile=NAME.str`) and any `#|` report notes that follow it. A `#| @step NAME.str title="..."` directive supplies the cell's title.
+- Wafer Fab avoids splitting at checkpoints where a run cannot safely restart: inside loops, inside etch polygons, or immediately before a `diffuse … continue`. A trailing block containing only `quit` is folded into the last cell.
+- To define cell boundaries explicitly, start each cell with `#%% cell id=NAME title="..."`. Any lines before the first marker form the setup cell.
+- A cell can carry multiple alternative implementations (variants) for the same process step, such as dry versus wet oxidation:
 
 ```
 #%% cell id=reox title="Poly re-oxidation"
@@ -63,177 +74,196 @@ diffuse time=20 temp=900 dryo2
 #%> diffuse time=15 temp=900 weto2
 ```
 
-The variant whose lines are not commented out with `#%> ` is the one a plain run uses. Every fab marker is a comment, so the file stays a deck that `maskdeck.py render` and SUPREM-IV run unchanged.
+Whichever variant is not prefixed with `#%> ` runs during a plain SUPREM-IV execution. Because every fab directive is a comment, the deck remains directly runnable by `maskdeck.py render` and `suprem4`.
 
 ## Editing the deck
 
-Point at a cell to see its tools: **✎** edits its cards, **+** adds a step below it, **↑ ↓** move it, **⊘** turns it off or on again, and **✕** deletes it. **+ Add step** at the end of the recipe adds a last step. Edits change the page's copy of the deck; the split tree follows them at once, and the file changes only when you click **Save deck** (Ctrl+S).
+Hover over a cell card to reveal its editing toolbar: **✎** edits the cards inline, **+** inserts a step below it, **⑂** adds a variant, **↑ ↓** reorder it, **⊘** disables or re-enables it, and **✕** deletes it. **+ Add step** at the bottom appends a step to the recipe. All edits update the wafer flow immediately in memory; nothing touches disk until you click **Save deck** (`Ctrl+S`).
 
-- **The cell editor** shows the cell's lines with the line numbers of the file. **Apply** (Ctrl+Enter) puts them into the deck, **Cancel** (Esc) leaves the cell as it was. The title field renames the cell.
-- **Deck file** (top right of the recipe) shows the whole file in one editor, for edits across cells. **Cells** goes back to the cards.
-- Both editors complete SUPREM-IV commands and their parameters from the build you run (Ctrl+Space), and find text with Ctrl+F.
-- **Wizard ▾** in an editor writes cards at the cursor. **+** and **+ Add step** open the same wizards and add their cards as a new cell: deposit, implant, anneal, oxidation, etch (including mask etches with the deck's mask names), model and coefficient cards, and the starting structure. The wizards check the values as you type and show the cards they write.
-- A deck without cell markers stays without them when you edit or delete cells. Adding, moving, renaming or turning off a cell writes a `#%% cell` line before every cell first, so the cells stay as they were; the page asks once.
-- Turning a cell off comments out each of its lines with one more `#%> `, so turning it on again gives back exactly the lines you had, inactive variants included.
-- **Save deck** writes the file only if nobody changed it since the page read it. If another editor did, the page says so and keeps your edits: copy what you need from **Deck file**, then reload (⟳).
-- Wafers run the saved deck. **Run wafers** with unsaved edits asks to save first. The deck cannot be saved while its wafers run.
+- **Cell editor:** displays the cell's lines with original file line numbers. Press `Ctrl+Enter` (**Apply**) to commit edits into the in-memory deck, or `Esc` (**Cancel**) to discard them. Edit the **Title** field to rename the cell.
+- **Deck file view:** click **Deck file** in the Process recipe header to edit the entire file in one editor for cross-cell changes; click **Cells** to return to the card view.
+- **Autocomplete and search:** both editors autocomplete SUPREM-IV commands and parameters from your active build (`Ctrl+Space`) and support search (`Ctrl+F`).
+- **Process wizards:** click **Wizard ▾** inside an editor to insert cards at the cursor, or use **+** / **+ Add step** to create a new cell (or append to the cell above via **Append to cell N**). Available wizards cover `Deposit a film`, `Ion implant`, `Anneal (inert ambient)`, `Oxidation`, `Etch` (including GDS mask etches populated from the deck's `mask` cards), `Adaptive regrid`, `Save checkpoint`, `Mask / Grid`, `Epitaxy / Stress / Sideways etch (3D devices)`, `Extract measurement`, `Report item`, `Model or coefficient cards`, `Starting structure`, and `Empty cell`. Every wizard validates inputs as you type and previews the exact cards it will write.
+- **Automatic cell markers:** editing or deleting cells in an unmarked deck keeps it unmarked. Inserting, moving, renaming, disabling, or adding variants writes `#%% cell` markers before every cell so boundaries stay stable; Wafer Fab asks once before inserting them.
+- **Disabling cells:** **⊘** prefixes every line of the cell with one level of `#%> `, so re-enabling it restores the exact original lines (including any inactive variants).
+- **Conflict protection:** **Save deck** checks that the file on disk has not changed since it was loaded. If an external editor modified it, Wafer Fab warns you without losing your edits: copy what you need from **Deck file**, then click reload (**⟳**).
+- **Running requires saving:** wafers execute the saved file on disk. Clicking **▶ Run wafers** with unsaved edits prompts you to save first. You cannot save the deck while its wafers are running.
 
 ## Design of experiments
 
-The deck says what may vary: `{{name=default}}` factor values (type them in a cell) and cell variants. The **DOE** panel chooses what this experiment uses:
+The deck declares what *can* vary via `{{name=default}}` factor placeholders and `#%% variant` blocks. The **DOE** panel chooses what *does* vary in the active experiment:
 
-- **Devices** of a mask deck (cells and cuts of `layout/devices.json`; **Devices…** edits them).
-- **Factors**: the levels of each factor, separated by commas or spaces. An empty field keeps the default. **⋯** fills in levels from a range, evenly spaced or (log) evenly spaced in decades: `1e13` to `1e15` with 3 levels gives `1e13, 1e14, 1e15`.
-- **Cell variants**: the variants a cell's wafers get. **Bypass a cell in some wafers** adds a choice between the cell *as written* and *skip*.
-- **Pruned wafers**: select a node and click **Prune these wafers** to leave its combinations out. This also gives each device its own split of a step: `rit_advcmos100` runs a different re-oxidation anneal on the NMOS and the PMOS this way.
+- **Devices (mask sets):** toggle which devices from `layout/devices.json` participate in the DOE (click **Devices…** to edit them). 1D, 2.5D, and 3D devices are tagged `(1D)`, `(2.5D)`, and `(3D)`.
+- **Factors:** enter factor levels separated by commas or spaces (leave blank to keep the deck's default). Click **⋯** beside a factor to expand a range generator (`from`, `to`, number of `levels`, and optional `log` decade spacing: `1e13` to `1e15` with 3 log levels produces `1e13, 1e14, 1e15`).
+- **Cell variants:** toggle which variants to run for each multi-variant cell. Use **Bypass a cell in some wafers…** to add an *as written* versus *skip* split on any cell.
+- **Pruned wafers:** select a node in the wafer flow and click **Prune these wafers** in the Node panel to exclude those combinations from the full factorial matrix. This is also how you assign device-specific process splits: `rit_advcmos100` prunes combinations so NMOS and PMOS run different `reox` anneal variants.
 
-Clicking a split badge on a recipe card (such as `dose ×3`) shows its setting in the DOE panel.
+Clicking any split badge on a recipe card (such as `dose ×3`) jumps straight to that parameter in the DOE panel.
 
-**Making things vary.** In a cell editor or **Deck file**, put the cursor on a number (or select it) and click **{{ }} Factor**: the value becomes `{{name=value}}` and appears under Factors. **⑂** on a recipe card adds a variant, another way to do that cell's step. The variant editor starts from a copy of what the cell runs now. The cell's lines become the first variant (`base` by default), the new one is written commented out, and the DOE then compares both. Click a variant's name on the card to edit it, delete it, or make it the one a plain run of the deck uses (**Use in plain runs**). Deleting the second-to-last variant gives a plain cell back.
+**Making values vary.** Inside the cell editor or **Deck file** view, place the cursor on (or highlight) a number and click **{{ }} Factor** to convert it into `{{name=value}}` and register it under **Factors**. Click **⑂** on a recipe card to create a variant starting from a copy of the cell's active lines: the original lines become the first variant (`base` by default), the new variant is written commented out with `#%> `, and the DOE compares both. Click a variant chip on a card to edit it, delete it, or promote it to the default for plain runs (**Use in plain runs**). Deleting the second-to-last variant converts the cell back into a plain cell.
 
-Every combination of the choices is a wafer. **Save design** writes the design beside the deck as `<deck>.fab.json` (`process.fab.json`) and leaves the deck unchanged.
+Every surviving combination of devices, factor levels, and cell variants becomes one wafer. **Save design** writes the experiment beside the deck as `<deck>.fab.json` (for example `process.fab.json`) without modifying the deck file.
 
 ## The wafer flow
 
-Each node is a group of wafers that are identical up to that row, so they are simulated once there. The tree comes from the decks themselves, not from where a choice is set: at each row, wafers share a node while their rendered decks agree on every step that changes the structure. Comments and output cards such as `print.1d` and `structure outfile=` are ignored. This has consequences:
+Each node in the wafer flow represents a group of wafers that are identical up to that cell, so that cell is simulated once for the whole group. The tree is derived from the rendered decks themselves rather than from where a choice is declared: wafers share a node at row *k* as long as every structure-modifying step up through row *k* renders identically (comments and output-only cards like `print.1d` or `structure outfile=` are ignored).
 
-- A choice splits the wafers at the first cell where it changes the deck. The badge on the recipe card sits there.
-- Devices of a mask deck share nodes for as long as their cuts give the same mesh and steps. In `rit_advcmos2014`, NMOS and PMOS share the first five cells.
-- A choice with no effect on a branch doesn't split it. A PWELL-masked implant is dropped on the PMOS cut, so sweeping its dose splits only the NMOS wafers.
-- Editing a cell changes the nodes of that row and every row below it. An edit that changes how earlier steps render also changes earlier rows: moving a mask edge changes the `maskgrid` mesh from the first row.
+This produces several useful behaviors:
 
-Wafers are numbered depth-first through the tree, so every node holds a contiguous range such as `4–6`. A dashed node has no process step for its wafers in that cell (a bypassed cell).
+- A DOE choice splits the tree at the first cell where it actually changes a process card, and the split badge appears on that card.
+- Devices in a mask deck share upstream nodes for as long as their cuts produce the same mesh and steps. In `rit_advcmos2014`, NMOS and PMOS share the first five cells before splitting at the well implants.
+- A factor that has no effect on a branch does not split it. Sweeping a `PWELL`-masked implant splits only the NMOS branch, because the implant is dropped on the PMOS cut.
+- Editing a cell invalidates that row and everything below it. An edit that alters earlier rendering (such as moving a mask edge that shifts `maskgrid`) splits or invalidates starting from the first row.
 
-Drag or Shift+wheel to pan the wafer flow. Ctrl+wheel or the − / + buttons zoom it, and ⤢ fits all wafers to the width.
+Wafers are numbered depth-first across the tree so each node spans a contiguous range such as `4–6`. A dashed outline indicates a pass-through node with no active process step (for instance, a bypassed cell).
+
+Drag the canvas or use Shift+wheel (or horizontal trackpad scroll) to pan the wafer flow. Use Ctrl+wheel or the **−** / **+** buttons to zoom, and **⤢** to fit all wafers to the pane width.
 
 ## Running wafers
 
-**▶ Run wafers** runs every wafer of the design as it is in the DOE panel (saved or not) on the deck as saved on disk. The buttons on a recipe card, shown when you point at it, run part of the flow:
+**▶ Run wafers** executes every wafer in the active DOE design (whether saved or not) against the deck saved on disk. Hover over any recipe card for targeted runs:
 
-- **▶ Run cell** runs that cell for every wafer, and any cells above it that have not run.
-- **⇥ Run up to here** runs that cell and every cell above it.
-- **⤓ Run from here** runs that cell and every cell below it again, even when they have already run, and reuses the cells above.
-- **Run to this node** (node panel) runs only the wafers of the selected node, up to its cell.
+- **▶** runs that cell for every wafer, along with any unfinished upstream cells.
+- **⇥** runs up to and including that cell.
+- **⤓** re-runs that cell and every cell below it even if already cached, reusing upstream nodes.
+- **Run to this node** (in the Node panel) runs only the wafers belonging to the selected node, up through its row.
 
-**■ Stop** stops the run. The nodes that finished are kept, and the stopped ones go back to pending.
+**■ Stop** halts active runs. Any nodes that already completed remain cached; interrupted nodes return to pending.
 
-**Shared work.** A node runs once for all of its wafers. The wafers below a split restart from the structure their node saved: a chain of cells with no split between them runs as one straight SUPREM-IV run, and a run restarts only where wafers split. Each restart replays the `method`, `option` and model cards before it, because a structure file does not store them. The test flows match straight runs of the same decks exactly, including a split right before an oxidation, but a restart followed by oxidation can differ slightly (about 3×10⁻⁴ relative in the solution values on the starter deck), because some oxidation state held in memory is not written to the structure file. Wafers cannot split between a diffusion and its `diffuse … continue`.
+**Shared work and restarts.** A straight chain of cells with no split runs as a single uninterrupted SUPREM-IV invocation. Only where wafers diverge does a downstream branch restart from its parent node's saved structure file (`structure infile=`). Because SUPREM-IV structure files do not store solver or model settings, each restart automatically replays all upstream `method`, `option`, and model cards. Test flows match uninterrupted runs exactly, including splits immediately before oxidation; note that a restart followed by oxidation can differ slightly (around $3\times 10^{-4}$ relative in solution values on the starter deck) because some internal oxidation state is not serialized to `.str` files. Wafers cannot split between a diffusion and a `diffuse … continue`.
 
-**Reuse.** Finished nodes are kept in the project's `runs/fab/` folder: `nodes/` holds each node's structure, and `segments/` holds the runs that produced them, with their logs and output files. A node is reused for as long as its key is unchanged: the steps of its cell and every cell above it, the SUPREM-IV build and data files, the SUPREM-IV options in **Settings**, and the input files the deck reads. Editing a cell therefore runs that cell and everything below it again, never what is above. Comments, including `#|` report notes, are not steps and change no key.
+**Caching and reuse.** Completed nodes live under `<project>/runs/fab/`: `nodes/` stores each node's checkpoint and metadata, while `segments/` holds the segment working directories, logs, and output files. A node's cache key hashes all rendered process steps up through that cell, the SUPREM-IV binary and data files, the SUPREM-IV options in **Settings**, and any input files read by the deck. Editing a downstream cell therefore reuses every upstream node automatically. Comments (including `#|` report notes) do not alter cache keys.
 
-**Changed since it ran.** A node that finished before an edit of its cell or a cell above it (or a change of its input files, the SUPREM-IV options or the build) is drawn with an amber ring and a dashed outline, and the status line counts it ("2 changed since they ran"). Its node panel says so, and **Show the result from before the change** opens the structure it had. Run wafers, or Run to this node, runs it with the deck as it is now; the earlier result stays in the cache, so undoing the edit brings it back without a run. Wafers of a new split (another factor level) are new, not changed. Unsaved edits of the deck flag the nodes they would run again.
+**Changed since it ran.** When you edit a cell, an input file, SUPREM-IV settings, or the simulator build, previously completed downstream nodes are marked with an amber ring and dashed border, and the status bar counts them (for example, `2 changed since they ran`). Clicking a changed node lets you inspect the previous checkpoint via **Show the result from before the change**. Running again computes the updated result while keeping the earlier result in the cache, so undoing an edit restores the old result without re-running. Adding a new factor level creates *new* pending nodes rather than marking existing ones changed. Unsaved edits preview which nodes *would* be invalidated before you save.
 
-**Clean up…** (in the bar at the top) lists the projects of your projects folder with the space they take, and deletes what you no longer need:
+**Clean up…** (in the top bar) inspects disk usage for every project in your projects folder and removes unneeded data:
 
-- **Delete stale runs** deletes the results that no longer match: the deck, its layout or Genius files, the SUPREM-IV options or the programs changed since they ran, or their deck is gone. It also removes what stopped or repeated runs left behind. Results of devices and factor levels that are only switched off stay. After an update of Bird's Beak TCAD all earlier results can be stale; the question before deleting says so. The decks count as they are saved, and undoing an edit no longer brings a deleted result back without a run.
-- **Delete all runs** deletes every result of the project (its `runs/fab/` folder). Decks, designs and layouts are kept, and every wafer runs from the start next time.
-- **Delete project…** deletes the project's folder with everything in it. A warning shows the folder, how many files it holds and its size, and you have to type the project's name. This cannot be undone. An example you deleted can be copied again from **Examples…**, without your changes.
+- **Delete stale runs:** deletes cached results that no longer match any current deck in the project (after edits to decks, layouts, Genius files, settings, or binaries), along with leftovers from stopped or repeated runs. Results for devices or factor levels that are merely toggled off in the DOE are preserved. After upgrading Bird's Beak TCAD, all prior results may become stale; the confirmation prompt warns you if all results will be removed. Once deleted, undoing an edit can no longer recover those results without re-running.
+- **Delete all runs:** deletes the entire `runs/fab/` directory for the project while keeping all decks, designs, layouts, and Genius files.
+- **Delete project…:** permanently deletes the entire project folder after displaying its path, file count, and size, and requiring you to type the project's exact name. Deleted examples can always be re-copied from **Examples…** (without your local changes).
 
-None of them works while wafers of the project run; stop them first. If a deck has an error, stale results cannot be told from good ones, and **Delete stale runs** is switched off.
+Cleanup actions are blocked while wafers in that project are running; stop them first. If a deck contains a parse error, stale results cannot be distinguished safely from current ones and **Delete stale runs** is disabled.
 
-**Status & multiprocessor execution.** Node dots are grey (pending), amber (queued), blue (running), green (finished), red (failed) or an amber ring (changed since it ran). **Wafer Fab** runs independent process segments and electrical tests in **parallel across multiple CPU cores**:
+**Node statuses and parallel execution.** Status dots inside wafer-flow nodes use six states: grey (pending), amber (queued), pulsing blue (running), green (finished), red (failed), and an amber ring (changed since it ran). Wafer Fab runs independent SUPREM-IV segments and Genius tests concurrently across multiple CPU cores.
 
-The **Runs in parallel** section of the DOE panel sets how many, and shows below the settings how many runs and CPU cores your choice adds up to:
+Configure concurrency under **Runs in parallel** in the DOE panel (a summary line below the inputs reports the total concurrent runs and core count):
 
-- **Workers** (default 2, saved with the design): how many programs of this deck run at once, SUPREM-IV runs and Genius tests alike. With 1, everything runs one after another.
-- **Genius cores** (default 1): the CPU cores of each Genius test.
-- **CPU cores, all decks** (default: all of your computer's): what the runs of all decks together may use. A SUPREM-IV run takes one core, a Genius test its Genius cores. Runs that have to wait show as *queued*. The **⟳ N running** menu in the top bar has the same setting.
-- **3D jobs, all decks** (default 1): `process3d` runs and the Genius tests of 2.5D and 3D wafers at once, because each can take several cores and a few GB of memory.
+- **Workers** (default `2`, saved in `<deck>.fab.json`): maximum concurrent programs for this deck (SUPREM-IV runs and Genius tests combined). Set to `1` for strictly sequential execution.
+- **Genius cores** (default `1`, saved globally; overridden by `TCAD_GENIUS_CORES`): MPI processes per Genius run.
+- **CPU cores, all decks** (default: all logical CPU cores on your machine, saved globally): shared core budget across all active decks. Each SUPREM-IV run uses 1 core; each Genius test uses **Genius cores**. Jobs waiting for cores display as *queued*.
+- **3D jobs, all decks** (mask decks only, default `1`, saved globally): maximum concurrent `process3d` runs and 2.5D/3D Genius tests, preventing memory exhaustion since each 3D job can consume several cores and gigabytes of RAM.
 
-A change of the two limits for all decks also applies to runs that are already going; Workers applies from the next run.
+Changes to the two global limits (**CPU cores, all decks** and **3D jobs, all decks**) take effect immediately even for runs already in progress; **Workers** applies starting with the next run. If a segment fails, its unfinished nodes turn red and the Node panel shows the tail of its log, while nodes completed before the failure stay green.
 
-A failed run marks its unfinished nodes failed, and the node panel shows the end of its log. Nodes that finished before the failure stay finished.
+**Inspecting results in the docked Viewer.** Click any finished node to open the Node panel:
 
-**Results & Viewer.** Click a finished node: **Show the structure** opens it in the docked Viewer below the recipe (↗ beside it opens a Viewer tab instead). For electrical `.vtu` structures, the Viewer also supports scalable **current-density** and **electric-field** vector overlays. The node panel lists the files of the run that produced it, such as the deck's own `structure outfile=` saves; click one to show it in the dock, or Ctrl+click it for a tab. **▤ Viewer** in the top bar shows or hides the dock, drag its top edge to resize it, ⚙ shows the Viewer's settings panel, and ↗ opens what the dock shows in a Viewer tab.
+- **Show the structure** opens the node's checkpoint in the docked Viewer below the recipe alongside any already-open structures (click **↗** beside it to open a full Viewer tab instead).
+- For 1D and 2D process nodes, **1D Profile / SRP** opens a vertical depth profile aligned to the silicon surface for quick comparison with measured SRP/SIMS CSVs.
+- For electrical `.vtu` files, the Viewer supports scalable **current** and **E-field** vector overlays and **depletion edges**.
+- The Node panel also lists every file produced by that run (including deck `structure outfile=` checkpoints and curve tables): click a file to open it in the dock, or Ctrl+click to open it in a dedicated Viewer tab.
+- In the top bar, **▤ Viewer** toggles the dock. Drag the dock's top border to resize it, click **⚙** inside the dock header to toggle the Viewer's inspector panel, and click **↗** to pop the current dock view out into its own tab.
 
-**Several decks.** A run belongs to its deck, not to the page: switch to another deck or project and the wafers keep running in the background, and switching back shows them again. Decks with running wafers have a ● in the deck list, and **⟳ N running** in the top bar lists them (**Open** jumps to a deck, **■ Stop** stops its wafers). When a background deck finishes, a notification appears. All active decks share the cross-deck concurrency limit configured at the bottom of that menu.
+**Running multiple decks.** Runs are owned by the local server, not the browser tab: you can switch decks or close the browser tab and wafers keep running in the background. Active decks show a `●` prefix in the deck selector, and the **⟳ N running** pill in the top bar lists all active decks with **Open** and **■ Stop** buttons, plus quick controls for **CPU cores for all decks** and **Genius CPU cores (MPI per run)**. When a background deck finishes, a toast notification appears.
 
 ## Electrical tests
 
-A mask deck whose devices have Genius files (`genius/<device>.inp`, or the file a device's entry in `layout/devices.json` names with `"genius"`) gets one more row after its last cell: **⚡ Electrical tests**, with one node per wafer. Running it takes two steps:
+Whenever a device in a mask deck has a Genius test file (`genius/<device>.inp`, or the file named by `"genius"` in `layout/devices.json`), or an unmasked deck has `genius/device.inp` (or `genius/<deck stem>.inp`), Wafer Fab appends an **⚡ Electrical tests** row below the last process cell with one node per wafer. Running an electrical node performs two stages:
 
-1. a short SUPREM-IV run from the wafer's final structure replays the setup cards and runs `regrid device`, the device mesh Genius solves on;
-2. the contacts are placed from the mask labels and the file's `CONTACT` cards, the device is exported, and each `test` card of the file runs as its own Genius run (transfer, output, BVDSS, C–V, …). The tests of all wafers run side by side within the shared limit of runs.
+1. A short SUPREM-IV handoff run restarts from the wafer's final process checkpoint, replays upstream setup/model cards, and runs `regrid device` to build the device mesh for Genius.
+2. Contacts are placed from the cut's GDS labels and the file's `CONTACT` cards, the mesh is exported, and each `test` card runs as an independent Genius job (transfer, output, BVDSS, C–V, diode, Gummel, IC–VCE, or custom DC solve). All tests share the deck's **Workers** and global CPU core limits.
 
-An electrical node is cached like a cell. Its key is the wafer's last process node, the Genius file as that wafer renders it (factors substituted) and the Genius build, so editing a test card runs only the electrical row again. Its node panel shows each test's results (VT, Idlin, Ion, Ioff, gm, SS, DIBL, BVDSS) and lists the curves and files; **Show the structure** opens the device mesh. ▶ on the card runs the electrical tests of every wafer, and the process too where it has not run; ⤓ runs them again. A device without a Genius file runs the process only.
+Electrical nodes are cached just like process cells. Their cache key combines the wafer's last process node, the rendered Genius file (after `{{factor}}` substitution), the 3D/2.5D mesh settings if applicable, and the Genius build identity. Editing a `test` card therefore re-runs only the electrical row.
 
-**Turning the tests off:** **Electrical tests** in the DOE panel's Design section (or saved as `"electrical": false` in `<deck>.fab.json`) leaves the row out: the wafers end after the process, the Genius files are not checked (a missing one does not stop the run), and the Results table has no electrical values. The ⚡ card then says the tests are off, with **Turn on**. The tests stay editable in the Electrical view, and electrical results already in the cache come back when you turn them on again.
+Selecting a finished electrical node displays extracted scalar metrics per test (`VT`, `Idlin`, `Idsat`, `Ioff`, `gm max`, `SS`, `DIBL`, `BVDSS`, C–V, diode, or BJT parameters) with action buttons: **Curves** (or **C–V**), **n, p vs VG** and **n, p(y) vs VG** (for C–V carrier exports), **View .vtu** (with **↗** for a full tab), and **Show the structure** (opens the device mesh). Click **▶** on the **⚡ Electrical tests** card to run electrical tests (and any unrun upstream process steps), or **⤓** to force-rerun all electrical tests. Devices without a Genius file run the process only.
+
+**Disabling electrical tests:** toggle **Electrical tests** off in the DOE panel's **Design** section (saved as `"electrical": false` in `<deck>.fab.json`) to omit the electrical row during process tuning. Wafers stop after the last process cell, missing Genius files do not block runs, and the Results table omits electrical columns. The banner at the bottom of the recipe reminds you that tests are off and provides **Edit tests** and **Turn on** buttons. Cached electrical results reappear immediately when you turn tests back on.
 
 ### Setting up the tests: the Electrical view
 
-**Electrical** (beside Cells, Deck file and Results), **✎ Edit tests** on the ⚡ card, or **Set up tests…** where no device has tests yet, opens the tests of the deck's devices:
+Click **Electrical** in the Process recipe header (or **✎ Edit tests** / **Set up tests…** on the electrical row) to manage Genius files for every device:
 
-- **The devices** of `layout/devices.json`, each with its type, its Genius file (or *none: process only*, or *missing* when `devices.json` names a file that is not there, which stops the deck from running), whether the file reads as Genius tests, and the GDS labels in its cut (what `CONTACT` cards name).
-- **Create test file…** gives a device a starter file for its type: physics (IALM mobility, Qf 1e10, van Dort), contacts on its cut's labels (`body` on the wafer backside unless the cut has a body label; gate work function 4.17 eV for NMOS, 5.29 eV for PMOS), and for a MOSFET a transfer test (VT, gm, SS, Idlin at VDS 0.1 V; DIBL, Idsat and Ioff at 3.3 V) and an output family; Gummel and IC–VCE for a bipolar device. Or it shares the file of another device. A file not named `<device>.inp` is recorded in the device's `devices.json` entry (`"genius"`).
-- **One tab per file** in the deck's editor, checked as you type. **+ Add test…** (transfer, output, BVDSS, C–V; Gummel and IC–VCE for bipolar devices) is a form with a field and hint per setting, its biases in the device's own polarity (negative for a PMOS) and its electrodes from the file's contacts. **+ Contact…** adds a `CONTACT` card on a label of the cut (or the backside); **Physics…** sets the physics card. Each form shows the card it writes. A numeric field can hold `{{name=value}}`, which makes it a DOE factor. **Save** (Ctrl+S) writes the file; it is refused while the deck's wafers run, and when the file changed on disk since the page read it.
+- **Device table:** lists each device from `layout/devices.json` (or the single device of an unmasked deck), its type and dimension tag, its Genius file (`genius/<name>.inp`, `none: process only`, or `missing: genius/…` if `devices.json` references a nonexistent file, which blocks runs), its live syntax check status, and the GDS labels crossed by its cut.
+- **Create test file…:** generates a starter `.inp` file tailored to the chosen template (`MOS CAP`, `P-N Diode`, `NPN BJT`, `PNP BJT`, `NMOS`, `PMOS`, or `Generic`) with appropriate `physics` defaults (for MOSFETs: `IALM` mobility, $Q_f = 10^{10}\,\text{cm}^{-2}$, van Dort on), `CONTACT` cards mapped to the cut's GDS labels (`body` on `Label=backside` unless the cut has a `body` label; gate work function 4.17 eV for NMOS, 5.29 eV for PMOS; `Label=top`/`backside`/`internal` for 1D structures), and standard `test` cards. You can also share an existing `.inp` file from another device. Any file not named `<device>.inp` is recorded under `"genius"` in `layout/devices.json`.
+- **Editor and card forms:** each Genius file opens in its own tab and is validated continuously as you type.
+  - **+ Add test…** opens a guided form for transfer, output, BVDSS, C–V, diode I–V, Gummel, IC–VCE, or generic solve (`Equilibrium` / `DC sweep`), automatically setting bias polarities for p-type devices and pre-filling electrode names from the file's `CONTACT` cards.
+  - **+ Contact…** inserts a `CONTACT` card using a cut label, `top`, `backside`, or `internal`.
+  - **Physics…** edits the `physics` card.
+  - Any numeric field accepts `{{name=value}}` to expose an electrical parameter as a DOE factor.
+  - **Save** (`Ctrl+S`) writes the file with the same conflict and running-wafer guards as the process deck.
 
-The Devices dialog shows each device's Genius file as well. Saving a file changes the keys of the electrical nodes that use it, so only the electrical row runs again.
+Saving a Genius file updates only the cache keys of electrical nodes that use it, so process steps are never re-run.
 
 ## 3D wafers (experimental)
 
 !!! warning "Experimental"
-    Full 3D process and device simulation (`process3d` and 3D Genius tests) is **experimental**. Expect long run times, higher memory usage, and evolving meshing/physics behavior compared with mature 2D SUPREM-IV flows.
+    Full 3D process and device simulation (`process3d` and 3D Genius tests) is **experimental**. Expect long run times, high memory usage, and evolving meshing and physics behavior compared with mature 2D SUPREM-IV flows.
 
-A device that is a **window** runs the same deck in 3D with process3d: the same cells, factors, variants and mask cards. In the DOE panel it is marked *(3D)*, and its nodes in the wafer flow have a dashed outline and a **3D** tag. It is a wafer like the others:
+A device defined as a **3D window** executes the same process deck (cells, factors, variants, and `mask` cards) in 3D using `process3d`. In the DOE panel it carries a **(3D)** tag, and its wafer-flow nodes appear with a dashed border and a **3D** badge:
 
-- **Nodes per cell**, cached the same way. A 3D node keeps `<cell>.vtu`, which **Show the structure** opens in the dock's 3D view, and `<cell>.p3d.npz`, the exact 3D state. Its key adds the process3d sources, the window and the GDS file, so moving the window runs the 3D nodes again and nothing else.
-- **Restarts at splits.** A branch continues from its parent node's saved state (`structure infile=`). A restarted 3D run matches a straight one exactly.
-- **Electrical tests.** The device's Genius file works as in 2D (physics, `CONTACT` and `test` cards, the Electrical view's forms). The 3D step meshes the final structure for Genius (process3d.device). Contacts come from the window's GDS labels: a label on `CONTACT` names its contact opening, a label on another mask (the gate label on `POLY`) names that conductor, and `body` is the silicon bottom. Each test card then runs as a Genius run on that mesh. **3D mesh…** on the device's row of the Electrical view sets the mesh: elements (prism or hybrid), silicon depth, spacing above the surface and its growth, a crop of the window, and the drawn width. The settings are saved as `"mesh3d"` and `"width_um"` in `layout/devices.json`.
-- **Results.** A 3D device's currents are those of the whole device. With `width_um` set, the Results table divides them by it, so 3D and 2D devices compare per µm. The physics card's `contact_res` (Ω·µm) also becomes Ω per contact.
+- **Per-cell caching:** each 3D node saves `<cell>.vtu` (opened in the Viewer's WebGL2 3D mode via **Show the structure**) and `<cell>.p3d.npz` (the exact 3D state). Its cache key includes the `process3d` sources, window coordinates, and GDS file, so moving a 3D window re-runs only the 3D nodes.
+- **Exact restarts:** downstream branches restart from their parent's saved 3D state (`structure infile=`) and match uninterrupted 3D runs identically.
+- **3D electrical tests:** the same `physics`, `CONTACT`, and `test` cards apply. The electrical step builds a 3D device mesh (`process3d.device`), placing contacts from GDS labels inside the window (a label on `CONTACT` selects its contact opening; a label on another mask such as `POLY` selects that conductor; `body` contacts the silicon bottom). Click **3D mesh…** on the device's row in the **Electrical** view to configure element type (`prism` or `hybrid`), silicon depth, vertical spacing and growth ratio, X/Z crop bounds, and drawn width (`width_um`); settings are stored under `"mesh3d"` and `"width_um"` in `layout/devices.json`.
+- **Width normalization:** a 3D Genius solve computes total device current. When `width_um` is set, the Results table divides currents and conductances by `width_um` so 3D and 2D devices compare directly per µm, and `contact_res` (in $\Omega\cdot\mu\text{m}$) is converted into $\Omega$ per contact. If `width_um` is omitted, per-µm current and $g_m$ columns are left blank in the Results table.
 
-**Cost.** One 3D process run takes minutes for a small window and hours for a whole transistor with a fine grid at the active edges. Each 3D Genius run takes up to a few GB of memory, and an Id–Vg on a full device takes from under an hour (cropped, coarser spacing) to several hours. So 3D runs and the tests of 3D devices go one at a time, unless you raise **3D jobs, all decks** in the DOE panel. Keep 3D windows small, and turn on only the 3D devices you need in the DOE panel. The shipped `ucbcmos161_3d` example has a full 3D window, `nmos_2x2_3d`, which is off by default: running it takes hours. `rit_finfet10nm` is small enough to run in 3D by default.
+**Compute cost:** a 3D process run takes minutes on a small window and hours on a full transistor with fine active-edge spacing. A 3D Genius run can use several gigabytes of memory and take from under an hour (cropped, coarser vertical grid) to several hours for an $I_D$–$V_G$ sweep. For this reason, **3D jobs, all decks** defaults to `1`. Keep 3D windows as compact as possible and enable only the 3D devices you need. In `ucbcmos161_3d`, the full 3D window `nmos_2x2_3d` is off by default; `rit_finfet10nm` is small enough to run in 3D by default.
 
-**Fins and metal gates.** Thin fins need a mesh that keeps the vertical walls exact. In **3D mesh…**, set **Levels follow the surface** to *no*, name the fin mask in **Active silicon mask**, and use about 0.5 nm for **Spacing at the silicon surface**. `"half_z": true` in `devices.json` simulates half of a symmetric fin, and the Results table still gives the current of the whole device. A tungsten gate becomes a metal electrode with the `WorkFunction=` of its `CONTACT` card.
+**Fins and metal gates:** vertical fin walls require flat height levels rather than surface-conforming grids. In **3D mesh…**, set **Levels follow the surface** to `no`, name your fin mask in **Active silicon mask**, and set **Spacing at the silicon surface (µm)** to roughly `0.0005` (0.5 nm). Setting `"half_z": true` in `devices.json` simulates half of a symmetric fin while the Results table automatically doubles currents before normalizing so full-device per-µm numbers are reported. A tungsten gate becomes a metal electrode using the `WorkFunction=` from its `CONTACT` card.
 
-For the 3D-only cards, a worked nanosheet and mesh settings, see [3D Devices](process-3d.md).
+For 3D-only process cards, a worked nanosheet example, and detailed mesh tuning, see [3D Devices](process-3d.md).
 
 ## 2.5D wafers (experimental)
 
 !!! warning "Experimental"
     2.5D extrusion and joined-cut 3D device simulation are **experimental**. Verify generated 3D meshes, contact placement, and width normalization carefully against reference 2D or measured data.
 
-A **2.5D device** extrudes a 2D cut of a cell into a 3D device mesh (uniformly, or shaped across the width by orthogonal 2D width cuts), which its Genius tests then run on. It costs one (or a few) 2D process runs and an extrusion, instead of a 3D process run: minutes, not hours. With width cuts, it is how the narrow-width effects of a transistor (the LOCOS bird's beak under the gate edge, the channel stop, the poly running out over the field oxide) get into its electrical results.
+A **2.5D device** extrudes a 2D channel cut into a 3D device mesh (either uniformly or shaped across the width by orthogonal 2D width cuts) and runs Genius tests on that 3D mesh. Because it requires only one to three 2D SUPREM-IV runs plus an extrusion step, it runs in minutes instead of hours while capturing narrow-width effects such as LOCOS bird's beak encroachment under the gate edge, channel-stop doping, and polysilicon overhang onto field oxide.
 
-- **Base cut.** The 2D cut along the channel: source, gate, drain. Its device mesh is extruded across the width, and its contacts (from its GDS labels, as in 2D) are the device's.
-- **Width cuts (optional).** Leave empty for uniform extrusion of the base cut across half of `width_um`. Otherwise, add 2D cuts across the base cut, at right angles to it, from the middle of the channel out past the active edge: one through the gate, one through the source/drain. Where it applies, each changes the base cut across the width as it changes itself from where it crosses the base cut: its oxide is carved into the silicon where its own silicon surface has dropped (the LOCOS bird's beak; nm differences between the two process runs are ignored), and the base cut's doping follows its doping (a source/drain that ends at the active edge falls off, the field implant is added). So the middle of the channel, Z = 0, is exactly the 2D device of the base cut.
+- **Base cut:** the 2D cut along the channel (source, gate, drain). Its device mesh is extruded across Z, and its GDS labels define the device's contacts.
+- **Width cuts (optional):** leave unchecked for uniform extrusion across half of `width_um`. Otherwise, add orthogonal 2D cuts running from the channel center (`Z = 0`) past the active edge (typically one through the gate and one through source/drain). Where each width cut applies, it modifies the extruded base cut relative to its own profile at the crossing point: oxide is carved into silicon wherever the width cut's silicon surface drops (ignoring nanometer-scale differences between the two 2D process runs), and doping scales or blends across Z to capture S/D falloff and field implants. The channel center (`Z = 0`) remains identical to the 2D base cut.
 
-**How placement and Z-meshing work:**
+**Placement and Z-meshing:**
 
-- **Symmetry & span:** Z = 0 is the base cut (center of the channel, mirror-symmetric), the active edge sits at `width_um / 2`, and the 3D mesh extends to the end of the shortest width cut.
-- **Automatic cut matching:** Along the base cut, each width cut applies wherever the layout masks across Z match that cut's own masks best — so a gate width cut covers the poly span, an S/D width cut covers both sides out to the active edge, and unmatched field-oxide ends extrude unchanged.
-- **Z-plane spacing:** Z planes cluster where the width cuts' silicon surface drops (bird's beak tips, STI edges) and stay coarse in the flat channel center and under thick field oxide, with a plane placed where S/D contacts end across the width.
-- **Overrides:** The Devices dialog previews the matched ranges; **2.5D mesh…** in the Electrical view lets you override cut X ranges, Z spacing, doping blend, oxide carving, crop, and depth (saved under `"extrude"` in `layout/devices.json`).
+- **Symmetry and span:** `Z = 0` is the mirror-symmetric channel center on the base cut, the active edge sits at `width_um / 2` (unless overridden by **Active edge at Z**), and the 3D mesh extends to the end of the shortest width cut.
+- **Automatic cut matching:** along the base cut, each width cut applies wherever the layout masks across Z best match that width cut's own masks: a gate width cut covers the poly span, an S/D width cut covers the source and drain regions out to the active edge, and unmatched field-oxide regions extrude unchanged.
+- **Z-plane clustering:** Z planes cluster automatically where the width cuts' silicon surface drops (bird's beak tips, STI edges) and stay coarse in the flat channel center and under thick field oxide, with a plane placed where S/D contacts terminate across Z.
+- **Overrides:** the **Devices…** dialog previews the matched X ranges. Click **2.5D mesh…** in the **Electrical** view to override cut X ranges, Z spacing (`dy_step`, `dz_max`), oxide carving (`recess`, `carve`), doping blend mode (`scale`, `max`, `add`, `replace`), X crop, and silicon depth (saved under `"extrude"` in `layout/devices.json`).
 
 **How it runs in Wafer Fab:**
 
-- **Wafers & assembly:** A 2.5D wafer shares process nodes with its base cut, while its width cuts run as separate input wafers (dotted outlines, no tests). Below the cells, **⊕ 2.5D assembly** runs the `regrid device` handoff for each cut, exports them, and extrudes the 3D mesh (**Show the structure** opens it in the 3D Viewer).
-- **Caching:** Moving a width cut re-runs its assembly and tests; its own 2D process re-runs only if it now crosses different masks.
-- **Electrical tests & normalization:** Tests run on the joined 3D mesh one at a time. The Genius file works just like 2D, except the gate contact must sit on poly (`physics poly_depletion=on`). Because the mesh models half the device, the Results table divides currents by `width_um / 2` to report per-µm values.
+- **Wafers and assembly:** a 2.5D wafer shares process nodes with its base cut, while its width cuts run as dotted-outline input wafers (with no tests of their own). Below the process cells, the **⊕ 2.5D assembly** row runs `regrid device` on each cut, exports them, and extrudes the joined 3D mesh (**Show the structure** opens it in the 3D Viewer).
+- **Caching:** moving a width cut re-runs assembly and electrical tests; the width cut's 2D process re-runs only if it crosses different masks.
+- **Electrical tests and normalization:** Genius tests run on the joined 3D mesh under the **3D jobs, all decks** limit. The Genius file works just like 2D, except the gate contact must sit on polysilicon (`physics poly_depletion=on`). Because the half-width mesh models `width_um / 2`, the Results table divides currents by `width_um / 2` to report per-µm values.
 
-The shipped `ucbcmos161_3d` example has a 2.5D device, `nmos_2x2_25d`: its channel cut joined with the gate and S/D width cuts. It is off by default; turn it on under **Devices** in the DOE panel. Its current at high gate voltage is plausible (about three quarters of the 2D transistor's per drawn width), but its threshold is 0.16 V too low, because the mesh is too coarse across the bird's beak: see [Known limitations](troubleshooting.md).
+The shipped `ucbcmos161_3d` example includes a 2.5D device (`nmos_2x2_25d`, off by default; enable it under **Devices (mask sets)**). Its high-gate-bias current is plausible (about three-quarters of the 2D transistor per drawn width), while its threshold sits 0.16 V too low due to coarse meshing across the bird's beak (see [Known limitations](troubleshooting.md)).
 
 ## Results table
 
-**Results** (beside Cells and Deck file) shows one row per wafer:
+Click **Results** in the Process recipe header to view a summary table with one row per wafer:
 
-- **DOE:** its device (its mask set), factor levels and cell variants;
-- **Deck checks:** every `#| @check` and scalar `#| @measure` note of the deck that applies to the wafer's device, such as gate and field oxide thickness, well doping and junction depth, or a transfer metric with its scale factor and unit (the same values as the project report's scorecard);
-- **Electrical:** the standard results of the wafer's Genius tests: VT, VT by linear extrapolation, Idlin (the low-VDS current at the top gate voltage), Idsat (Ion at the high VDS), Ioff, gm max, SS, DIBL and BVDSS, each where a test gives it. Currents and conductances are per µm of width.
+- **Wafer & DOE:** wafer number, status, device (mask set), factor levels, and cell variants.
+- **Deck checks:** every `#| @check` and scalar `#| @measure` directive in the deck that applies to the wafer's device (oxide thickness, sheet resistance, junction depth, doping, or transfer metrics with scale factors and units), matching the scorecard values in HTML reports.
+- **Electrical:** standard extracted metrics from Genius tests, shown whenever a wafer produces them: MOSFET (`VT`, `VT lin`, `Idlin`, `Idsat`, `Ioff`, `gm max`, `SS`, `DIBL`, `BVDSS`), C–V (`C max`, `C min`, `V mg`, `V inv`), diode (`Vf`, `n`, `If max`, `Ir`, `Vbr`), and BJT (`β max`, `NF`, `NE`, `VA`). Currents and conductances are normalized per µm of width.
 
-A wafer's files are found in the run folders of its nodes, the last cell first. A dash marks a check of another device, and … one not measured yet (point at it for the reason, such as a cell that has not run). **Download CSV** saves the table; **⟳ Refresh** measures again, and the table refreshes by itself when a run ends. Add a column with **+ Add step → Extract measurement** (which writes a `#| @check` / `#| @measure` card).
+Wafer files are resolved across the wafer's cached node folders, last cell first. A dash marks a check that does not apply to that wafer's device, and an ellipsis (`…`) marks a value not yet measured (hover over it to see why, such as an unrun cell). Use **+ Extract** to append a new `#| @check` or `#| @measure` column via the Extract wizard, **⟳ Refresh** to re-read results (the table refreshes automatically when a run completes), **📄 HTML Report** to build the project report, and **Download CSV** to export the table.
 
 ## HTML reports
 
-Click **📄 Report** (or **📄 HTML Report** in the Results view) to generate a self-contained HTML engineering report directly from Wafer Fab, including partial runs. Use **+ Add step → Report item** to insert `#| @structure`, `#| @layout`, `#| @models`, and `#| @curve` directives without editing raw syntax. All directives: [Project Reports](reports.md).
+Click **📄 Report** in the top bar (or **📄 HTML Report** in the **Results** view) to build a self-contained HTML engineering report saved to `runs/fab/report.html` and opened in a new browser tab. Partial runs are supported: finished checkpoints render their figures and values while unrun cells appear as clean placeholders. Use **+ Add step → Report item** to insert `#| @structure`, `#| @profile`, `#| @point`, `#| @value`, `#| @image`, `#| @factor`, and `#|` Markdown notes without typing syntax by hand; project-wide directives such as `#| @step`, `#| @layout`, `#| @models`, `#| @curve`, and `#| @trend` are written directly in the deck. See [Project Reports](reports.md) for the full directive reference.
 
 ## Comparing wafers
 
-Ctrl+click nodes in the wafer flow to pick them (they get an orange ring), or use **Pick this node** in the node panel. **Compare** opens the first picked structure in the dock with a vertical cut through its middle, and the profile of that cut draws the same line through every other picked structure, one colour per wafer. **Compare all at this cell** does the same for every node of the selected node's row. Wafers that have not run are left out. Each wafer is named by its numbers and the choices that tell it from the others, for example `W4 dose=2e13 anneal skip`.
+To compare multiple wafers side by side or along a shared 1D cut:
 
-In the profile, the cut moves through all the structures at once. The **depth from the silicon surface** axis lines up wafers whose films differ. **Save CSV** writes one block of rows per structure. The same comparison works in the Viewer on its own: in a profile's **Compare structures** section, **Add structure…** adds any 2D structure file.
+1. Ctrl+click (or Shift+click) two or more nodes in the wafer flow to pick them (picked nodes get an orange outline), or select a node and click **Pick this node** in the Node panel's **Compare wafers** section.
+2. Click **Show N structures** (or **Show all N structures** for every node on the selected row) to open their 2D structures side by side in the docked Viewer with colour-coded headers.
+3. Click **Compare N (1D cut)** (or **Compare all N (1D cut)**) to open the first picked structure in the dock with a vertical cut through its center and overlay the same line cut through every other picked structure in distinct colours.
+
+Unfinished wafers are skipped automatically. Each compared wafer is labelled by its wafer number and the DOE choices that distinguish it from the others, for example `W4 (dose=2e13, anneal=skip)`.
+
+Dragging the cut line or moving the position slider updates every compared structure simultaneously. Enable **depth from the silicon surface** to align profiles across wafers with different top film thicknesses, and click **Save CSV** to export one block of rows per structure. The same comparison works standalone in the Structure Viewer via **Compare structures → Add structure…** inside any profile pane.
 
 ## Settings
 
-**Settings…** (DOE panel, Design section) sets the SUPREM-IV options and run limits that every run of this server uses, and shows which SUPREM-IV, Genius and projects folder are in use. See [Settings & Advanced Options](reference/settings.md).
+Click **Settings…** in the DOE panel's **Design** section to configure global SUPREM-IV options and run limits shared by every run on this server, and to inspect the active paths for SUPREM-IV, Genius, and your projects folder. See [Settings & Advanced Options](reference/settings.md).
 
-The server keeps running while wafers run, even with no Wafer Fab window open. Stopping the server stops its runs.
+The local server continues running active wafer jobs even after you close the Wafer Fab browser tab; stopping the server terminates active runs.

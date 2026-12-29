@@ -46,5 +46,5 @@ nav:
   - Reference:
       - SUPREM-IV Command Reference: reference/commands.md
       - Settings & Advanced Options: reference/settings.md
-      - Appendix — Direct Simulator Invocation: reference/cli-appendix.md
+      - "Appendix: Direct Simulator Invocation": reference/cli-appendix.md
       - Licenses & Developer Notes: reference/licenses.md

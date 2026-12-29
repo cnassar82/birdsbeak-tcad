@@ -2,16 +2,18 @@
 
 ![Bird's Beak TCAD](images/birdsbeak-logo.svg)
 
-**Bird's Beak TCAD** is an open-source semiconductor process and device simulation suite. Its main interface is **Bird's Beak TCAD Wafer Fab** (`tcad-fab`), a browser GUI that connects a 64-bit **SUPREM-IV** process simulator, the **Genius** finite-volume device simulator, and experimental **2.5D** extrusion and **3D** `process3d` flows.
+**Bird's Beak TCAD** is an open-source semiconductor process and device simulation suite. You drive the entire flow from **Bird's Beak TCAD Wafer Fab** (`tcad-fab`), a browser interface that couples a 64-bit **SUPREM-IV** process simulator, the **Genius** finite-volume device simulator, and experimental **2.5D** extrusion and **3D** `process3d` flows.
+
+This manual covers installation, interactive deck authoring, process and device physics, meshing practices, validation benchmarks, and the full SUPREM-IV command reference.
 
 ## What You Can Do
 
-- Build 1D and 2D fabrication decks with interactive **Process Wizards** and cell-by-cell or full-file editing inside **Wafer Fab (`tcad-fab`)**.
-- Draw the masks in the **layout editor**, or bring your own GDSII file. Define the technology once in a single **mask-driven process deck** (`process.in`) linked to that layout, then simulate 1D points, 2D cuts, **2.5D extruded/joined devices *(experimental)***, and **3D windows *(experimental)*** from that one file.
-- Simulate CMOS, bipolar, diode, and thin-film processes: thermal oxidation and LOCOS, analytical (Gaussian, Pearson, dual-Pearson) and Monte Carlo BCA ion implants with damage, amorphization and solid-phase regrowth, furnace ramps and gas flows, solid-source predeposition, transient-enhanced diffusion, deposition, etching, CMP, and salicide, plus experimental `five.stream` pair diffusion and `eta` diffuse-interface oxidation.
-- Run multi-factor **Design of Experiments (DOE)** studies on a live **wafer-flow split tree** with per-node caching and restarts at splits, running wafers and electrical tests in **parallel across multiple CPU cores** (**Workers** per deck and a shared cross-deck limit).
-- Inspect every process checkpoint in the docked 2D/3D **Viewer** (`.str`, `.vtu`, TIF) with current and E-field vector overlays, compare wafers side by side or against measured SRP profiles, check extracted electrical metrics in the **Results** table (with CSV export), and generate self-contained **HTML reports** right from Wafer Fab.
-- Assign electrical contacts from GDS labels, configure calibrated device physics (**IALM** inversion-layer mobility, **van Dort** quantum-mechanical correction, dual-poly gate work functions), and run $I_D$–$V_{GS}$, $I_D$–$V_{DS}$, $BV_{DSS}$, quasi-static $C$–$V$, P–N diode, Gummel, and $I_C$–$V_{CE}$ sweeps in **Genius**.
+- **Author process flows interactively:** Build 1D and 2D fabrication decks in **Wafer Fab (`tcad-fab`)** using **Process Wizards**, structured cell-by-cell editing (**Cells**), or full-file editing (**Deck file**).
+- **Define a technology once from a GDSII layout:** Draw masks in the built-in **layout editor** or import an existing GDSII file. Link a single **mask-driven process deck** (`process.in`) to that layout, then simulate 1D monitor columns, 2D transistor cross-sections, **2.5D extruded/joined devices *(experimental)***, and **3D layout windows *(experimental)*** from the same recipe.
+- **Model end-to-end wafer fabrication:** Simulate CMOS, bipolar, diode, and thin-film flows, including thermal oxidation and LOCOS, analytical (Gaussian, Pearson, dual-Pearson) and Monte Carlo BCA ion implants with damage, amorphization, and solid-phase epitaxial regrowth (SPER), furnace ramps and gas flows, solid-source predeposition, transient-enhanced diffusion (TED), deposition, etching, CMP, and titanium salicide, plus experimental `five.stream` pair diffusion and `eta` diffuse-interface oxidation.
+- **Run parallel Design of Experiments (DOE) studies:** Sweep process factors, cell variants, and layout devices on a live **wafer-flow split tree**. Wafer Fab caches every node, restarts cleanly at splits, and runs SUPREM-IV segments and Genius electrical tests across multiple CPU cores using per-deck **Workers** and a shared cross-deck core limit.
+- **Inspect structures, curves, and reports in one place:** View `.str`, `.vtu`, and TIF checkpoints in the docked 2D/3D **Viewer** with current-density and electric-field vector overlays, compare wafers side by side or against measured SRP profiles, export extracted metrics from the **Results** table as CSV, and build self-contained **HTML reports** directly from Wafer Fab.
+- **Characterize devices in Genius:** Assign electrodes from GDS text labels, configure calibrated device physics (**IALM** inversion-layer mobility, **van Dort** quantum-mechanical correction, density-gradient `quantum` transport, dual-poly gate work functions), and run $I_D$–$V_{GS}$, $I_D$–$V_{DS}$, $BV_{DSS}$, quasi-static $C$–$V$, P–N diode, Gummel, and $I_C$–$V_{CE}$ sweeps.
 
 ## Suite Architecture
 
@@ -34,7 +36,7 @@
 
 ## Where to Start
 
-1. Install Bird's Beak TCAD via Docker, WSL2, or `./install.sh` — see [Installation](installation.md).
-2. Follow [Getting Started](getting-started.md) to build and run a first transistor, grow a LOCOS field oxide, and run a full CMOS example project.
-3. Read the [Wafer Fab (`tcad-fab`) Guide](wafer-fab.md) for the layout editor, DOE split trees, parallel workers, and experimental 2.5D/3D workflows.
-4. See [Choosing Process Models](model-selection.md) for high-level trade-offs across implant, diffusion, and oxidation models, and explore the shipped benchmarks in [Example Flows](examples.md).
+1. **Install the suite** via Docker, Windows WSL2, or `./install.sh`: see [Installation](installation.md).
+2. **Run your first simulations** by building a starter NMOS transistor, growing a LOCOS bird's beak, and running a measured CMOS benchmark: see [Getting Started](getting-started.md).
+3. **Learn the Wafer Fab workspace** (layout editor, DOE split trees, parallel workers, docked Viewer, and experimental 2.5D/3D flows): see the [Wafer Fab (`tcad-fab`) Guide](wafer-fab.md).
+4. **Pick the right physics and mesh** for your technology: see [Choosing Process Models](model-selection.md) for trade-offs across implant, diffusion, and oxidation models, and browse the shipped benchmarks in [Example Flows](examples.md).

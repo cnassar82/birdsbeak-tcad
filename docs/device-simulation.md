@@ -1,120 +1,168 @@
 # Device Simulation (Genius)
 
-After SUPREM-IV produces a device's final 2D structure (or after a 2.5D/3D mesh is assembled in Wafer Fab), Bird's Beak TCAD converts the mesh and active doping to a Genius structure, places the electrodes, writes the physical models, runs the electrical tests in Genius (in parallel across **Workers** in **Wafer Fab**), and extracts standard MOSFET, capacitor, and bipolar parameters. In a mask deck, all of this lives in one Genius input file per device, `genius/<device>.inp`, editable in Wafer Fab's **Electrical** view (syntax in [Device Genius Files](#device-genius-files)).
+Process simulation gives you geometry and active doping; device simulation turns them into electrical characteristics. After SUPREM-IV writes a device's final 2D structure (or after Wafer Fab builds a 2.5D or 3D mesh), Bird's Beak TCAD generates a dedicated device mesh, maps electrodes onto the structure, writes the physical models, runs the electrical tests in Genius, and extracts standard MOSFET, capacitor, diode, and bipolar parameters into JSON tables.
+
+In a mask deck, each device's electrical setup lives in a single Genius input file, `genius/<device>.inp`, which you can edit directly or through forms in Wafer Fab's **Electrical** view (see [Device Genius Files](#device-genius-files)).
 
 ## The device mesh
 
-Genius does not solve on the process mesh. After the last process step the Wafer Fab runs `regrid device`, which writes a separate device copy, `study-device-mesh.str`; the process result itself is still saved as `study-device.str`. The device copy changes only the mesh:
+Genius does not solve directly on the process mesh. After the last process step of a 1D or 2D wafer, Wafer Fab runs `regrid device` in a short handoff step and writes a separate device copy, `study-device-mesh.str`, while keeping the original process result as `study-device.str`. The device mesh leaves the physics and geometry intact and changes only the triangulation:
 
-- every boundary and interface vertex is kept, so the geometry and contacts stay exactly as the process left them;
-- the doping is transferred with its inventory conserved;
-- thin gate dielectrics are layered;
-- the silicon under them gets a structured layer of right-angled cells, with a first row 1 nm deep, spacings growing by 1.3 and a total depth of 25 nm. This goes under poly and metal gates on up to 0.1 µm of oxide (**Device mesh: thickest gate oxide** in **Settings**), and on for 25 nm past the gate's edges, where the current leaves the channel;
-- a poly gate gets the same rows on its side of the oxide, which resolve its depletion layer (`poly_depletion=on`).
+- Every boundary and interface vertex is preserved, so layer geometry and contact locations stay exactly as the process left them.
+- Doping fields are transferred with total dose conserved.
+- Thin gate dielectrics are layered cleanly across their thickness.
+- Silicon under thin gate dielectrics receives a structured layer of right-angled cells: the first row sits 1 nm below the interface (`surf.first=0.001` µm), row spacings grow by a factor of 1.3, and the layer extends 25 nm deep (`surf.depth=0.025` µm, or up to twice the local oxide thickness, capped at 0.25 µm, for thicker oxides). This structured layer applies under polysilicon and metal gates (aluminum, titanium, titanium silicide, and molybdenum) on oxide or oxynitride up to 0.1 µm thick (**Device mesh: thickest gate oxide (µm)** in **Settings…**, environment variable `SUPREM4_DEVICE_GATE_OXIDE_MAX_UM`), and continues 25 nm laterally past the gate edges where current spreads into the source and drain.
+- Polysilicon gates receive matching structured rows on the gate side of the dielectric to resolve gate depletion when `poly_depletion=on`.
 
-The process mesh is sized for dopants: its first row under the gate is 2–6 nm deep, with obtuse cells in the current path. On it, one 0.4 µm NMOS of fixed doping gave a linear transconductance that spread by a factor of 2.6 across meshes. On the device mesh the spread is 2 %, and halving the first row moves it by about 1 %. If the device mesh cannot be built, SUPREM says so in the run log and Genius uses the process mesh.
+Process meshes are sized for dopant diffusion: their first silicon row under the gate is typically 2 to 6 nm thick, often with obtuse triangles in the channel. On raw process meshes, a 0.4 µm NMOS with fixed doping showed a 2.6× spread in linear transconductance across meshes. On the structured device mesh, that spread drops to 2 %, and halving the first row to 0.5 nm shifts transconductance by about 1 %. If `regrid device` cannot build a valid device mesh, SUPREM-IV reports why in the run log and Genius falls back to `study-device.str`.
 
-`regrid device` can also be used in a deck (see [Process Modeling](process-modeling.md) and [Meshing Strategy & Best Practices](meshing.md)). `surf.first` and `surf.depth` set the layer, and `dpsi=` (V) also refines junctions by the equilibrium potential.
+You can also call `regrid device` directly in a SUPREM-IV deck when exporting standalone structures (see [Process Modeling](process-modeling.md) and [Meshing Strategy & Best Practices](meshing.md)). Its optional parameters are `surf.first` (first-row depth, µm, default `0.001`), `surf.depth` (structured-layer depth, µm, default `0.025`), and `dpsi` (equilibrium-potential refinement step across junctions, V, default `0` = off).
 
 ## Electrodes
 
-- **From GDS labels.** `CONTACT Type=OhmicContact ID=source` puts the electrode `source` on the conductor (aluminum, silicide, poly or molybdenum) under the GDS text label `source` in the device's cut. `Label=` names another label; `Label=backside` puts the electrode on the wafer backside; `Label=a+b` wires the conductors under several labels to one electrode (Kelvin force and sense fingers, `decks/rit_siog_tft`); `Material=` picks one conductor when several lie under a label.
-- **Gates.** A `GateContact` needs `WorkFunction=` (eV): 4.17 for n⁺ poly, 5.29 for p⁺ poly, 4.10 for aluminum, 4.6 for sputtered molybdenum. With `physics poly_depletion=on` the poly gate stays a doped semiconductor (Genius PolySi), so gate depletion follows the simulated poly doping (capped by `poly_active_max`).
-- **Contact resistance.** `physics contact_res=` (Ω·µm) adds a series resistance to every ohmic contact, for example the measured extrinsic resistance of UCB CMOS161.
-- **Placing contacts in Wafer Fab.** Use **Layout…** to add or move GDS text labels on your masks, or **Electrical → + Contact…** to add `CONTACT` cards (including `Label=backside` and `Label=internal` for 1D structures) directly to `genius/<device>.inp`.
+Bird's Beak TCAD places Genius electrodes from `CONTACT` cards in the device file so the same test setup works across gate lengths and process variations without hard-coded coordinates:
+
+- **From GDS labels (2D and 3D).** `CONTACT Type=OhmicContact ID=source` places electrode `source` on the conductor (polysilicon, aluminum, titanium, silicide `TiSi2`, or molybdenum) lying under the GDS text label `source` in the device's cut or 3D window. Touching conductors merge into one electrode. Use `Label=` when the GDS label differs from `ID`, or `Label=a+b` to tie conductors under multiple labels into a single electrode (for example Kelvin force and sense fingers in `decks/rit_siog_tft`). Use `Material=` (`poly`, `aluminum`, `titanium`, `tisi2`, or `molybdenum`) only when multiple distinct conductors lie under the same label.
+- **Geometry-based placement (1D and backside).** `Label=backside` contacts the bottom of the silicon substrate. `Label=top` (or `Label=topside`) contacts the top conductor, silicon, or bare gate oxide (commonly used in 1D MOS capacitors, diodes, and BJTs; `Material=` may also be supplied). In 1D bipolar structures, `Label=internal` (`Type=OhmicContact` only) places a majority-carrier-only base contact on the buried base layer, auto-detected at the base peak unless you specify `Depth=` (µm below the silicon surface) or `Y=` (absolute Y coordinate in µm), with `Side=both|left|right` (default `both`).
+- **Gates and poly depletion.** A `GateContact` requires `WorkFunction=` in eV (accepted range 2.0 to 7.0 eV). Typical values are 4.17 eV for n⁺ poly, 5.29 eV for p⁺ poly, 4.10 eV for aluminum, and 4.6 eV for sputtered molybdenum. With `physics poly_depletion=on`, polysilicon stays a doped semiconductor (Genius `PolySi`, always solved with Fermi-Dirac statistics and Slotboom/Klaassen bandgap narrowing) and the gate electrode becomes an ohmic contact on the conductor above it (or on the poly surface), so gate depletion follows the simulated poly doping (optionally capped by `poly_active_max`).
+- **Series contact resistance.** `physics contact_res=` (Ω·µm) adds a lumped series resistance to each ohmic region contact (for example source and drain; boundary contacts such as `Label=backside` keep `Res=0`). In 3D devices with `width_um` set, Wafer Fab converts Ω·µm to Ω per contact using the simulated width. Use it to include measured extrinsic contact and access resistance, as in `decks/ucbcmos161`.
+- **Placing contacts in Wafer Fab.** Click **Layout…** to add or move GDS text labels on your masks, or open **Electrical → + Contact…** to insert `CONTACT` cards (including `Label=top`, `Label=backside`, `Label=internal`, and `Label=a+b`) directly into `genius/<device>.inp`.
 
 ## Physical Models
 
-The `physics` card stands in for the Genius `BOUNDARY`, `PMI` and `MODEL` cards of every region and interface of the exported mesh:
+The `physics` card generates the Genius `BOUNDARY`, `PMI`, and `MODEL` cards for every semiconductor region and semiconductor/insulator interface of the exported mesh:
 
-| Option | Meaning |
-|---|---|
-| `mobility=` | `IALM` (inversion and accumulation layer mobility: Klaassen bulk, Lucent surface phonon and roughness, interface Coulomb scattering; published parameters, with one charge per process: `nint=`), `Lucent`, `Philips`, `Lombardi`, `HP`, `Constant`, or the Genius default |
-| `vandort=on` | van Dort quantum correction of the inversion layer (with the corrected $\Delta E_g/2$ band-gap split) |
-| `qf=` | fixed charge on every Si/insulator interface, cm⁻² |
-| `dit=` | interface traps, cm⁻² eV⁻¹, uniform over the gap (acceptor-like above midgap, donor-like below) on every Si/insulator interface |
-| `nint=` | interface charge that scatters the channel carriers in `IALM`, cm⁻² (Genius's `NINT`). It lowers the mobility and leaves the threshold alone. It belongs to the process, so use one value for its NMOS and PMOS. Not set: Genius's default; 0: no such scattering |
-| `fermi=on` | Fermi–Dirac instead of Boltzmann statistics |
-| `poly_depletion`, `poly_active_max` | semiconducting poly gate and its active-doping cap, cm⁻³ |
-| `contact_res` | series resistance on the ohmic contacts, Ω·µm |
-| `quantum=on`, `holes` | density-gradient quantum correction for electrons (`on`) or holes (`holes`, for a PMOS) in silicon (Genius `QDDM`), for thin fins and films where both surfaces confine the carriers. Replaces `vandort`. Used and checked in 3D; the 2D deck is written but not validated |
-| `bbt=` | band-to-band tunneling (gate-induced drain leakage). `local`: from the field alone, $G = A F^{P} e^{-B/F}$. `hurkx`: the same times Hurkx's carrier factor, which can lower the leakage by 100×. Set `A.BTBT`, `B.BTBT` and `P.BTBT` with a `PMI … Type=Band` card (`decks/rit_finfet10nm/genius/finfet.inp`) |
-| `damping` | Newton damping scheme |
+| Option | Default | Meaning and valid values |
+|---|---|---|
+| `mobility=` | `default` | Silicon mobility model: `IALM` (calibrated inversion/accumulation layer model: Klaassen bulk, Darwish/Lucent surface phonon and roughness, Mujtaba interface Coulomb scattering, and Canali high-field saturation), `Lucent`, `Philips`, `Lombardi`, `HP`, `Constant`, or `default` (Genius's built-in default). |
+| `qf=` | `0` | Fixed interface charge on every semiconductor/insulator interface (Si and PolySi with oxide, nitride, or oxynitride), in cm⁻² (range $-10^{14}$ to $10^{14}$). Always written explicitly, even when 0, because Genius's own default is $+10^{10}$ cm⁻². |
+| `dit=` | `0` | Uniform interface trap density across the 1.12 eV silicon bandgap, in cm⁻² eV⁻¹ (range $0$ to $10^{14}$), discretized as 12 Genius interface trap levels on every Si/insulator interface (acceptor-like above midgap, donor-like below midgap, neutral at midgap). |
+| `nint=` | unset (`2e11`) | Interface charge density that scatters channel carriers in `IALM`, in cm⁻² (Genius `NINT`, range $0$ to $10^{14}$; requires `mobility=IALM`). Lowers channel mobility without shifting $V_T$. Belongs to the process, so use one value for both NMOS and PMOS. Omitted: Genius's default (`2e11`); `0`: disable interface Coulomb scattering. |
+| `fermi=` | `off` | `on` enables Fermi-Dirac statistics in silicon; `off` uses Boltzmann statistics. (`PolySi` gates always use `Fermi=true`.) |
+| `damping=` | `on` | Newton potential damping in the generated `METHOD` card: `on` writes `MaxIteration=80 Damping=Potential`; `off` writes `MaxIt=30`. |
+| `poly_depletion=` | `off` | `on` keeps polysilicon gates as doped `PolySi` semiconductor regions instead of ideal metal electrodes. |
+| `poly_active_max=` | `0` | Cap on electrically active polysilicon doping when `poly_depletion=on`, in cm⁻³ (range $0$ to $10^{22}$; `0` = uncapped SUPREM-IV active doping). |
+| `vandort=` | `off` | `on` enables van Dort (1994) quantum-confinement bandgap widening in the inversion layer (via `GENIUS_VANDORT=1`), splitting $\Delta E_g$ symmetrically across $E_c$ ($+\Delta E_g/2$) and $E_v$ ($-\Delta E_g/2$). Automatically bypassed when `quantum=` is active. |
+| `quantum=` | `off` | Density-gradient quantum correction in silicon (switches `METHOD` to `QDDM` and replaces `vandort`): `on` for electrons (`DG.Elec=true`, NMOS), `holes` for holes (`DG.Hole=true`, PMOS). Intended for thin fins and films where multiple surfaces confine carriers. Validated in 3D; the 2D deck is generated but not yet validated. |
+| `bbt=` | `off` | Band-to-band tunneling (for gate-induced drain leakage): `local` uses the electric field alone, while `hurkx` multiplies by Hurkx's carrier occupation factor (which ensures zero net tunneling at equilibrium and can lower leakage by 100×). Genius evaluates $G = (A_{\text{BTBT}}/\sqrt{E_g})\, F^2 (F/(1\,\text{V/cm}))^{P_{\text{BTBT}}-2} \exp(-B_{\text{BTBT}} E_g^{3/2}/F)$ with defaults $P_{\text{BTBT}}=2.0$; override `A.BTBT`, `B.BTBT`, and `P.BTBT` via a `PMI … Type=Band` card (see `decks/rit_finfet10nm/genius/finfet.inp`). |
+| `contact_res=` | `0` | Lumped series resistance on each ohmic region contact, in Ω·µm (range $0$ to $10^6$). |
 
-IALM's surface phonon and roughness terms have their published values (Darwish et al. 1997: `DN.LUC` = 3.58e18, `DP.LUC` = 4.1e15). What differs between processes is the interface charge that scatters the carriers (`NINT`, with `D1N.COUL` = 2.0e14 and `D1P.COUL` = 1.07e14 V⁻¹s⁻¹): 2e10 cm⁻² fits UCB's 1.3 µm CMOS150, 3e11 CMOS161 and 8e11 RIT's Sub-CMOS. The default, 2e11, is for processes without data. For carriers in silicon of their own type (an accumulation layer: holes in a p-type film), the interface scattering counts at `ACC.COUL` = 0.25 and the roughness at `ACC.SR` = 0.0 (`Genius-TCAD-Open/src/material/Si/Si_mob_IALM.cc`). These defaults were set on the silicon-on-glass PFET with a device mesh too coarse for its channel. That example now sets both to 1 (`decks/rit_siog_tft/genius/pfet.inp`); do the same for other transistors that work in accumulation.
+### Calibrating IALM mobility
 
-Give a device its series resistance (`contact_res=`) and its electrical width before fitting the charge. Without them the charge comes out too high: the resistance and the lost width of a short, narrow transistor lower the current in the same way as a poor mobility. Fit on long or several channel lengths, and use one charge for the NMOS and the PMOS of a process.
+`IALM` (`Genius-TCAD-Open/src/material/Si/Si_mob_IALM.cc`) combines four published models via Matthiessen's rule: Klaassen/Philips unified bulk mobility, Darwish/Lucent surface acoustic-phonon and surface-roughness scattering (`DN.LUC = 3.58e18`, `DP.LUC = 4.1e15` cm²/(V·s)), Mujtaba interface-charge Coulomb scattering (`D1N.COUL = 2.0e14`, `D1P.COUL = 1.07e14` V⁻¹s⁻¹), and Canali high-field velocity saturation (`VSATN0 = 2.48e7` cm/s giving $v_{\text{sat},n} = 1.07 \times 10^7$ cm/s at 300 K with `BETAN = 1.109`; `VSATP0 = 1.94e7` cm/s giving $v_{\text{sat},p} = 8.37 \times 10^6$ cm/s at 300 K with `BETAP = 1.213`).
 
-The model needs a device mesh (a 1 nm first silicon row, see [The device mesh](#the-device-mesh)). On a coarse mesh the inversion layer is not resolved and the same parameters give different currents. Set the charge of a process with `nint=` on the `physics` card. To try other IALM parameters on one device, add a card such as `PMI Region=region_0 Type=Mobility Model=IALM real<DN.LUC>=2e18` before the first `test` card, naming the silicon region of that device's export (the `PMI … Model=IALM` line of the generated `device.inp` in the test's folder shows it).
+Rather than refitting silicon's intrinsic roughness constants per process, `IALM` isolates process-to-process oxide quality in a single parameter: `NINT` (`nint=` on the `physics` card). Calibrated values across shipped processes span `2e10` cm⁻² (clean thermal gate oxides such as UCB CMOS150 and `decks/rit_pmos150`), `3e11` cm⁻² (`decks/ucbcmos161`), and `6e11` cm⁻² (`decks/rit_subcmos2014`). The built-in default, `2e11` cm⁻², is a sensible starting point when no mobility measurements are available.
 
-**To compare with a Silvaco Atlas simulation that uses `cvt`,** choose `mobility=Lombardi` and add these cards before the first `test` card (`region_0` is the silicon; `decks/rit_advcmos100/genius/pmos.inp` is an example):
+For carriers in an accumulation layer (majority carriers in silicon of their own doping type, such as holes in a p-type thin-film body), `Si_mob_IALM.cc` defaults to weighting interface Coulomb scattering by `ACC.COUL = 0.25` and turning off surface roughness (`ACC.SR = 0.0`). Those defaults originated on the silicon-on-glass PFET when its device mesh was still too coarse for the channel. On the structured 1 nm device mesh, `decks/rit_siog_tft/genius/pfet.inp` overrides both weights back to `1`; do the same for other accumulation-mode transistors:
+
+```
+PMI Region=region_0 Type=Mobility Model=IALM real<ACC.COUL>=1 real<ACC.SR>=1
+```
+
+!!! warning "Set series resistance and electrical width before fitting `nint=`"
+    Extrinsic contact resistance and narrow-width loss reduce linear drain current in the same way as reduced channel mobility. If you leave `contact_res=0` or ignore electrical width loss while fitting a short, narrow transistor, `nint=` will come out artificially high. Set `contact_res=` and width first, fit on long channels (or multiple gate lengths jointly), and share one `nint=` value across the NMOS and PMOS of the same process.
+
+`IALM` requires the 1 nm first silicon row built by `regrid device` (see [The device mesh](#the-device-mesh)); a coarser mesh under-resolves the inversion layer and shifts the extracted current. To override individual `IALM` parameters for a single device, place a `PMI` card before the first `test` card, such as:
+
+```
+PMI Region=region_0 Type=Mobility Model=IALM real<DN.LUC>=2e18
+```
+
+Check the generated `device.inp` inside a test's run folder to confirm the exported silicon region name (typically `region_0` in 2D exports, `silicon` in 3D exports).
+
+### Comparing with Silvaco Atlas (`cvt`)
+
+When benchmarking against a Silvaco Atlas simulation that uses `models cvt`, select `mobility=Lombardi` on the `physics` card and add these two cards before the first `test` card (`region_0` is the exported silicon region; see `decks/rit_advcmos100/genius/pmos.inp`):
 
 ```
 MODEL Region=region_0 Fermi=false ESurface=false
 PMI Region=region_0 Type=Mobility Model=Lombardi real<MUP2.LSM>=425.6 real<EXP1.LSM>=0.71
 ```
 
-`ESurface=false` makes the mobility follow the electric field at each point, as in Atlas. Genius' default is one average field at the gate dielectric, which gives a lower mobility: in the 100 nm transistors of that example the drive current differs by 10 to 14 %. The `PMI` card is Atlas' hole formula, which subtracts `MU0P.CVT` from `MUMAXP.CVT` (1 % of the PMOS current). Atlas also takes the field along the current instead of along the mesh edges. Genius has that as `Mob.Force=EJ` on the `MODEL` card; it lowers the current by another 2 to 4 %, but the PMOS runs then stop converging at low gate voltages.
+`ESurface=false` evaluates transverse-field mobility using the local electric field at each mesh point, matching Atlas. Genius's default (`ESurface=true`) uses an averaged field at the gate dielectric, which predicts a lower mobility (a 10 to 14 % difference in drive current on the 100 nm transistors of `rit_advcmos100`). The `PMI` line matches Atlas's hole CVT formula, which subtracts `MU0P.CVT` from `MUMAXP.CVT` (about 1 % of PMOS current). Atlas also projects the parallel driving field along the current vector rather than along mesh edges; Genius exposes that option as `Mob.Force=EJ` on the `MODEL` card (lowering current by another 2 to 4 %), though PMOS sweeps can fail to converge at low gate biases with it enabled.
 
-Genius cards placed before the first `test` card (`MODEL`, `PMI`, …) go into every test's run; a `METHOD` card replaces the generated one. Bipolar devices set their lifetimes with Genius's own cards.
+### Raw Genius cards and width scaling
 
-Genius solves a 1 µm wide slice: currents are per µm of width. Reports and the viewer scale them to a drawn width (`width=` in `@curve`, **Device width** in the viewer).
+Any Genius cards placed before the first `test` card (`MODEL`, `PMI`, and so on) are injected into every test run before equilibrium. A `METHOD` or `GLOBAL` card placed there replaces the generated one. Bipolar devices set carrier lifetimes and recombination parameters with standard Genius `PMI` cards.
+
+In 2D simulations, Genius solves a 1 µm wide slice (`Z.Width=1.0`), so all simulated terminal currents and conductances are per µm of width. Reports and the viewer scale 2D currents to a drawn device width (`width=` in `@curve` directives, or **Width (µm)** in the viewer's curve pane).
 
 ### Stress
 
-A 3D wafer whose deck has a `stress` card ([3D Devices](process-3d.md#stress)) takes its stress to Genius with the mesh; nothing needs switching on. In silicon it does two things:
+When a 3D process deck includes a `stress` card ([3D Devices](process-3d.md#stress)), Wafer Fab transfers the stress tensor to Genius with the 3D mesh automatically; no switch is required on the `physics` card. In silicon, stress affects both band edges and carrier mobility:
 
-- **Bands:** deformation potentials for the three conduction valley pairs and the two valence bands (Bir and Pikus). The device then turns on at a slightly lower gate voltage.
-- **Mobility:** first-order piezoresistance, $\mu = \mu_0 (1 + t)$ with $t = -\pi : \sigma$ along the current, on the low-field mobility of the Lombardi and IALM models. The coefficients are Smith's for lightly doped silicon (`PI11N`, `PI12N`, `PI44N`, `PI11P`, `PI12P`, `PI44P`, in 1/Pa).
+- **Band-edge shifts:** Deformation potentials shift the three conduction-band valley pairs and the two valence bands (Bir-Pikus model in `Si_band_default.cc`), typically lowering the threshold voltage slightly under strain.
+- **Low-field mobility:** First-order piezoresistance scales the low-field mobility of both `Lombardi` and `IALM` along the current direction as $\mu = \mu_0 (1 + t)$ with $t = -\boldsymbol{\pi} : \boldsymbol{\sigma}$ (floored at $t \ge -0.9$). Default coefficients are Smith's 1954 values for lightly doped silicon at 300 K (`PI11N = -102.2`, `PI12N = 53.4`, `PI44N = -13.6`, `PI11P = 6.6`, `PI12P = -1.1`, `PI44P = 138.1`, all $\times 10^{-11}\;\text{Pa}^{-1}$).
 
-The saturation velocity stays unchanged unless a share of $t$ is given: `PMI Region=silicon Type=Mobility Model=Lombardi real<PI.SATP>=0.27`. The first-order law is meant for a few hundred MPa. Beyond about 1 GPa it overestimates or underestimates the measured mobility, depending on direction and carrier, so treat those currents as trends.
+High-field saturation velocity stays unchanged by default (`PI.SATN = 0`, `PI.SATP = 0`). To couple a fraction of $t$ into $v_{\text{sat}} = v_{\text{sat},0}(1 + \text{PI.SAT}\cdot t)$, add a `PMI` override before the first `test` card:
+
+```
+PMI Region=silicon Type=Mobility Model=Lombardi real<PI.SATP>=0.27
+```
+
+First-order piezoresistance is accurate up to a few hundred MPa. Beyond roughly 1 GPa, nonlinear band-structure effects dominate and the linear law can over- or underestimate mobility depending on crystal direction and carrier type, so treat currents above 1 GPa as qualitative trends.
 
 ## Electrical Tests
 
-| Test card | Sweep | Main options |
+Each `test` card launches one self-contained Genius run and writes a `<prefix>.measurement.json` summary when it finishes:
+
+| Test card | Sweep | Main options (required in **bold**) |
 |---|---|---|
-| `test transfer` | ID–VGS at a linear drain bias, optionally a high one (DIBL) and several body biases (γ) | `vds`, `vgs.stop`, `vgs.start`, `vgs.step`, `vds.high`, `body`, `vbs`, `criterion`, `phi_b`, `ramp` |
-| `test output` | ID–VDS family over a list of gate biases | `vgs`, `vds.stop`, `vds.step`, `ramp` |
-| `test bvdss` | off-state drain ramp with impact ionization (Valdinoci, gradient-of-quasi-Fermi driving force) and a curve tracer through the breakdown knee | `vds.stop`, `criterion`, `impact`, `region` |
-| `test cv` | quasi-static gate C–V | `vg.start`, `vg.stop`, `vg.step`, `x_center`, `half_width` |
-| `test diode` | forward and reverse I–V of a P-N diode, optionally with impact ionization in reverse | `v.forward`, `v.reverse`, `v.step`, `reverse.step`, `criterion`, `impact` |
-| `test gummel` | IC and IB against VBE at fixed VCE (bipolar) | `vce`, `vbe.stop`, `vbe.start`, `vbe.step`, `ramp` |
-| `test icvce` | IC–VCE family at fixed base currents (bipolar, current-driven base) | `ib`, `vce.stop`, `vce.step` |
-| `test custom` | your own `SOLVE` cards, no extraction | `prefix` |
+| `test transfer` | $I_D$–$V_{GS}$ at linear `vds`, optional high `vds.high` (DIBL, $I_{\text{on}}$, $I_{\text{off}}$), and optional body biases (`vbs`) for $\gamma$ | **`vds`**, **`vgs.stop`**, `vgs.start` (`0`), `vgs.step` (`0.05`), `vds.high`, `body`, `vbs`, `criterion`, `phi_b`, `ramp` (`0.1`) |
+| `test output` | $I_D$–$V_{DS}$ family over a comma-separated list of gate biases | **`vgs`**, **`vds.stop`**, `vds.step` (`0.1`), `ramp` (`0.1`) |
+| `test bvdss` | Off-state drain curve tracer (`SOLVE Type=TRACE`) through the breakdown knee, optionally enabling Valdinoci impact ionization (`GradQf`) | **`vds.stop`**, `vds.step` (`0.1`), `criterion` (`2.5e-4`), `impact` (`existing`, `local`, `nonlocal`), `region` (`Silicon`) |
+| `test cv` | Quasi-static gate $C$–$V$ and surface carrier densities vs. $V_G$ (swept through 0 V, `vg.start < 0 < vg.stop`) | **`vg.start`**, **`vg.stop`**, `vg.step` (`0.1`), `x_center`, `half_width` (`0.2` µm) |
+| `test diode` | Forward and/or reverse P–N diode $I$–$V$ (set either voltage to `0` to skip that leg; optional reverse impact ionization with curve tracer) | `v.forward` (`1.2`), `v.reverse` (`-5`), `v.step` (`0.05`), `reverse.step` (`0.2`), `criterion` (`1e-5`), `rev.criterion` (`2.5e-4`), `impact` (`existing`, `local`, `nonlocal`), `region` (`Silicon`) |
+| `test gummel` | Bipolar $I_C$ and $I_B$ vs. $V_{BE}$ at fixed $V_{CE}$ | **`vce`**, **`vbe.stop`**, `vbe.start` (`0`), `vbe.step` (`0.02`), `ramp` (`0.1`) |
+| `test icvce` | Bipolar $I_C$–$V_{CE}$ family at fixed base currents (current-driven base `IScan`) | **`ib`**, **`vce.stop`**, `vce.step` (`0.1`) |
+| `test custom` | Runs your own Genius `SOLVE` / `EXPORT` / `HOOK` cards that follow it (no automatic extraction) | **`prefix`** |
 
-Every test takes `prefix=` and the electrode names (`drain`, `gate`, `source`, `body`; for the bipolar tests `emitter`, `base`, `collector`; for the diode `anode`, `cathode`). Biases are written in the device's own polarity: a PMOS file has negative voltages. The tests of a device run side by side, one per core, or one per *Genius CPU cores* cores when that Setting is above 1 (`TCAD_GENIUS_JOBS` overrides the count), and output families alternate the sweep direction so each curve starts from the converged end of the previous one.
+Every test accepts `prefix=` (unique per device, defaults `transfer`, `output`, `bvdss`, `cv`, `diode`, `gummel`, `icvce`) and terminal overrides matching your `CONTACT ID=` names:
 
-The quasi-static C–V sweeps the gate in DC, integrates the gate charge with Gauss's law ($Q_g = \varepsilon_{\text{ox}} E_y$) over the gate-oxide triangles of each exported `.vtu` (around `x_center` ± `half_width`) and differentiates $C = dQ_g/dV_g$. This avoids upstream Genius's AC solver, which is unreliable on unstructured process meshes.
+- `transfer`: `drain`, `gate`, `source` (defaults match those names) and `body` (empty by default; required when `vbs=` is set)
+- `output`, `bvdss`: `drain`, `gate`, `source`
+- `cv`: `gate`, `body`
+- `diode`: `anode`, `cathode`
+- `gummel`, `icvce`: `emitter`, `base`, `collector`
+
+Write all biases in the device's own polarity: a PMOS or PNP file uses negative voltages and currents. For convergence robustness, Wafer Fab automatically prepends a Poisson equilibrium pre-solve before coupled `DDML1` equilibrium, and ramps `QDDM` decks through Poisson, classical `DDML1`, and staged density-gradient equilibrium solves. Multi-curve sweeps (`output`, `icvce`, and multi-`vbs` `transfer`) alternate sweep direction across curves so each curve starts from the converged endpoint of the previous one without wasting a fine-step return ramp.
+
+In Wafer Fab, a device's tests run in parallel up to the design's **Workers** limit (under **Runs in parallel** in the DOE panel), bounded globally by **CPU cores, all decks** (and **3D jobs, all decks** for 2.5D/3D runs). Each Genius test uses **Genius cores** MPI processes (set in **Runs in parallel** or the top **Runs** menu, or overridden via `TCAD_GENIUS_CORES`; default `1`).
+
+Quasi-static `test cv` sweeps the gate in DC in two legs starting from 0 V (`0 -> vg.stop` and `0 -> vg.start`), exports a `.vtu` at every bias point, integrates gate charge with Gauss's law ($Q_g = \varepsilon_{\text{ox}} E_y$) across the gate-oxide triangles within `x_center` $\pm$ `half_width`, and differentiates $C = dQ_g/dV_g$. It also extracts surface and sheet carrier densities vs. $V_G$ into `<prefix>_carriers.csv` and `<prefix>_carriers.measurement.json`. This avoids upstream Genius's AC solver, which is unreliable on unstructured process meshes.
 
 ## Extracted Parameters
 
-Each finished test writes `<prefix>.measurement.json` with its curves and results. They appear in **Extracted Results**, in DOE response tables, and in report `@check`, `@value` and `@trend` directives.
+Each completed test writes `<prefix>.measurement.json` containing its curve references and extracted scalar results. Wafer Fab displays these values in the **Results** view, in DOE response tables, and in report `@check`, `@value`, and `@trend` directives:
 
-| Test | Result | Definition |
+| Test | JSON key | Definition |
 |---|---|---|
-| transfer | `VT_V` | constant-current threshold at `criterion` (A; per µm of width for a 2D device, the current of the whole mesh in 3D) |
-| | `VT_lin_V` | linear extrapolation from the peak transconductance (UCB Table 8 method) |
-| | `VT_high_V`, `DIBL_mV_V` | threshold at `vds.high` and the drain-induced barrier lowering |
-| | `SS_mV_dec` | subthreshold swing |
-| | `gm_max_S`, `beta_A_V2` | peak transconductance and $\beta = g_{m,\max}/\lvert V_{DS}\rvert$ |
-| | `Ion_A`, `Ioff_A` | on and off current (per µm) at the sweep's end and at VGS = 0 |
-| | `gamma_V05` | body-effect coefficient from the thresholds at the body biases: ΔVT / (√(`phi_b` + \|VBS\|) − √`phi_b`). `phi_b` is the potential under the root, usually 2φF; use the convention of the data you compare with (UCB's Table 8 uses φB = kT/q ln(N/ni)) |
-| bvdss | `BVDSS_V` | voltage between drain and source where the current reaches `criterion` (the load resistor of the curve tracer is not counted) |
-| | `breakdown_near_V` | only when the current was lost after it rose at breakdown: the voltage of the last point before it; the curve gives no `BVDSS_V` |
-| cv | `C_max_fF_um2`, `C_min_fF_um2`, `C_at_min_V` | accumulation (oxide) and minimum capacitance per µm², and the gate voltage of the minimum |
-| diode | `n_ideality`, `IS_A` | ideality factor and saturation current of the forward curve |
-| | `Vf_V`, `Ron_ohm_um` | voltage at the current `criterion`, and the on-resistance at the end of the forward sweep |
-| gummel | `beta_max`, `beta_max_IC_A`, `beta_max_VBE_V` | peak current gain and where it occurs |
-| | `NF`, `NE`, `IS_A`, `ISE_A` | IC and IB ideality factors and saturation currents (fit window above the VBE = 0 leakage) |
-| icvce | `beta`, `IC_A`, `VA_V` | gain at the highest base current and the Early voltage (VCE-axis intercept, negative for an NPN; median over the curves) |
+| `transfer` | `VT_V` | Constant-current threshold voltage at `criterion` (A; per µm of width in 2D, whole simulated mesh in 3D). |
+| | `VT_lin_V` | Linear extrapolation from maximum transconductance minus $\lvert V_{DS}\rvert/2$ (UCB Table 8 method). |
+| | `VT_high_V`, `DIBL_mV_V` | Constant-current threshold at `vds.high` and drain-induced barrier lowering in mV/V (requires both `vds.high` and `criterion`). |
+| | `SS_mV_dec` | Minimum subthreshold swing (mV/dec) over three-step windows in $[10^{-13}, 10^{-7}]$ A. |
+| | `gm_max_S`, `beta_A_V2` | Peak transconductance and $\beta = g_{m,\max}/\lvert V_{DS}\rvert$. |
+| | `Idlin_A` | Linear-region drive current at the end of the low-`vds` sweep (`vgs.stop`). |
+| | `Ion_A`, `Ioff_A` | On current (at `vgs.stop`) and off current (at $V_{GS} = 0$ V, or `vgs.start` if 0 V is outside the sweep). Taken from the `vds.high` curve when `vds.high` is set, otherwise from the linear `vds` curve. |
+| | `gamma_V05`, `gamma_vbs<V>_V05` | Body-effect coefficient $\Delta V_{T,\text{lin}} / (\sqrt{\phi_b + \lvert V_{BS}\rvert} - \sqrt{\phi_b + \lvert V_{BS,0}\rvert})$ for each body bias relative to the first `vbs` level (requires `body`, `vbs`, and `phi_b`). `gamma_V05` is a list; scalar `gamma_vbs<|VBS|>_V05` keys (such as `gamma_vbs1_V05`) expose individual values for `@check`. Use the $\phi_b$ convention of your reference data (usually $2\phi_F$; UCB Table 8 uses $\phi_B = (kT/q)\ln(N/n_i)$). |
+| `bvdss` | `BVDSS_V` | Terminal drain-to-source voltage $P(\text{drain}) - P(\text{source})$ where $\lvert I_D\rvert$ reaches `criterion` (the curve tracer's load resistor is excluded). |
+| | `breakdown_near_V` | Recorded only if the solver dropped off the breakdown branch before reaching `criterion`: gives the voltage just before current collapsed (`BVDSS_V` is omitted). |
+| `cv` | `C_max_fF_um2`, `C_min_fF_um2`, `C_at_min_V` | Accumulation (oxide) and minimum quasi-static capacitance per µm², and the gate voltage of the minimum. |
+| | `V_mg_V`, `V_inv_V` | Midgap gate voltage (where surface $n = p$) and strong-inversion voltage (where surface minority density crosses bulk $\lvert N_{\text{net}}\rvert$). |
+| `diode` | `n_ideality`, `IS_A` | Ideality factor and saturation current fitted to the exponential forward-bias region. |
+| | `Vf_V`, `If_max_A`, `Ron_ohm_um` | Forward turn-on voltage at `criterion`, peak forward current, and differential on-resistance at the end of the forward sweep. |
+| | `Ir_A`, `Vbr_V`, `Vbr_near_V` | Reverse current at the end of the reverse sweep, reverse breakdown voltage at `rev.criterion`, and pre-collapse voltage if breakdown current was lost. |
+| `gummel` | `beta_max`, `beta_max_IC_A`, `beta_max_VBE_V` | Peak DC current gain $I_C/I_B$ and the collector current and $V_{BE}$ where it occurs. |
+| | `NF`, `NE`, `IS_A`, `ISE_A` | Collector and base ideality factors and saturation currents, fitted in the exponential window above $100\times$ the $V_{BE} = 0$ leakage floor (`IC_leak_A`, `IB_leak_A`). |
+| `icvce` | `beta`, `IC_A`, `VA_V` | Current gain and collector current at the highest `ib` level, and median Early voltage across curves ($V_{CE}$-axis intercept of the 40 to 90 % forward-active linear fit, negative for an NPN). |
 
 ## Device Genius Files
 
-A mask deck's devices run their electrical tests from Genius input files beside the deck, one per device: the device `nmos` runs `genius/nmos.inp`. A device's entry in `layout/devices.json` can name another file instead (`"genius": "nmos.inp"`), so several devices (for example the gate lengths of one transistor type) share one file. A device without a file runs only the process. `"default_devices"` in `devices.json` lists the devices a new design starts with.
+For a mask deck, each device runs `genius/<device>.inp` beside `process.in`. To share one Genius file across multiple devices (for example several gate lengths of the same MOSFET type), set `"genius": "nmos.inp"` in that device's entry in `layout/devices.json`. Devices without a Genius file stop after the process step. `"default_devices"` in `layout/devices.json` lists the devices selected when the project is first opened. Unmasked decks (with no `layout/devices.json`) look for `genius/device.inp` or `genius/<deck-stem>.inp`.
 
-Running wafers in the Wafer Fab runs, for each device, the process and then that device's file on the final structure ([Electrical tests](wafer-fab.md#electrical-tests)). After an edit of a device file only the electrical row runs again. **Set up tests…** and the **Electrical** view write and edit these files with forms.
+When you run wafers in Wafer Fab, each device executes its process flow followed by its electrical tests on the final structure ([Electrical tests](wafer-fab.md#electrical-tests)). Editing a Genius file invalidates only the electrical row, so the process nodes stay cached. Use **Set up tests…** (when no device has tests yet), **✎ Edit tests**, or the **Electrical** view to create and edit these files with forms.
 
-A device file is Genius input. The Wafer Fab writes `IMPORT`, the electrodes, equilibrium and `END`, plus `GLOBAL` and `METHOD` unless the file has its own. Two cards of Bird's Beak TCAD stand in for the parts that depend on the mesh the process makes, and `test` cards write the standard measurements:
+A device file uses standard Genius syntax extended with three Bird's Beak TCAD cards (`physics`, `CONTACT`, and `test`). Wafer Fab writes `IMPORT`, the resolved electrode bindings, equilibrium solves, and `END`, plus `GLOBAL` and `METHOD` unless your file defines them before the first `test` card (do not write `IMPORT` or `END` yourself):
 
 ```
 physics mobility=IALM qf=1e10 vandort=on            # BOUNDARY / PMI / MODEL for every interface and region
@@ -129,17 +177,19 @@ test custom   prefix=breakdown                      # a run of your own Genius c
 SOLVE Type=DCSWEEP VScan=drain VStart=0 VStep=-0.5 VStop=-10 out.prefix=breakdown
 ```
 
-- **`physics`**: `mobility` (Genius default, IALM, Lucent, Philips, Lombardi, HP, Constant), `qf` (interface charge, cm⁻²), `dit` (interface traps, cm⁻² eV⁻¹, uniform over the gap), `nint` (interface charge that scatters the channel carriers, cm⁻², IALM only), `fermi`, `damping`, `poly_depletion`, `poly_active_max` (cm⁻³), `vandort` (on/off), `quantum` (`on`/`holes`, density-gradient quantum correction, replaces `vandort`), `bbt` (`local`/`hurkx`, band-to-band tunneling), `contact_res` (Ω·µm on ohmic contacts). See [Device Simulation](#physical-models).
-- **`CONTACT`**: the electrode `ID` sits on the conductor under the GDS label of the same name in the device's cut. `Label=` names another label, `Label=a+b` wires the conductors under several labels to one electrode (Kelvin force and sense fingers), and `Label=backside` puts it on the wafer backside. In a 1D bipolar device `Label=internal` puts the base contact on the buried base layer (`Depth=` in µm below the surface, if it should not be found automatically); it carries the majority carriers only. Use `Material=poly|aluminum|titanium|tisi2` only when separate conductors lie under the label. A `GateContact` needs `WorkFunction=` (eV).
-- **`test`** (one Genius run each, with extraction):
-    - `transfer`: `vds`, `vgs.stop`, and optionally `vgs.start`, `vgs.step`, `ramp`, `criterion` (VT current, A), `vds.high` (DIBL), `body` and `vbs` (body biases), `phi_b` (the potential in γ's square roots, usually 2φF).
-    - `output`: `vgs` (gate biases, comma-separated), `vds.stop`, and optionally `vds.step` and `ramp`.
-    - `bvdss`: `vds.stop`, and optionally `criterion`, `impact` (local/nonlocal) and `region`.
-    - `cv`: `vg.start`, `vg.stop`, and optionally `vg.step`, `x_center` and `half_width`.
-    - `diode`: `v.forward`, `v.reverse`, and optionally `v.step`, `reverse.step`, `criterion`, `impact`. Sweeps forward and reverse I–V of a P–N diode and extracts ideality factor, saturation current, turn-on voltage, on-resistance, and reverse current.
-    - `gummel` (bipolar): `vce` (fixed VCE), `vbe.stop`, and optionally `vbe.start`, `vbe.step` and `ramp`. Extracts the peak gain, the IC and IB ideality factors (NF, NE) and IS.
-    - `icvce` (bipolar): `ib` (base currents in A, comma-separated), `vce.stop`, and optionally `vce.step`. The base is current-driven; extracts the gain and the Early voltage (the VCE-axis intercept, negative for an NPN).
-    - `custom`: `prefix=`, followed by your own Genius cards (no extraction).
-    - Every test takes `prefix=` (output file names; defaults `transfer`, `output`, `bvdss`, `cv`, `diode`, `gummel`, `icvce`) and electrode names (`drain`, `gate`, `source`, `body`; for diodes `anode`, `cathode`; for bipolar tests `emitter`, `base`, `collector`; defaults are those names).
-- Genius cards after a `test` card are added to that test's run. Genius cards before the first test (`MODEL`, `PMI`, …) go into every run before equilibrium. `{{name=value}}` factors work as in the process deck, and the DOE panel lists them.
-- Write biases in the device's own polarity: a PMOS file has negative voltages.
+Summary of device-file rules:
+
+- **`physics`** (at most one per file): accepts `mobility` (`default`, `IALM`, `Lucent`, `Philips`, `Lombardi`, `HP`, `Constant`), `qf` (cm⁻²), `dit` (cm⁻² eV⁻¹), `nint` (cm⁻², `IALM` only), `fermi` (`on`/`off`), `damping` (`on`/`off`), `poly_depletion` (`on`/`off`), `poly_active_max` (cm⁻³), `vandort` (`on`/`off`), `quantum` (`off`/`on`/`holes`), `bbt` (`off`/`local`/`hurkx`), and `contact_res` (Ω·µm). See [Physical Models](#physical-models).
+- **`CONTACT`** (must appear before the first `test` card, with unique `ID=`): accepts `Type=GateContact|OhmicContact`, `ID=<name>`, `WorkFunction=<eV>` (required for `GateContact`, 2.0 to 7.0 eV), `Label=<gds-label>|top|topside|backside|internal|<a+b>`, `Material=poly|aluminum|titanium|tisi2|molybdenum`, and for `Label=internal` (`OhmicContact` only) `Depth=<µm>` or `Y=<µm>` plus `Side=both|left|right`.
+- **`test`** (up to 12 tests per device, each with a unique `prefix=`):
+    - `transfer`: `vds`, `vgs.stop`, and optionally `vgs.start`, `vgs.step`, `ramp`, `criterion`, `vds.high`, `body`, `vbs`, `phi_b`.
+    - `output`: `vgs` (comma-separated), `vds.stop`, and optionally `vds.step`, `ramp`.
+    - `bvdss`: `vds.stop`, and optionally `vds.step`, `criterion`, `impact` (`existing`/`local`/`nonlocal`), `region`.
+    - `cv`: `vg.start`, `vg.stop`, and optionally `vg.step`, `x_center`, `half_width`.
+    - `diode`: optionally `v.forward`, `v.reverse`, `v.step`, `reverse.step`, `criterion`, `rev.criterion`, `impact` (`existing`/`local`/`nonlocal`), `region`.
+    - `gummel`: `vce`, `vbe.stop`, and optionally `vbe.start`, `vbe.step`, `ramp`.
+    - `icvce`: `ib` (comma-separated, A), `vce.stop`, and optionally `vce.step`.
+    - `custom`: `prefix=`, followed by your own Genius `SOLVE`, `EXPORT`, or `HOOK` cards.
+    - Every non-custom test also takes `prefix=` and its electrode overrides (`drain`, `gate`, `source`, `body`; `gate`, `body` for `cv`; `anode`, `cathode` for `diode`; `emitter`, `base`, `collector` for `gummel` and `icvce`).
+- **Card placement and DOE factors:** Genius cards (`MODEL`, `PMI`, `# @env ...`) before the first `test` card apply to every test run before equilibrium; `SOLVE`, `EXPORT`, and `HOOK` cards must follow a `test` card and belong only to that test's run. `{{name=value}}` DOE factors work inside Genius files just as in `process.in`, and appear automatically in Wafer Fab's DOE panel.
+- **Polarity:** Write all biases and currents in the device's own polarity (negative for PMOS and PNP devices).
