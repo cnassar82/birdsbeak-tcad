@@ -17,6 +17,7 @@ Commands tagged [NEW] were added in the Bird's Beak TCAD fork.
   device           Configure legacy device-solver options.
   diffuse          Perform thermal diffusion, oxidation, or continuous temperature-ramp annealing.
   echo             Print a message or evaluated expression to standard output.
+  epitaxy          Grow a single-crystal silicon epitaxial layer with optional in-situ doping and interleaved thermal diffusion. [NEW]
   etch             Remove material isotropically, directionally, by polygon, CMP, or all of a material.
   generic          this card allows definitions of the generic impurity constants when these change - make sure diffuse_init code changes as well as command
   germanium        Configure germanium diffusion parameters.

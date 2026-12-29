@@ -32,7 +32,7 @@ STATE = ("option", "method", "vacancy", "interstitial", "antimony", "arsenic", "
          "phosphorus", "gold", "material", "cesium", "trap", "mode", "beryllium", "magnesium", "selenium",
          "isilicon", "tin", "germanium", "zinc", "carbon", "generic", "cpulog")
 STRUCTURE = ("initialize", "line", "region", "boundary", "structure", "deposit", "etch", "implant",
-             "diffuse", "stress", "profile", "device", "remesh", "regrid")
+             "diffuse", "stress", "profile", "device", "remesh", "regrid", "epitaxy")
 OUTPUT = ("echo", "man", "plot.2d", "select", "contour", "plot.1d", "print.1d", "pause", "printf")
 # Shell keywords are matched whole (src/shell/lex.c).
 SHELL = ("quit", "exit", "bye", "logout", "end", "source", "for", "foreach", "undef", "define", "set",

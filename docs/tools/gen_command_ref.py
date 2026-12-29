@@ -40,6 +40,7 @@ FALLBACK_CARD_DESC = {
     "diffuse": "Perform thermal diffusion, oxidation, or continuous temperature-ramp annealing.",
     "implant": "Perform analytical (Gaussian, Pearson, dual-Pearson, tilted) or Monte Carlo BCA ion implantation.",
     "deposit": "Deposit a conformal or planar material layer onto the top surface of the structure.",
+    "epitaxy": "Grow a single-crystal silicon epitaxial layer with optional in-situ doping and interleaved thermal diffusion.",
     "etch": "Remove material isotropically, directionally, by polygon, CMP, or all of a material.",
     "structure": "Write or read a SUPREM-IV structure file (.str) or export mesh/doping data.",
     "select": "Select an expression or doping/solution quantity for plotting, printing, or extraction.",

@@ -42,7 +42,7 @@ In Wafer Fab, the **+** menu of any cell offers these cards under **Epitaxy / St
 epitaxy silicon|sige|sic thick=T [ge=X] [c=X] [SPECIES=C] [r111=R] [r110=R] [r311=R] [channel=110|100] [nonselective|nopoly] [poly.rate=R] [time=MIN temp=C [steps=N]]
 ```
 
-Grows crystalline silicon, SiGe, or Si:C on every exposed crystal surface, including vertical sidewalls and the undersides of overhangs.
+Grows crystalline silicon, SiGe, or Si:C on every exposed crystal surface, including vertical sidewalls and the undersides of overhangs. Blanket `epitaxy silicon ...` cards (without faceting or alloys) also run natively in 1D and 2D SUPREM-IV ([Process Modeling: Epitaxy](process-modeling.md#epitaxy)), while selective growth, crystallographic facets, and `sige`/`sic` alloys are 3D-only.
 
 ```text
 epitaxy sige thick=0.008 ge=0.3                              # one layer of a Si/SiGe stack

@@ -894,4 +894,246 @@ int square;
 }
 
 
+/************************************************************************
+ *									*
+ *	user_epitaxy() - Grow crystalline silicon with optional in-situ *
+ *  doping and interleaved thermal diffusion (Athena/TSUPREM-4/3D style)*
+ *									*
+ ************************************************************************/
+int user_epitaxy( par, param )
+char *par;
+struct par_str *param;
+{
+    int has_thick, has_rate, has_time, has_temp, has_tfinal, has_trate, has_maxdt;
+    int has_div, has_dy, has_steps, has_space;
+    double thick = 0.0, rate = 0.0, time_min = 0.0;
+    double t_start_c = 0.0, t_end_c = 0.0, max_dt = 5.0, space_um = 0.0;
+    int nsteps = 1, ndiv_total = 1, k;
+    const char *dop_name = NULL;
+    double dop_conc = 0.0;
+    int ndop = 0;
+    static const struct { const char *key; const char *alias; const char *dep; } dops[] = {
+        { "boron",      "c.boron",      "boron"      },
+        { "phosphorus", "c.phosphor",   "phosphorus" },
+        { "arsenic",    "c.arsenic",    "arsenic"    },
+        { "antimony",   "c.antimony",   "antimony"   },
+        { "gallium",    "c.gallium",    "gallium"    },
+        { NULL,         NULL,           NULL         }
+    };
+    int d;
+    char cmd[320];
+
+    (void)par;
+    if (InvalidMeshCheck()) return -1;
+
+    if (is_specified(param, "silicon") && !get_bool(param, "silicon")) {
+        fprintf(stderr, "epitaxy: only silicon epitaxy is supported in 1D/2D (use process3d for sige/sic)\n");
+        return -1;
+    }
+
+    has_thick  = is_specified(param, "thickness");
+    has_rate   = is_specified(param, "rate");
+    has_time   = is_specified(param, "time");
+    has_temp   = is_specified(param, "temperature");
+    has_tfinal = is_specified(param, "t.final");
+    has_trate  = is_specified(param, "t.rate");
+    has_maxdt  = is_specified(param, "max.dtemp");
+    has_div    = is_specified(param, "divisions");
+    has_dy     = is_specified(param, "dy");
+    has_steps  = is_specified(param, "steps");
+    has_space  = is_specified(param, "space");
+
+    if (has_thick) {
+        thick = get_float(param, "thickness");
+        if (thick <= 0.0) {
+            fprintf(stderr, "epitaxy: thickness must be positive\n");
+            return -1;
+        }
+    }
+    if (has_rate) {
+        rate = get_float(param, "rate");
+        if (rate <= 0.0) {
+            fprintf(stderr, "epitaxy: rate must be positive\n");
+            return -1;
+        }
+    }
+    if (has_time) {
+        time_min = get_float(param, "time");
+        if (time_min <= 0.0) {
+            fprintf(stderr, "epitaxy: time must be positive\n");
+            return -1;
+        }
+    }
+    if (has_temp) t_start_c = get_float(param, "temperature");
+    if (has_maxdt) max_dt = get_float(param, "max.dtemp");
+    if (has_space) space_um = get_float(param, "space");
+
+    if (has_tfinal && has_trate) {
+        double tr, implied_min;
+        if (!has_temp) {
+            fprintf(stderr, "epitaxy: starting temperature (temp) must be specified with t.final/t.rate\n");
+            return -1;
+        }
+        t_end_c = get_float(param, "t.final");
+        tr = get_float(param, "t.rate");
+        if (fabs(tr) < 1e-12) {
+            fprintf(stderr, "epitaxy: t.rate cannot be zero when computing ramp duration\n");
+            return -1;
+        }
+        implied_min = (t_end_c - t_start_c) / tr;
+        if (implied_min <= 0.0) {
+            fprintf(stderr, "epitaxy: t.rate (%.4g C/min) has wrong sign for %.4g -> %.4g C\n",
+                    tr, t_start_c, t_end_c);
+            return -1;
+        }
+        if (has_time) {
+            if (fabs(time_min - implied_min) > 1e-3 * (implied_min > 1.0 ? implied_min : 1.0)) {
+                fprintf(stderr, "epitaxy: inconsistent time (%.4g min), t.rate (%.4g C/min), and %.4g -> %.4g C\n",
+                        time_min, tr, t_start_c, t_end_c);
+                return -1;
+            }
+        } else {
+            time_min = implied_min;
+            has_time = 1;
+        }
+    }
+
+    if (has_thick && has_rate && has_time) {
+        double expect = rate * time_min;
+        if (fabs(thick - expect) > 1e-3 * (thick > 1e-6 ? thick : 1e-6)) {
+            fprintf(stderr, "epitaxy: inconsistent thickness (%.4g um), rate (%.4g um/min), and time (%.4g min)\n",
+                    thick, rate, time_min);
+            return -1;
+        }
+    } else if (!has_thick && has_rate && has_time) {
+        thick = rate * time_min;
+        has_thick = 1;
+    } else if (has_thick && has_rate && !has_time) {
+        time_min = thick / rate;
+        has_time = 1;
+    } else if (!has_thick) {
+        fprintf(stderr, "epitaxy: specify thickness (or both rate and time)\n");
+        return -1;
+    }
+
+    if (has_time && time_min > 0.0) {
+        if (!has_temp) {
+            fprintf(stderr, "epitaxy: temperature (temp) must be specified when time or rate is given\n");
+            return -1;
+        }
+        if (has_tfinal) {
+            t_end_c = get_float(param, "t.final");
+        } else if (has_trate) {
+            t_end_c = t_start_c + get_float(param, "t.rate") * time_min;
+        } else {
+            t_end_c = t_start_c;
+        }
+        if (t_start_c <= -273.0 || t_end_c <= -273.0) {
+            fprintf(stderr, "epitaxy: temperatures must be above absolute zero (%.4g -> %.4g C)\n",
+                    t_start_c, t_end_c);
+            return -1;
+        }
+    } else if (has_temp || has_tfinal || has_trate) {
+        fprintf(stderr, "epitaxy: time (or rate) must be specified when temperature is given\n");
+        return -1;
+    }
+
+    for (d = 0; dops[d].key != NULL; d++) {
+        int s1 = is_specified(param, (char *)dops[d].key);
+        int s2 = is_specified(param, (char *)dops[d].alias);
+        if (s1 && s2) {
+            fprintf(stderr, "epitaxy: specify either %s or %s, not both\n", dops[d].key, dops[d].alias);
+            return -1;
+        }
+        if (s1 || s2) {
+            dop_name = dops[d].dep;
+            dop_conc = get_float(param, (char *)(s1 ? dops[d].key : dops[d].alias));
+            ndop++;
+        }
+    }
+    if (ndop > 1) {
+        fprintf(stderr, "epitaxy: specify at most one in-situ dopant species\n");
+        return -1;
+    }
+
+    if (has_div && get_int(param, "divisions") <= 0) {
+        fprintf(stderr, "epitaxy: divisions must be positive\n");
+        return -1;
+    }
+    if (has_steps && get_int(param, "steps") <= 0) {
+        fprintf(stderr, "epitaxy: steps must be positive\n");
+        return -1;
+    }
+    if (has_dy && get_float(param, "dy") <= 0.0) {
+        fprintf(stderr, "epitaxy: dy must be positive\n");
+        return -1;
+    }
+
+    if (time_min <= 0.0) {
+        nsteps = 1;
+    } else if (has_steps) {
+        nsteps = get_int(param, "steps");
+    } else {
+        nsteps = 8;
+        if (mode == TWOD) {
+            int max_2d = (int)floor(thick / 0.005);
+            if (max_2d < 1) max_2d = 1;
+            if (nsteps > max_2d) nsteps = max_2d;
+        }
+        if (has_div && get_int(param, "divisions") < nsteps)
+            nsteps = get_int(param, "divisions");
+    }
+
+    if (has_div) {
+        ndiv_total = get_int(param, "divisions");
+    } else if (has_dy) {
+        ndiv_total = (int)ceil(thick / get_float(param, "dy"));
+        if (ndiv_total < 1) ndiv_total = 1;
+    } else {
+        ndiv_total = (int)ceil(thick / 0.1);
+        if (ndiv_total < nsteps) ndiv_total = nsteps;
+        if (ndiv_total > 32 && nsteps <= 32) ndiv_total = 32;
+        if (ndiv_total < 1) ndiv_total = 1;
+    }
+
+    for (k = 0; k < nsteps; k++) {
+        double dh = thick / (double)nsteps;
+        int div_k = (ndiv_total < nsteps)
+                    ? 1
+                    : (ndiv_total / nsteps) + (k < (ndiv_total % nsteps) ? 1 : 0);
+        char extra[160] = "";
+
+        if (dop_name != NULL && dop_conc > 0.0)
+            snprintf(extra, sizeof extra, " %s conc=%.9g", dop_name, dop_conc);
+        if (has_space && space_um > 0.0)
+            snprintf(extra + strlen(extra), sizeof extra - strlen(extra), " space=%.9g", space_um);
+
+        snprintf(cmd, sizeof cmd, "deposit silicon thick=%.9g divisions=%d%s", dh, div_k, extra);
+        do_str(cmd);
+
+        if (time_min > 0.0) {
+            double dt = time_min / (double)nsteps;
+            double tk0 = t_start_c + (t_end_c - t_start_c) * ((double)k / (double)nsteps);
+            double tk1 = t_start_c + (t_end_c - t_start_c) * ((double)(k + 1) / (double)nsteps);
+            char amb[96];
+            if (dop_name != NULL && dop_conc > 0.0 && strcmp(dop_name, "gallium") != 0)
+                snprintf(amb, sizeof amb, "%s gas.conc=%.9g", dop_name, dop_conc);
+            else
+                snprintf(amb, sizeof amb, "nitrogen");
+            if (fabs(tk1 - tk0) > 1e-9) {
+                snprintf(cmd, sizeof cmd,
+                         "diffuse time=%.9g temp=%.9g t.final=%.9g max.dtemp=%.9g %s",
+                         dt, tk0, tk1, max_dt, amb);
+            } else {
+                snprintf(cmd, sizeof cmd, "diffuse time=%.9g temp=%.9g %s", dt, tk0, amb);
+            }
+            do_str(cmd);
+        }
+    }
+
+    return 0;
+}
+
+
+
 

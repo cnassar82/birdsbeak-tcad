@@ -441,7 +441,7 @@ def mask_grid_command(mode: str, values: dict) -> str:
 # ---- cards of the 3D simulator (process3d)
 
 FILM_3D_MODES = {
-    "epitaxy": "Epitaxy: crystal on exposed silicon (epitaxy ...)",
+    "epitaxy": "Epitaxy: silicon (1D/2D/3D) or selective SiGe/Si:C (3D)",
     "stress": "Mechanical stress of the wafer (stress ...)",
     "undercut": "Sideways etch: recess or release a layer (etch ... undercut)",
 }

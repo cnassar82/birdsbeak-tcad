@@ -1,7 +1,7 @@
 # SUPREM-IV Command Reference
 
 Auto-generated from `suprem4/src/data/suprem.key` by `docs/tools/gen_command_ref.py`.
-Covers **47 commands** (2 new commands and 271 new parameters tagged `NEW` relative to upstream SUPREM-IV.GS).
+Covers **48 commands** (3 new commands and 293 new parameters tagged `NEW` relative to upstream SUPREM-IV.GS).
 
 > **Tip:** In Bird's Beak TCAD Wafer Fab, most common commands can be inserted and edited through the process wizards. This reference documents the underlying card syntax for users editing decks directly.
 
@@ -22,6 +22,7 @@ Covers **47 commands** (2 new commands and 271 new parameters tagged `NEW` relat
 | [`device`](#device) | Configure legacy device-solver options. |
 | [`diffuse`](#diffuse) | Perform thermal diffusion, oxidation, or continuous temperature-ramp annealing. |
 | [`echo`](#echo) | Print a message or evaluated expression to standard output. |
+| [`epitaxy`](#epitaxy) `NEW` | Grow a single-crystal silicon epitaxial layer with optional in-situ doping and interleaved thermal diffusion. |
 | [`etch`](#etch) | Remove material isotropically, directionally, by polygon, CMP, or all of a material. |
 | [`generic`](#generic) | this card allows definitions of the generic impurity constants when these change - make sure diffuse_init code changes as well as command |
 | [`germanium`](#germanium) | Configure germanium diffusion parameters. |
@@ -513,6 +514,37 @@ Perform thermal diffusion, oxidation, or continuous temperature-ramp annealing.
 Print a message or evaluated expression to standard output.
 
 _No parameters._
+
+## `epitaxy`
+
+`NEW` in Bird's Beak TCAD.
+
+Grow a single-crystal silicon epitaxial layer with optional in-situ doping and interleaved thermal diffusion.
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `silicon` `NEW` | `boolean` | `true` | grow single-crystal silicon (default) |
+| `thickness` `NEW` | `float` | `0.0` | epitaxial layer thickness (um) |
+| `rate` `NEW` | `float` | `0.0` | epitaxial growth rate (um/min) |
+| `time` `NEW` | `float` | `0.0` | growth duration (min) |
+| `temperature` `NEW` | `float` | `0.0` | growth or starting temperature (C) |
+| `t.final` `NEW` | `float` | — | final temperature for a linear ramp (C) |
+| `t.rate` `NEW` | `float` | — | temperature ramp rate (C/min) |
+| `max.dtemp` `NEW` | `float` | `5.0` | maximum temperature change per diffusion step during a ramp (C) |
+| `divisions` `NEW` | `integer` | `0` | total vertical grid divisions in the grown layer (0: auto) |
+| `dy` `NEW` | `float` | `0.0` | target vertical grid spacing in the grown layer when divisions is omitted (um) |
+| `steps` `NEW` | `integer` | `0` | number of interleaved growth/diffusion slices when time > 0 (0: auto) |
+| `space` `NEW` | `float` | `0.0` | optional lateral point spacing passed to deposit (um) |
+| `boron` `NEW` | `float` | — | in-situ boron concentration (cm^-3) |
+| `phosphorus` `NEW` | `float` | — | in-situ phosphorus concentration (cm^-3) |
+| `arsenic` `NEW` | `float` | — | in-situ arsenic concentration (cm^-3) |
+| `antimony` `NEW` | `float` | — | in-situ antimony concentration (cm^-3) |
+| `gallium` `NEW` | `float` | — | in-situ gallium concentration (cm^-3) |
+| `c.boron` `NEW` | `float` | — | in-situ boron concentration, Athena alias (cm^-3) |
+| `c.phosphor` `NEW` | `float` | — | in-situ phosphorus concentration, Athena alias (cm^-3) |
+| `c.arsenic` `NEW` | `float` | — | in-situ arsenic concentration, Athena alias (cm^-3) |
+| `c.antimony` `NEW` | `float` | — | in-situ antimony concentration, Athena alias (cm^-3) |
+| `c.gallium` `NEW` | `float` | — | in-situ gallium concentration, Athena alias (cm^-3) |
 
 ## `etch`
 

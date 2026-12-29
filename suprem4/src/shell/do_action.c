@@ -370,7 +370,7 @@ int no_exec;
     if (! no_exec) {
 	/* these return a negative status when the step was not done: an implant without range data,
 	 * a structure file that could not be read or written, an etch or deposit that was refused */
-	static const char *steps[] = { "implant", "structure", "etch", "deposit", "initialize", "diffuse", "regrid" };
+	static const char *steps[] = { "implant", "structure", "etch", "deposit", "initialize", "diffuse", "regrid", "epitaxy" };
 	int ier = command[index].func( par, cards[command[index].param] ), i;
 
 	for (i = 0; i < (int)(sizeof(steps)/sizeof(steps[0])); i++)

@@ -44,12 +44,44 @@ For practical guidance on grid sizing, node budgets, `regrid` versus `keep.grid`
 
 - **Conformal deposition (`deposit <material> thick=... divisions=... [space=...]`):** Adds a conformal film through the geometry core. `divisions` sets the number of element layers through the thickness; along the surface, the mesh follows the underlying topography, and `space` caps chord lengths only on rounded corners.
 - **Planarized profile deposition (`file=<profile.dat>`):** Deposits up to an explicit top-surface contour rather than a uniform thickness (for example, spin-coated planarized resist in `decks/rit_advcmos2014/resist_top.dat`).
-- **In-situ doped deposition:** Add `<impurity> concentration=...` to deposit doped polysilicon or an epitaxial silicon layer. Thick films in narrow columns are automatically subdivided so substrate doping does not smear into the deposited film.
+- **In-situ doped deposition:** Add `<impurity> concentration=...` to deposit doped polysilicon or a cold blanket silicon layer (for heated epitaxial growth with concurrent diffusion, use [`epitaxy`](#epitaxy)). Thick films in narrow columns are automatically subdivided so substrate doping does not smear into the deposited film.
 - **Full-material strip (`etch <material> all`):** Removes every region of the named material.
 - **Anisotropic etch (`etch <material> dry thick=...`):** Etches straight downward from the exposed surface (used for sidewall spacer etch-back).
 - **Isotropic etch (`etch <material> isotropic thick=...`):** Performs a wet, omnidirectional etch inward from the exposed surface.
 - **Geometric cuts (`left`/`right` and polygon etches):** `etch <material> left|right p1.x=... p1.y=... p2.x=... p2.y=...` and `etch <material> start x=... y=...` / `continue` / `done` cut arbitrary lines and polygons (mask decks generate these automatically).
 - **Chemical-mechanical planarization (`etch cmp`):** `etch cmp y=...` removes every material above the plane `y`. `etch <material> cmp [overpolish=...] [selectivity=...]` stops on the top of `<material>`, lowering that plane by `overpolish / selectivity` (`selectivity=0` leaves the stop material untouched).
+
+## Epitaxy
+
+The `epitaxy` card grows blanket single-crystal silicon in 1D and 2D while optionally interleaving growth with thermal diffusion, matching the standard Silvaco Athena and TSUPREM-4 workflow:
+
+```text
+epitaxy [silicon] [thick=T] [rate=R] [time=MIN] [temp=C] [t.final=C] [t.rate=R] [max.dtemp=D]
+        [boron|phosphorus|arsenic|antimony|gallium=C] [c.boron|c.phosphor|c.arsenic|c.antimony|c.gallium=C]
+        [divisions=N] [dy=H] [steps=S] [space=H]
+```
+
+Common patterns:
+
+```text
+# Bipolar / BiCMOS buried-layer epi (TSUPREM-4 & process3d compatible syntax)
+epitaxy silicon thick=2.0 phosphorus=1e16 time=20 temp=1050
+
+# Silvaco Athena style: compute thickness from rate * time, use c.phosphor and dy
+epitaxy time=15 temp=1050 rate=0.04 c.phosphor=5e15 dy=0.05
+
+# Ramped epi growth (duration computed from temp -> t.final at t.rate)
+epitaxy thick=0.5 temp=950 t.final=1050 t.rate=10 boron=1e15 steps=6
+
+# Cold in-situ doped epi (no thermal diffusion)
+epitaxy silicon thick=0.4 boron=2e16 divisions=10
+```
+
+- **Interleaved growth and diffusion:** When `time` (or `rate`) and `temp` are supplied, SUPREM-IV splits the growth into `steps` thin slices (default `8`, clamped in 2D so slices stay at least `5 nm` thick, and capped by `divisions` if fewer divisions are requested). Each slice deposits `thick / steps` of single-crystal silicon and runs the active `method` diffusion model for `time / steps` minutes. This captures buried-layer updiffusion into the growing film continuously rather than only after the full thickness is present.
+- **Gas-phase surface equilibrium:** During each heated slice with an in-situ `boron`, `phosphorus`, `arsenic`, or `antimony` concentration, the diffusion step holds the growing silicon/gas boundary at `<species> gas.conc=<C>` so the in-situ dopant does not evaporate into an inert ambient while buried-layer species still out-diffuse normally. Undoped and gallium-doped epi use a `nitrogen` ambient.
+- **Thickness, rate, and ramps:** Specify `thick` (µm) directly, or compute it from `rate` (µm/min) and `time` (min), or compute `time` from `thick / rate`. Linear temperature ramps follow the same `t.final`, `t.rate`, and `max.dtemp` rules as `diffuse`.
+- **Vertical grid resolution:** Set `divisions` explicitly or give a target vertical spacing `dy` (µm). If both are omitted, SUPREM-IV chooses roughly one division per `0.1 µm` (at least `steps` divisions, capped at `32`).
+- **Scope (2D vs. 3D):** In 1D and 2D SUPREM-IV, `epitaxy` grows blanket single-crystal silicon only. For selective growth on exposed crystal faces, crystallographic faceting (`r111`, `r110`, `r311`), or `sige`/`sic` alloys with misfit stress, see [3D Devices: Epitaxy](process-3d.md#epitaxy). Plain blanket `epitaxy silicon thick=... SPECIES=... time=... temp=...` cards are accepted identically in 1D, 2D, and 3D decks.
 
 ## Ion Implantation
 

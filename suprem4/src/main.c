@@ -56,7 +56,7 @@ extern vacancy(), interstitial(), antimony();
 extern arsenic(), boron(), regrid(), coeffox();
 extern phosphorus(), rregion(), redge(), rline();
 extern initialize(), structure();
-extern user_deposit(), user_etch();
+extern user_deposit(), user_etch(), user_epitaxy();
 extern user_remesh(), user_regrid();
 extern gold(), draw_lab();
 extern stress_analysis();
@@ -92,7 +92,7 @@ struct command_table command[NUMCMD] = {
     "germanium", germanium, 0,	        "zinc", zinc, 0,
     "carbon", carbon, 0,		"generic", generic, 0,
     "remesh", user_remesh, 0,		"regrid", user_regrid, 0,
-    "", NULL, 47,			"", NULL, 48,
+    "epitaxy", user_epitaxy, 0,		"", NULL, 48,
     "", NULL, 49};
 
 main(argc, argv)
