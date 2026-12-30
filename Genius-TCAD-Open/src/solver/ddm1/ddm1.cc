@@ -930,15 +930,21 @@ namespace
         const double dk = n == m && c[k] == cr[k] ? std::abs((v[k]-vr[k])*xx[cr[k]]) : 1e300;
         if(dk > dj) { dj = dk;  worst = k; }
       }
-      if(dj > 1e-9*sum)
+      if(m > 0 && dj > 1e-9*sum)
       {
         std::cerr<<"assembly check: row "<<i<<" column "<<cr[worst]<<": "<<(n == m ? v[worst] : 0.0)<<", reference "<<vr[worst]
                  <<", x "<<xx[i]<<" and "<<xx[cr[worst]]<<", row sum "<<sum<<std::endl;
       }
+      const double dr = std::abs(rr[i-first]-rf[i-first]);
       if(sum > 0.0)
       {
         d[0] = std::max(d[0], dj/sum);
-        d[1] = std::max(d[1], std::abs(rr[i-first]-rf[i-first])/sum);
+        d[1] = std::max(d[1], dr/sum);
+      }
+      else
+      {
+        if(dj > 0.0) d[0] = std::max(d[0], dj);
+        if(dr > 0.0) d[1] = std::max(d[1], dr);
       }
       MatRestoreRow(J, i, &n, &c, &v);
       MatRestoreRow(Jref, i, &m, &cr, &vr);

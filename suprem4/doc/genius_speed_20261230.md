@@ -52,8 +52,9 @@ the same numbers were computed again for every element, edge and node, on every 
 | The mobility at the nodes, which only the output uses, is computed when a file is written, not after every bias point | `mob_semiconductor.cc`, `simulation_system.cc` |
 
 The old assembly is still there. It is used for impact ionization, band-to-band tunneling and `Mob.Force=EJ` or `EQF`.
-Models without a node part (all but IALM) use the tables, but call the mobility for every edge. Only DDML1 changed: DDML2,
-EBML3, QDDM and the mixed-mode solvers are as before.
+Models without a node part (all but IALM) use the tables, but call the mobility for every edge. `DDML1MIX` and `DDML1MIXA`
+share the table assembly and deferred node mobility (Jacobian reuse is `DDML1`-only); `DDML2`, `EBML3`, `QDDM`, and the
+other mixed-mode solvers are as before.
 
 - `GENIUS_ASSEMBLY=legacy`: the old assembly and a new Jacobian in every iteration.
 - `GENIUS_ASSEMBLY=check`: builds each Jacobian and residual both ways and prints the largest difference.

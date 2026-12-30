@@ -1414,5 +1414,6 @@ void SemiconductorSimulationRegion::HALL_Time_Dependent_Jacobian(PetscScalar * x
 void SemiconductorSimulationRegion::HALL_Update_Solution(PetscScalar *lxx)
 {
   this->DDM1_Update_Solution(lxx);
+  this->update_node_mobility();
 }
 

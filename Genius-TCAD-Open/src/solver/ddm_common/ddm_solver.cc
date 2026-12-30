@@ -893,11 +893,25 @@ void DDMSolverBase::snes_solve()
               << vs.where_x << ", " << vs.where_y << ") um\n";
       RECORD();
       if(d < vs.tol) { converged = true; break; }
-      // the shift changes little: the Jacobian that converged well serves again, until a step with it says otherwise
-      _jacobian_state.good = _jacobian_state.valid && function_norm <= JACOBIAN_KEEP*_jacobian_state.fnorm;
-      _jacobian_state.fnorm = -1.0;
+      // when the shift changes little, the Jacobian that converged well serves again; retry fresh if line search fails
+      const bool reuse = d < 5e-3 && _jacobian_state.valid && function_norm <= JACOBIAN_KEEP*_jacobian_state.fnorm;
+      if(reuse)
+      {
+        _jacobian_state.good = true;
+        _jacobian_state.fnorm = -1.0;
+      }
+      else
+      {
+        _jacobian_state = JacobianState();
+      }
       SNESSolve ( snes, PETSC_NULL, x );
       SNESGetConvergedReason ( snes,&reason );
+      if(reuse && (reason == SNES_DIVERGED_LINE_SEARCH || reason == SNES_DIVERGED_LOCAL_MIN))
+      {
+        _jacobian_state = JacobianState();
+        SNESSolve ( snes, PETSC_NULL, x );
+        SNESGetConvergedReason ( snes,&reason );
+      }
     }
     // (2026-12-02, audit G1) do not accept an unconverged outer loop silently
     if(reason > 0 && !converged)

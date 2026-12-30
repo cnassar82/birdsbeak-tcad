@@ -51,6 +51,9 @@ int HallSolver::create_solver()
  */
 int HallSolver::pre_solve_process(bool load_solution)
 {
+  // low-field Hall assembly reads nodal mun()/mup() directly, which DDML1 defers until read
+  _system.prepare_output();
+
   if(load_solution)
   {
     // for all the regions

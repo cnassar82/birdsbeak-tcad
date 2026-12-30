@@ -102,7 +102,23 @@ struct SemiconductorSimulationRegion::DDM1Fast
 };
 
 
-SemiconductorSimulationRegion::AssemblyMode SemiconductorSimulationRegion::ddm1_assembly = SemiconductorSimulationRegion::AssemblyDefault;
+namespace
+{
+  const int MAXV = 8, MAXC = 4*MAXV;       // vertices of an element, columns of an element matrix
+}
+
+SemiconductorSimulationRegion::AssemblyMode SemiconductorSimulationRegion::ddm1_assembly = SemiconductorSimulationRegion::AssemblyUnset;
+
+
+SemiconductorSimulationRegion::AssemblyMode SemiconductorSimulationRegion::ddm1_assembly_mode()
+{
+  if(ddm1_assembly == AssemblyUnset)
+  {
+    const char * s = std::getenv("GENIUS_ASSEMBLY");
+    ddm1_assembly = (s && !std::strcmp(s, "legacy")) ? AssemblyLegacy : AssemblyDefault;
+  }
+  return ddm1_assembly;
+}
 
 
 void SemiconductorSimulationRegion::ddm1_fast_clear()
@@ -114,11 +130,11 @@ void SemiconductorSimulationRegion::ddm1_fast_clear()
 
 bool SemiconductorSimulationRegion::ddm1_fast_usable() const
 {
-  if(ddm1_assembly == AssemblyLegacy) return false;
+  if(ddm1_assembly_mode() == AssemblyLegacy) return false;
   if(SolverSpecify::Type == SolverSpecify::EQUILIBRIUM) return true;
-  if(!highfield_mobility()) return true;
   const AdvancedModel * model = get_advanced_model();
-  return !model->BandBandTunneling && !model->ImpactIonization && model->Mob_Force == ModelSpecify::ESimple;
+  if(model->BandBandTunneling || model->ImpactIonization) return false;
+  return !highfield_mobility() || model->Mob_Force == ModelSpecify::ESimple;
 }
 
 
@@ -179,6 +195,7 @@ void SemiconductorSimulationRegion::ddm1_fast_prepare()
   {
     const Elem * elem = *it;
     const unsigned int nv = elem->n_nodes(), ne = elem->n_edges();
+    genius_assert(nv <= MAXV);
     const bool truncation =  SolverSpecify::VoronoiTruncation == SolverSpecify::VoronoiTruncationAlways ||
         (SolverSpecify::VoronoiTruncation == SolverSpecify::VoronoiTruncationBoundary && is_elem_touch_boundary(elem)) ;
 
@@ -227,6 +244,7 @@ void SemiconductorSimulationRegion::ddm1_fast_prepare()
       std::vector<SimulationRegion *> regions;
       elem_on_insulator_interface(elem, sides, regions);
       const Elem * insul = elem->neighbor(sides[0]);
+      genius_assert(insul->n_nodes() <= MAXV);
       DDM1Fast::Interface F;
       std::vector<PetscScalar> one(insul->n_nodes(), 0.0);
       for(unsigned int v=0; v<insul->n_nodes(); ++v)
@@ -347,8 +365,6 @@ namespace
   }
 
   inline PetscScalar dot(const PetscScalar * a, const PetscScalar * b) { return a[0]*b[0] + a[1]*b[1] + a[2]*b[2]; }
-
-  const int MAXV = 8, MAXC = 4*MAXV;       // vertices of an element, columns of an element matrix
 }
 
 
@@ -422,7 +438,6 @@ void SemiconductorSimulationRegion::DDM1_Function_fast(PetscScalar * x, Vec f, I
   VecGetOwnershipRange(f, &first, &last);
   PetscScalar * ff;
   VecGetArray(f, &ff);
-  PetscScalar * r = ff - first;            // r[global row]
 
   // band edges at the nodes; as in DDM1_Function, only their differences have a meaning
   const PetscScalar Eg = mt->band->Eg(T);
@@ -457,8 +472,8 @@ void SemiconductorSimulationRegion::DDM1_Function_fast(PetscScalar * x, Vec f, I
     D.Jn[k] = In_dd(Vt, (D.Ec[i2]-D.Ec[i1])/e, x1[1], x2[1], L);
     D.Jp[k] = Ip_dd(Vt, (D.Ev[i2]-D.Ev[i1])/e, x1[2], x2[2], L);
     const PetscScalar flux = 0.5*(D.eps[i1]+D.eps[i2])*D.edge_area[k]*(x2[0]-x1[0])/L;
-    if(D.row[i1] >= 0) r[D.row[i1]] += flux;
-    if(D.row[i2] >= 0) r[D.row[i2]] -= flux;
+    if(D.row[i1] >= 0) ff[D.row[i1]-first] += flux;
+    if(D.row[i2] >= 0) ff[D.row[i2]-first] -= flux;
   }
 
   // continuity equations in the plain elements, edge by edge
@@ -475,8 +490,8 @@ void SemiconductorSimulationRegion::DDM1_Function_fast(PetscScalar * x, Vec f, I
       D.In[k] = 0.5*(mob->ElecMobNode(c1, f, 0) + mob->ElecMobNode(c2, f, 0))*D.Jn[k];
       D.Ip[k] = 0.5*(mob->HoleMobNode(c1, f, 0) + mob->HoleMobNode(c2, f, 0))*D.Jp[k];
       const PetscScalar fn = D.In[k]*area[k], fp = D.Ip[k]*area[k];
-      if(D.row[i1] >= 0) { r[D.row[i1]+1] += fn;  r[D.row[i1]+2] -= fp; }
-      if(D.row[i2] >= 0) { r[D.row[i2]+1] -= fn;  r[D.row[i2]+2] += fp; }
+      if(D.row[i1] >= 0) { ff[D.row[i1]-first+1] += fn;  ff[D.row[i1]-first+2] -= fp; }
+      if(D.row[i2] >= 0) { ff[D.row[i2]-first+1] -= fn;  ff[D.row[i2]-first+2] += fp; }
     }
   }
 
@@ -548,8 +563,8 @@ void SemiconductorSimulationRegion::DDM1_Function_fast(PetscScalar * x, Vec f, I
       for(int j=0; j<3; ++j) { cn[j] += D.erec[3*q+j]*Jn;  cp[j] += D.erec[3*q+j]*Jp; }
 
       const PetscScalar fn = Jn*D.earea[q], fp = Jp*D.earea[q];
-      if(D.row[i1] >= 0) { r[D.row[i1]+1] += fn;  r[D.row[i1]+2] -= fp; }
-      if(D.row[i2] >= 0) { r[D.row[i2]+1] -= fn;  r[D.row[i2]+2] += fp; }
+      if(D.row[i1] >= 0) { ff[D.row[i1]-first+1] += fn;  ff[D.row[i1]-first+2] -= fp; }
+      if(D.row[i2] >= 0) { ff[D.row[i2]-first+1] -= fn;  ff[D.row[i2]-first+2] += fp; }
     }
     // the average cell electron/hole current density vector
     D.cell[k]->Jn() = VectorValue<PetscScalar>(-cn[0], -cn[1], -cn[2]);
@@ -571,7 +586,7 @@ void SemiconductorSimulationRegion::DDM1_Function_fast(PetscScalar * x, Vec f, I
     if(ionization)
       doping = mt->band->Nd_II(n, T, fermi) - mt->band->Na_II(p, T, fermi);
     const PetscScalar G = d->Field_G()*vol;
-    PetscScalar * ri = r + D.row[i];
+    PetscScalar * ri = ff + (D.row[i] - first);
     ri[0] += e*(doping + p - n)*vol;
     ri[1] += R + G + d->EIn();
     ri[2] += R + G + d->HIn();
@@ -616,7 +631,11 @@ namespace
       if(B)
       {
         MatGetRowIJ(B, 0, PETSC_FALSE, PETSC_FALSE, &n, &ib, &jb, &done);
-        if(!done) return false;
+        if(!done)
+        {
+          MatRestoreRowIJ(A, 0, PETSC_FALSE, PETSC_FALSE, &n, &ia, &ja, &done);
+          return false;
+        }
         MatGetSize(B, 0, &nb);
       }
       return true;

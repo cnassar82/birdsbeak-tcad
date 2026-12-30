@@ -70,6 +70,7 @@ void SemiconductorSimulationRegion::clear()
 
   // clear previous value
   ddm1_fast_clear();
+  _node_mobility_due = false;
   _elem_on_insulator_interface.clear();
   _elem_in_mos_channel.clear();
   _nearest_interface_normal.clear();
@@ -290,6 +291,8 @@ void SemiconductorSimulationRegion::init(PetscScalar T_external)
     node_data->dEvStrain() = mt->band->dEvStrain();
   }
 
+  _node_mobility_due = false;
+
   // build data structure for insulator interface
   find_elem_on_insulator_interface();
   find_nearest_interface_normal();
@@ -333,6 +336,8 @@ void SemiconductorSimulationRegion::reinit_after_import()
 
     node_data->strain()   = mt->basic->Strain(node_data->stress());
   }
+
+  _node_mobility_due = false;
 
   // build data structure for insulator interface
   find_elem_on_insulator_interface();
@@ -431,6 +436,7 @@ void SemiconductorSimulationRegion::set_pmi(const std::string &type, const std::
       node_data->mup()      = mt->mob->HoleMob(node_data->p(), node_data->n(), T, 0, 0, T);
     }
   }
+  if(type == "mobility") _node_mobility_due = false;
 
 #if defined(HAVE_FENV_H) && defined(DEBUG)
   genius_assert( !fetestexcept(FE_INVALID) );

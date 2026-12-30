@@ -417,11 +417,13 @@ public:
 
   /**
    * how DDM1_Function and DDM1_Jacobian assemble: from precomputed tables where possible (ddm1_semiconductor_fast.cc)
-   * or always element by element (ddm1_semiconductor.cc), the reference. Set by DDM1Solver from GENIUS_ASSEMBLY.
+   * or always element by element (ddm1_semiconductor.cc), the reference. Initialized lazily from GENIUS_ASSEMBLY,
+   * and temporarily overridden by DDM1Solver when GENIUS_ASSEMBLY=check.
    */
-  enum AssemblyMode { AssemblyDefault, AssemblyLegacy };
+  enum AssemblyMode { AssemblyUnset, AssemblyDefault, AssemblyLegacy };
 
   static AssemblyMode ddm1_assembly;
+  static AssemblyMode ddm1_assembly_mode();
 
   /**
    * build function and its jacobian for L1 DDM
