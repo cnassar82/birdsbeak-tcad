@@ -23,7 +23,7 @@ TARGETS = {"Si": "Si", "SiO2": "SiO2"}
 def main():
     root = Path(__file__).resolve().parents[1]
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--trim", type=Path, default=root / "build" / "srim_trim_tables")
+    ap.add_argument("--trim", type=Path, default=root / "srim_data" / "srim_trim_tables")
     ap.add_argument("--out", type=Path, default=root / "data" / "sup4gs.tilt")
     a = ap.parse_args()
     rows = []

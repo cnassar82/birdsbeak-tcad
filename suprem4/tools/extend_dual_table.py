@@ -18,7 +18,7 @@ TRIM's target is amorphous: it supports the main component, not channeling.  Pre
 from the one before it (--check) gives an rms error of 1-13 % for the main component's range and straggle, 2-8 %
 for the dose fraction, 5-24 % for the channeled part of B and BF2, and 16-55 % for that of P and As.
 
-    extend_dual_table.py [--trim build/srim_trim_tables] [--table data/sup4gs.dual] [--out FILE] [--check]
+    extend_dual_table.py [--trim srim_data/srim_trim_tables] [--table data/sup4gs.dual] [--out FILE] [--check]
 
 Running it again replaces its own section (from MARK to the end of the file).
 """
@@ -119,7 +119,7 @@ def check(table, folder: Path) -> None:
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--trim", type=Path, default=ROOT / "build/srim_trim_tables")
+    ap.add_argument("--trim", type=Path, default=ROOT / "srim_data/srim_trim_tables")
     ap.add_argument("--table", type=Path, default=ROOT / "data/sup4gs.dual")
     ap.add_argument("--out", type=Path)
     ap.add_argument("--check", action="store_true", help="hold-out errors of the scaling; writes nothing")

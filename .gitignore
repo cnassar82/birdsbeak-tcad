@@ -58,6 +58,7 @@ Genius-TCAD-Open/bin/*
 waf.bak
 
 # Development-only trees (kept on disk, not in the release)
+suprem4/srim_data/
 suprem4/experiments/
 Genius-TCAD-Open/home/
 output/

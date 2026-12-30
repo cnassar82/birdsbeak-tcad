@@ -603,6 +603,120 @@ def build_ucb180(proj_dir: Path, out_dir: Path) -> dict:
     return m
 
 
+def build_subcmos(proj_dir: Path, out_dir: Path) -> dict:
+    find = project_finders(proj_dir)
+    ref = load_ref(ROOT / "decks/rit_subcmos2014/reference/rit_subcmos2014.json")
+    w_um = 4.0  # John Galt measured NMOS L/W = 2/4 µm
+    m: dict = {}
+
+    # 1. NMOS cross-section after metal 1
+    draw_cross_section(find["nmos_l2"]("device.str"), out_dir / "subcmos_nmos_l2_cross_section.png", depth=1.5)
+
+    # 2. Transfer curves (log & linear)
+    nt_data, nt_lin = load_curve_xy(find["nmos_l2"]("transfer.measurement.json"), role="linear")
+    _, nt_hi = load_curve_xy(find["nmos_l2"]("transfer.measurement.json"), role="high")
+    _, nx_l, ny_l = nt_lin[0]
+    _, nx_h, ny_h = nt_hi[0]
+    ord_l = np.argsort(nx_l)
+    nx_l, ny_l = nx_l[ord_l], np.abs(ny_l[ord_l]) * w_um
+    ord_h = np.argsort(nx_h)
+    nx_h, ny_h = nx_h[ord_h], np.abs(ny_h[ord_h]) * w_um
+
+    r_log_l = np.asarray(ref["nmos_l2_idvg_vd0p1_log"]["series"], float)
+    r_log_h = np.asarray(ref["nmos_l2_idvg_vd5_log"]["series"], float)
+    r_lin = np.asarray(ref["nmos_l2_idvg_vd0p1_lin"]["series"], float)
+
+    # 2a. Log ID-VG
+    fig, ax = plt.subplots(figsize=(7.6, 4.3), layout="constrained")
+    r_ll_p = _thin(r_log_l, 42)
+    r_lh_p = _thin(r_log_h, 42)
+    ax.semilogy(nx_l, ny_l, color=BLUE, lw=2.1, label="Simulated, V$_{DS}$ = 0.1 V")
+    ax.semilogy(r_ll_p[:, 0], np.abs(r_ll_p[:, 1]), "o", color=BLUE, ms=3.8, linestyle="none",
+                label="Measured, V$_{DS}$ = 0.1 V")
+    ax.semilogy(nx_h, ny_h, color=EMBER, lw=2.1, label="Simulated, V$_{DS}$ = 4 V")
+    ax.semilogy(r_lh_p[:, 0], np.abs(r_lh_p[:, 1]), "o", color=EMBER, ms=3.8, linestyle="none",
+                label="Measured, V$_{DS}$ = 5 V")
+    ax.set_xlim(0.0, 5.05)
+    ax.set_ylim(1e-11, 2e-3)
+    ax.set_xlabel("Gate voltage (V)")
+    ax.set_ylabel("Drain current (A), W = 4 µm")
+    style_axes(ax)
+    ax.legend(loc="lower right")
+    fig.savefig(out_dir / "subcmos_nmos_l2_idvg_log.png", dpi=180, bbox_inches="tight", pad_inches=0.1)
+    plt.close(fig)
+
+    # 2b. Linear ID-VG at VDS = 0.1 V
+    fig, ax = plt.subplots(figsize=(7.6, 4.3), layout="constrained")
+    r_lin_p = _thin(r_lin, 42)
+    ax.plot(nx_l, ny_l * 1e6, color=BLUE, lw=2.1, label="Simulated, V$_{DS}$ = 0.1 V")
+    ax.plot(r_lin_p[:, 0], np.abs(r_lin_p[:, 1]) * 1e6, "o", color=INK, ms=3.8, linestyle="none",
+            label="Measured (p. 26)")
+    ax.set_xlim(0.0, 5.05)
+    ymax_lin = max(float((ny_l * 1e6).max()), float((np.abs(r_lin[:, 1]) * 1e6).max()))
+    ax.set_ylim(0.0, ymax_lin * 1.1)
+    ax.set_xlabel("Gate voltage (V)")
+    ax.set_ylabel("Drain current (µA), W = 4 µm")
+    style_axes(ax)
+    ax.legend(loc="upper left")
+    fig.savefig(out_dir / "subcmos_nmos_l2_idvg_lin.png", dpi=180, bbox_inches="tight", pad_inches=0.1)
+    plt.close(fig)
+
+    m["idvg_lin_err_2_to_5_pct"] = interp_err_pct(nx_l, ny_l, r_lin[:, 0], np.abs(r_lin[:, 1]), x_lo=2.0, x_hi=5.0)
+
+    # 3. Output ID-VD family (VGS = 2, 3, 4, 5 V)
+    _, curves = load_curve_xy(find["nmos_l2"]("output.measurement.json"))
+    by_vg = {}
+    for meta, x, y in curves:
+        import re as _re
+        m_vg = _re.search(r"([+-]?\d+(?:\.\d+)?)", str(meta.get("name", "")))
+        vg = round(abs(float(m_vg.group(1)))) if m_vg else 0
+        if vg in (2, 3, 4, 5):
+            ax_s = np.abs(x)
+            ay_s = np.abs(y) * w_um * 1e6  # µA for W = 4 µm
+            ord_s = np.argsort(ax_s)
+            by_vg[vg] = (ax_s[ord_s], ay_s[ord_s])
+
+    fig, ax = plt.subplots(figsize=(8.2, 4.3), layout="constrained")
+    errs = {}
+    ymax = 0.0
+    for i, vg in enumerate((2, 3, 4, 5)):
+        xs, ys = by_vg[vg]
+        r = np.asarray(ref[f"nmos_l2_idvd_vg{vg}"]["series"], float)
+        xr, yr = np.abs(r[:, 0]), np.abs(r[:, 1]) * 1e6
+        r_p = _thin(r[np.argsort(np.abs(r[:, 0]))], 28)
+        ax.plot(xs, ys, color=BLUE, lw=2.1, label="Simulated" if i == 0 else None)
+        ax.plot(np.abs(r_p[:, 0]), np.abs(r_p[:, 1]) * 1e6, "o", color=INK, ms=3.6, linestyle="none",
+                label="Measured (p. 25)" if i == 0 else None)
+        ax.text(5.08, float(ys[-1]), f"V$_{{GS}}$ = {vg} V", va="center", ha="left", fontsize=10, color=INK)
+        ymax = max(ymax, float(ys.max()), float(yr.max()))
+        errs[vg] = interp_err_pct(xs, ys, xr, yr, x_lo=1.0, x_hi=4.95)
+
+    ax.set_xlim(0.0, 5.95)
+    ax.set_ylim(0.0, ymax * 1.1)
+    ax.set_xlabel("Drain voltage (V)")
+    ax.set_ylabel("Drain current (µA), W = 4 µm")
+    style_axes(ax)
+    ax.legend(loc="upper left")
+    fig.savefig(out_dir / "subcmos_nmos_l2_idvd.png", dpi=180, bbox_inches="tight", pad_inches=0.1)
+    plt.close(fig)
+
+    m["nmos_l2_idvd_err_pct"] = errs
+    m["nmos_l2"] = nt_data["result"]
+    m["nmos_idrive_uA_um"] = float(nt_data["result"]["Ion_A"]) * 1e6
+    m["nmos_K_uA_V2"] = float(nt_data["result"]["beta_A_V2"]) * 2e6
+
+    import extracted
+    m["tox_nm"] = float(extracted.check_row(
+        "tox", "gate_oxide.str", '{"kind":"Film thickness","settings":["8.5","SiO2"]}',
+        {}, find["nmos_l2"], lambda _: (None, ""),
+    ).value) * 1000.0
+    m["field_oxide_um"] = float(extracted.check_row(
+        "fox", "locos.str", '{"kind":"Film thickness","settings":["0.5","SiO2"]}',
+        {}, find["nmos_l2"], lambda _: (None, ""),
+    ).value)
+    return m
+
+
 def build_finfet(proj_dir: Path, out_dir: Path) -> dict:
     find = project_finders(proj_dir)
     ref = load_ref(ROOT / "decks/rit_finfet10nm/reference/rit_finfet10nm.json")
@@ -641,6 +755,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--ucb161", type=Path, help="Finished Wafer Fab project directory for ucbcmos161")
     ap.add_argument("--ucb180", type=Path, help="Finished Wafer Fab project directory for ucbcmos180")
+    ap.add_argument("--subcmos", type=Path, help="Finished Wafer Fab project directory for rit_subcmos2014")
     ap.add_argument("--finfet", type=Path, help="Finished Wafer Fab project directory for rit_finfet10nm")
     ap.add_argument("--out", type=Path, default=ROOT / "pages/img")
     ap.add_argument("--metrics-out", type=Path, default=None)
@@ -653,6 +768,8 @@ def main():
         summary["ucbcmos161"] = build_ucb161(args.ucb161, args.out)
     if args.ucb180:
         summary["ucbcmos180"] = build_ucb180(args.ucb180, args.out)
+    if args.subcmos:
+        summary["rit_subcmos2014"] = build_subcmos(args.subcmos, args.out)
     if args.finfet:
         summary["rit_finfet10nm"] = build_finfet(args.finfet, args.out)
 

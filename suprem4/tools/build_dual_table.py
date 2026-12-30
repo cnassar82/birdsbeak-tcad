@@ -9,7 +9,7 @@ Sources:
     from Figs. 5 (B) and 7 (BF2) (accuracy about +-0.005); energies without a ratio curve
     are interpolated in log(E) between the neighbouring curves.
   Lateral straggle (not in the paper): TRIM, tilt 7 deg (tools/srim_tables.py grid,
-    build/srim_trim_tables), both components.
+    srim_data/srim_trim_tables), both components.
 
   P, As into (100) Si, tilts 0-10 deg, rotations 0-45 deg, doses 1e13-8e15 cm-2:
     the University of Texas dual-Pearson tables (SIMS-fitted, same model and group as
@@ -20,7 +20,7 @@ The moments are SIMS depths at the implant tilt; the table stores lengths along 
 beam (divided by cos tilt), and the implant (imp_setprs.c) takes them back to the
 vertical for the tilt of the implant.
 
-    build_dual_table.py [--trim build/srim_trim_tables] [--out data/sup4gs.dual] [--ut P=FILE --ut As=FILE]
+    build_dual_table.py [--trim srim_data/srim_trim_tables] [--out data/sup4gs.dual] [--ut P=FILE --ut As=FILE]
 """
 from __future__ import annotations
 
@@ -132,7 +132,7 @@ def read_ut(path: Path):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--trim", type=Path, default=ROOT / "build/srim_trim_tables")
+    ap.add_argument("--trim", type=Path, default=ROOT / "srim_data/srim_trim_tables")
     ap.add_argument("--out", type=Path, default=ROOT / "data/sup4gs.dual")
     ap.add_argument("--ut", action="append", default=[], metavar="ION=FILE",
                     help="University of Texas dual-Pearson table for ION (P, As)")

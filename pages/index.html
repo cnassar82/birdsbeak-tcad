@@ -121,15 +121,11 @@
   <div class="wrap">
     <p class="kicker">Open-source process and device TCAD</p>
     <h1>SUPREM is <span>back.</span></h1>
-    <p class="tag">Full-flow, open-source semiconductor process and device simulation, from GDS masks to measured silicon I–V curves.</p>
+    <p class="tag">Full-flow, open-source semiconductor process and device simulation, from layout all the way through I–V curves.</p>
     <p>Commercial TCAD suites cost tens of thousands of dollars per seat, while open-source tools have mostly stopped at
        device simulation on idealized analytic doping profiles. Bird's Beak TCAD closes that gap. It revives Stanford's
        SUPREM-IV.GS as a fast 64-bit process simulator with modern meshing, Monte Carlo and dual-Pearson implants,
-       transient enhanced diffusion, and LOCOS oxidation, then hands the finished structures to Genius for electrical
-       characterization.</p>
-    <p>Draw your own masks in the browser or load a GDS file, write one process deck for every transistor in the layout,
-       and run split-lot wafer flows across your CPU cores. Thirteen university CMOS, TFT, FinFET, and nanosheet flows
-       ship ready to run and are compared directly against published silicon data.</p>
+       transient enhanced diffusion, and LOCOS oxidation. The Genius device simulator takes the structure and performs electrical simulations</p>
     <div class="buttons">
       <a class="btn primary" href="#start">Install</a>
       <a class="btn ghost" href="#wafer-fab">Wafer Fab GUI</a>
@@ -260,8 +256,8 @@
     <p class="kicker">Benchmarks</p>
     <h2>Compared against university silicon data</h2>
     <p class="lead">Because commercial fab data are private, every benchmark in this repository uses published university
-      run sheets and wafer measurements. All UCB CMOS161 and CMOS180 plots below come from v0.5 runs executed through the
-      Wafer Fab GUI on 28 December 2026.</p>
+      run sheets and wafer measurements. All UCB CMOS161, UCB CMOS180, and RIT Sub-CMOS plots below come from v0.5 runs
+      executed through the Wafer Fab engine in December 2026.</p>
     <div class="grid">
       <div class="card">
         <h3>1. UC Berkeley CMOS161</h3>
@@ -274,8 +270,13 @@
           settings, with printed gate length inferred from SEM photos and I–V curves.</p>
       </div>
       <div class="card">
-        <h3>Eleven more shipped flows</h3>
-        <p>RIT Sub-CMOS, RIT metal-gate PMOS, RIT 100 nm and 0.5 µm CMOS, silicon-on-glass TFTs, STI splits, FinFETs, and
+        <h3>3. RIT Sub-CMOS 2014 (NMOS)</h3>
+        <p>RIT's 1.0 µm (λ = 0.5 µm) twin-well LOCOS teaching flow (Prof. Lynn Fuller), compared against the measured
+          John Galt L/W = 2/4 µm NMOS (lot F080729) with bare aluminum contacts.</p>
+      </div>
+      <div class="card">
+        <h3>Ten more shipped flows</h3>
+        <p>RIT metal-gate PMOS, RIT 100 nm and 0.5 µm CMOS, silicon-on-glass TFTs, STI splits, FinFETs, and
           gate-all-around nanosheets are included under <b>Examples…</b> with digitized reference data and HTML reports.</p>
       </div>
     </div>
@@ -369,7 +370,47 @@
   </div>
 </section>
 
-<section id="process3d">
+<section id="subcmos">
+  <div class="wrap">
+    <p class="kicker">Benchmark 3</p>
+    <h2>RIT Sub-CMOS 2014: 1.0 µm twin-well LOCOS NMOS</h2>
+    <p class="lead">Rochester Institute of Technology's teaching flow (Prof. Lynn Fuller; λ = 0.5 µm, L<sub>min</sub> = 1.0 µm)
+      runs from a single mask-driven deck through twin wells, LOCOS, V<sub>T</sub> adjust, 15 nm gate oxide, n⁺ poly,
+      LDD, spacers, S/D anneal, and bare aluminum contacts (no silicide). The deck follows the measured John Galt test
+      chip (lot F080729, L/W = 2/4 µm, 4 µm contact-to-gate spacing) using CMOS161's process models with RIT-fitted
+      fixed oxide charge (<code>qf=8.5e10</code>), interface scattering (<code>nint=6e11</code>), and bare-Al series
+      resistance (<code>contact_res=3200</code> Ω·µm per side). Only the NMOS is shown here because the PMOS
+      V<sub>T</sub>-adjust mask on lot F080729 was fabricated incorrectly.</p>
+    <figure>
+      <img src="img/subcmos_nmos_l2_cross_section.png" alt="Simulated RIT Sub-CMOS 2.0 um NMOS cross-section after metal 1, coloured by net chemical doping" loading="lazy">
+      <figcaption>Simulated 2.0 µm NMOS cross-section after metal 1: 0.60 µm LOCOS field oxide, 14.7 nm gate oxide
+        (15 nm target), n⁺ polysilicon gate, oxide spacers, n⁺ source/drain, and bare aluminum contacts.</figcaption>
+    </figure>
+    <div class="figs2">
+      <figure>
+        <img src="img/subcmos_nmos_l2_idvg_log.png" alt="RIT Sub-CMOS NMOS log-scale ID-VG at VDS = 0.1 and 4 V compared against John Galt measured curves" loading="lazy">
+        <figcaption>Log-scale transfer curves at V<sub>DS</sub> = 0.1 and 4 V against John Galt measurements at 0.1 and
+          5 V (p. 27). Above threshold both curves track the measurement closely; below threshold the measured device
+          shows a 3D LOCOS width-edge parasitic shoulder (SS ≈ 120 mV/dec vs 97 mV/dec in 2D with <code>dit=0</code>).</figcaption>
+      </figure>
+      <figure>
+        <img src="img/subcmos_nmos_l2_idvg_lin.png" alt="RIT Sub-CMOS NMOS linear ID-VG at VDS = 0.1 V compared against John Galt measured data" loading="lazy">
+        <figcaption>Linear transfer curve at V<sub>DS</sub> = 0.1 V (p. 26). Extracted V<sub>T</sub> is 0.744 V against
+          0.75 V measured (−6 mV), and drain current tracks the measurement with −0.1 % mean error across V<sub>GS</sub> = 2–5 V.</figcaption>
+      </figure>
+    </div>
+    <figure>
+      <img src="img/subcmos_nmos_l2_idvd.png" alt="RIT Sub-CMOS NMOS ID-VD output family at VGS = 2 to 5 V compared against John Galt measured curves" loading="lazy">
+      <figcaption>NMOS output family at V<sub>GS</sub> = 2 to 5 V (p. 25): drive current at V<sub>GS</sub> = 5 V,
+        V<sub>DS</sub> = 4 V is 106.7 against 111 µA/µm measured (−3.9 %); mean error over V<sub>DS</sub> = 1–5 V is
+        −1.8 %, −2.5 %, −4.6 %, and −5.9 % at V<sub>GS</sub> = 2, 3, 4, and 5 V.</figcaption>
+    </figure>
+    <p>Full process checks, doping profiles, and step cross-sections (including the misprocessed PMOS check) are in the
+      <a href="manual/examples/rit_subcmos2014.html">RIT Sub-CMOS 2014 HTML report</a>.</p>
+  </div>
+</section>
+
+<section id="process3d" class="alt">
   <div class="wrap">
     <p class="kicker">Experimental</p>
     <h2>2.5D and 3D device simulation</h2>
@@ -423,7 +464,7 @@
   </div>
 </section>
 
-<section id="ai" class="alt">
+<section id="ai">
   <div class="wrap">
     <p class="kicker">Development notes</p>
     <h2>Using AI on a 1990s C codebase</h2>
@@ -437,7 +478,7 @@
   </div>
 </section>
 
-<section id="start">
+<section id="start" class="alt">
   <div class="wrap">
     <p class="kicker">Install</p>
     <h2>Try it locally</h2>
