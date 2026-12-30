@@ -27,6 +27,7 @@
 #include "conductor_region.h"
 #include "insulator_region.h"
 #include "boundary_condition_schottky.h"
+#include "schottky_barrier.h"
 
 using PhysicalUnit::kb;
 using PhysicalUnit::e;
@@ -149,6 +150,7 @@ void SchottkyContactBC::Poissin_Function(PetscScalar * x, Vec f, InsertMode &add
   }
 
   const PetscScalar Work_Function = this->scalar("workfunction");
+  const SchottkyBarrier::Options tunnel(this->flag("tunneling"), this->scalar("tunnel.mn"), this->scalar("tunnel.mp"));
 
   BoundaryCondition::const_node_iterator node_it = nodes_begin();
   BoundaryCondition::const_node_iterator end_it = nodes_end();
@@ -181,8 +183,13 @@ void SchottkyContactBC::Poissin_Function(PetscScalar * x, Vec f, InsertMode &add
           // psi of this node
           PetscScalar V = x[fvm_nodes[i]->local_offset()];
 
+          // barrier lowering by image force and tunnelling, see schottky_barrier.h
+          const SemiconductorSimulationRegion * semi_region = dynamic_cast<const SemiconductorSimulationRegion *>(regions[i]);
+          const PetscScalar deltaVB = SchottkyBarrier::poisson_state(fvm_nodes[i], semi_region, tunnel, Work_Function, V, T_external(),
+                                                                     ext_circuit()->Vapp(), x, false).D;
+
           //governing equation for Schottky contact boundary
-          PetscScalar ff = V + Work_Function - ext_circuit()->Vapp();
+          PetscScalar ff = V + Work_Function - deltaVB - ext_circuit()->Vapp();
 
           // set governing equation to function vector
           VecSetValue(f, fvm_nodes[i]->global_offset(), ff, ADD_VALUES);
@@ -299,6 +306,7 @@ void SchottkyContactBC::Poissin_Jacobian(PetscScalar * x, SparseMatrix<PetscScal
 
 
   const PetscScalar Work_Function = this->scalar("workfunction");
+  const SchottkyBarrier::Options tunnel(this->flag("tunneling"), this->scalar("tunnel.mn"), this->scalar("tunnel.mp"));
 
   BoundaryCondition::const_node_iterator node_it = nodes_begin();
   BoundaryCondition::const_node_iterator end_it = nodes_end();
@@ -335,11 +343,16 @@ void SchottkyContactBC::Poissin_Jacobian(PetscScalar * x, SparseMatrix<PetscScal
           // psi of this node
           AutoDScalar V = x[fvm_nodes[i]->local_offset()]; V.setADValue(0,1.0);
 
+          const SemiconductorSimulationRegion * semi_region = dynamic_cast<const SemiconductorSimulationRegion *>(regions[i]);
+          const SchottkyBarrier::State barrier = SchottkyBarrier::poisson_state(fvm_nodes[i], semi_region, tunnel, Work_Function, V.getValue(),
+                                                                                T_external(), ext_circuit()->Vapp(), x, true);
+
           //governing equation for Schottky contact boundary
-          AutoDScalar ff = V + Work_Function - ext_circuit()->Vapp();
+          AutoDScalar ff = V + Work_Function - (barrier.D + barrier.dV*(V - V.getValue())) - ext_circuit()->Vapp();
 
           // set Jacobian of governing equation ff
           jac->add(fvm_nodes[i]->global_offset(), fvm_nodes[i]->global_offset(), ff.getADValue(0));
+          SchottkyBarrier::add_neighbors(jac, fvm_nodes[i]->global_offset(), barrier, -1.0);
           break;
         }
         // conductor region which has an interface with Schottky Contact boundary to semiconductor region
@@ -411,5 +424,9 @@ void SchottkyContactBC::Poissin_Jacobian(PetscScalar * x, SparseMatrix<PetscScal
  */
 void SchottkyContactBC::Poissin_Update_Solution(PetscScalar *)
 {
+  // the depletion layer's carriers, for a drift-diffusion solve that starts from this solution
+  SchottkyBarrier::poisson_carriers(bc_regions().first,  T_external());
+  SchottkyBarrier::poisson_carriers(bc_regions().second, T_external());
+
   this->ext_circuit()->potential() = this->ext_circuit()->Vapp();
 }

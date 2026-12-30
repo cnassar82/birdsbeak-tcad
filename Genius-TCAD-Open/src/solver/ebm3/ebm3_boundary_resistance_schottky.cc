@@ -28,6 +28,7 @@
 #include "resistance_region.h"
 #include "insulator_region.h"
 #include "boundary_condition_resistance_schottky.h"
+#include "schottky_barrier.h"
 #include "parallel.h"
 
 using PhysicalUnit::kb;
@@ -109,6 +110,7 @@ void IF_Metal_SchottkyBC::EBM3_Function_Preprocess(PetscScalar *,Vec f, std::vec
  */
 void IF_Metal_SchottkyBC::EBM3_Function(PetscScalar * x, Vec f, InsertMode &add_value_flag)
 {
+  const SchottkyBarrier::Options tunnel(this->flag("tunneling"), this->scalar("tunnel.mn"), this->scalar("tunnel.mp"));
   // Schottky boundary condition is processed here
 
   // note, we will use ADD_VALUES to set values of vec f
@@ -190,12 +192,14 @@ void IF_Metal_SchottkyBC::EBM3_Function(PetscScalar * x, Vec f, InsertMode &add_
     const PetscScalar Eg  = semiconductor_region->material()->band->Eg ( T_semiconductor );
 
 
-    //Schotty Barrier Lowerring
-    PetscScalar deltaVB = semiconductor_region->material()->band->SchottyBarrierLowerring(semiconductor_node_data->eps(), semiconductor_node_data->E().size());
+    // barrier lowering by image force and tunnelling, see schottky_barrier.h
+    // the metal region's potential is its vacuum level
+    const PetscScalar V_metal = V_resistance + resistance_node_data->affinity()/e;
+    const PetscScalar deltaVB = SchottkyBarrier::state(semiconductor_node, semiconductor_region, tunnel, resistance_node_data->affinity()/e, V_semiconductor, n, p, T_semiconductor, V_metal, x, false, 0).D;
     //Schottky current
     PetscScalar S  = semiconductor_node->outside_boundary_surface_area();
-    PetscScalar In = semiconductor_region->material()->band->SchottyJsn(n, T_semiconductor, resistance_node_data->affinity() - semiconductor_node_data->affinity() - deltaVB) * S;
-    PetscScalar Ip = semiconductor_region->material()->band->SchottyJsp(p, T_semiconductor, resistance_node_data->affinity() - semiconductor_node_data->affinity() + deltaVB) * S;
+    PetscScalar In = SchottkyBarrier::Jn<PetscScalar>(semiconductor_region, semiconductor_node_data, resistance_node_data->affinity()/e, deltaVB, n, p, T_semiconductor) * S;
+    PetscScalar Ip = SchottkyBarrier::Jp<PetscScalar>(semiconductor_region, semiconductor_node_data, resistance_node_data->affinity()/e, deltaVB, n, p, T_semiconductor) * S;
 
     PetscScalar f_phi = V_semiconductor - V_resistance - deltaVB;
 
@@ -416,6 +420,7 @@ void IF_Metal_SchottkyBC::EBM3_Jacobian_Preprocess(PetscScalar * ,SparseMatrix<P
  */
 void IF_Metal_SchottkyBC::EBM3_Jacobian(PetscScalar * x, SparseMatrix<PetscScalar> *jac, InsertMode &add_value_flag)
 {
+  const SchottkyBarrier::Options tunnel(this->flag("tunneling"), this->scalar("tunnel.mn"), this->scalar("tunnel.mp"));
 
   const SimulationRegion * _r1 = bc_regions().first;
   const SimulationRegion * _r2 = bc_regions().second;
@@ -507,12 +512,16 @@ void IF_Metal_SchottkyBC::EBM3_Jacobian(PetscScalar * x, SparseMatrix<PetscScala
     AutoDScalar Eg  = semiconductor_region->material()->band->Eg ( T_semiconductor );
 
 
-    //Schotty Barrier Lowerring
-    PetscScalar deltaVB = semiconductor_region->material()->band->SchottyBarrierLowerring(semiconductor_node_data->eps(), semiconductor_node_data->E().size());
+    // barrier lowering by image force and tunnelling, see schottky_barrier.h
+    // the metal region's potential is its vacuum level
+    const AutoDScalar V_metal = V_resistance + resistance_node_data->affinity()/e;
+    const SchottkyBarrier::State barrier = SchottkyBarrier::state(semiconductor_node, semiconductor_region, tunnel, resistance_node_data->affinity()/e, V_semiconductor.getValue(), n.getValue(), p.getValue(),
+                                                                 AutoDScalar(T_semiconductor).getValue(), V_metal.getValue(), x, true, 0);
+    const AutoDScalar deltaVB = SchottkyBarrier::shift_ad(barrier, V_semiconductor, n, p, T_semiconductor, V_metal);
     //Schottky current
     PetscScalar S  = semiconductor_node->outside_boundary_surface_area();
-    AutoDScalar In = semiconductor_region->material()->band->SchottyJsn(n, T_semiconductor, resistance_node_data->affinity() - semiconductor_node_data->affinity() - deltaVB) * S;
-    AutoDScalar Ip = semiconductor_region->material()->band->SchottyJsp(p, T_semiconductor, resistance_node_data->affinity() - semiconductor_node_data->affinity() + deltaVB) * S;
+    AutoDScalar In = SchottkyBarrier::Jn<AutoDScalar>(semiconductor_region, semiconductor_node_data, resistance_node_data->affinity()/e, deltaVB, n, p, AutoDScalar(T_semiconductor)) * S;
+    AutoDScalar Ip = SchottkyBarrier::Jp<AutoDScalar>(semiconductor_region, semiconductor_node_data, resistance_node_data->affinity()/e, deltaVB, n, p, AutoDScalar(T_semiconductor)) * S;
 
     // the insert position
     PetscInt gloabl_node_phi_offset = semiconductor_node->global_offset()+0;
@@ -522,6 +531,13 @@ void IF_Metal_SchottkyBC::EBM3_Jacobian(PetscScalar * x, SparseMatrix<PetscScala
     // schottky boundary condition of poisson's equation
     AutoDScalar f_phi = V_semiconductor - V_resistance - deltaVB;
     jac->add_row(  gloabl_node_phi_offset,  col.size(),  &col[0],  f_phi.getADValue() );
+    // the neighbours' potentials act through the field at the contact
+    const std::pair<PetscScalar, PetscScalar> dJ = SchottkyBarrier::dJ(semiconductor_region, semiconductor_node_data, resistance_node_data->affinity()/e, deltaVB.getValue(),
+                                                                       n.getValue(), p.getValue(), AutoDScalar(T_semiconductor).getValue());
+    SchottkyBarrier::add_neighbors(jac, gloabl_node_phi_offset, barrier, -1.0, 0);
+    SchottkyBarrier::add_neighbors(jac, gloabl_node_n_offset, barrier, dJ.first*S, 0);
+    SchottkyBarrier::add_neighbors(jac, gloabl_node_p_offset, barrier, -dJ.second*S, 0);
+    SchottkyBarrier::add_neighbors(jac, resistance_node->global_offset(), barrier, (dJ.first+dJ.second)*S, 0);
 
     // process the Jacobian of Schottky current
     jac->add_row(  gloabl_node_n_offset,  col.size(),  &col[0],  In.getADValue() );

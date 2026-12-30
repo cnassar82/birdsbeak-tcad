@@ -30,6 +30,7 @@
 #include "resistance_region.h"
 #include "insulator_region.h"
 #include "boundary_condition_resistance_schottky.h"
+#include "schottky_barrier.h"
 
 
 using PhysicalUnit::kb;
@@ -123,6 +124,7 @@ void IF_Metal_SchottkyBC::Poissin_Function ( PetscScalar * x, Vec f, InsertMode 
   // Ohmic boundary condition is processed here.
 
   const PetscScalar T = T_external();
+  const SchottkyBarrier::Options tunnel(this->flag("tunneling"), this->scalar("tunnel.mn"), this->scalar("tunnel.mp"));
 
   // note, we will use ADD_VALUES to set values of vec f
   // if the previous operator is not ADD_VALUES, we should assembly the vec
@@ -143,7 +145,7 @@ void IF_Metal_SchottkyBC::Poissin_Function ( PetscScalar * x, Vec f, InsertMode 
 
     const SimulationRegion * _r1 = bc_regions().first;
     const FVM_Node * semiconductor_node  = get_region_fvm_node ( ( *node_it ), _r1 );
-    const FVM_NodeData * semiconductor_node_data = semiconductor_node->node_data();
+    const SemiconductorSimulationRegion * semiconductor_region = dynamic_cast<const SemiconductorSimulationRegion *>(_r1);
 
     const SimulationRegion * _r2 = bc_regions().second;
     const FVM_Node * resistance_node = get_region_fvm_node ( ( *node_it ), _r2 );
@@ -155,8 +157,11 @@ void IF_Metal_SchottkyBC::Poissin_Function ( PetscScalar * x, Vec f, InsertMode 
 
     // process semiconductor region
 
-    // in any case, the phi in semiconductor region should equal to phi in resistance region.
-    PetscScalar f_phi =  V_semiconductor - V_resistance;
+    // barrier lowering by image force and tunnelling, see schottky_barrier.h
+    const PetscScalar WF = resistance_node_data->affinity()/e;
+    const PetscScalar deltaVB = SchottkyBarrier::poisson_state(semiconductor_node, semiconductor_region, tunnel, WF, V_semiconductor, T,
+                                                               V_resistance + WF, x, false).D;
+    PetscScalar f_phi =  V_semiconductor - V_resistance - deltaVB;
     VecSetValue ( f, semiconductor_node->global_offset(), f_phi, ADD_VALUES );
 
 
@@ -230,6 +235,7 @@ void IF_Metal_SchottkyBC::Poissin_Jacobian_Preprocess(PetscScalar *, SparseMatri
 void IF_Metal_SchottkyBC::Poissin_Jacobian ( PetscScalar * x, SparseMatrix<PetscScalar> *jac, InsertMode &add_value_flag )
 {
   const PetscScalar T = T_external();
+  const SchottkyBarrier::Options tunnel(this->flag("tunneling"), this->scalar("tunnel.mn"), this->scalar("tunnel.mp"));
 
   adtl::AutoDScalar::numdir=2;
 
@@ -243,7 +249,7 @@ void IF_Metal_SchottkyBC::Poissin_Jacobian ( PetscScalar * x, SparseMatrix<Petsc
 
     const SimulationRegion * _r1 = bc_regions().first;
     const FVM_Node * semiconductor_node  = get_region_fvm_node ( ( *node_it ), _r1 );
-    const FVM_NodeData * semiconductor_node_data = semiconductor_node->node_data();
+    const SemiconductorSimulationRegion * semiconductor_region = dynamic_cast<const SemiconductorSimulationRegion *>(_r1);
 
     const SimulationRegion * _r2 = bc_regions().second;
     const FVM_Node * resistance_node = get_region_fvm_node ( ( *node_it ), _r2 );
@@ -254,8 +260,12 @@ void IF_Metal_SchottkyBC::Poissin_Jacobian ( PetscScalar * x, SparseMatrix<Petsc
 
     // process semiconductor region
 
-    // in any case, the phi in semiconductor region should equal to phi in resistance region.
-    AutoDScalar f_phi =  V_semiconductor - V_resistance;
+    const PetscScalar WF = resistance_node_data->affinity()/e;
+    const SchottkyBarrier::State barrier = SchottkyBarrier::poisson_state(semiconductor_node, semiconductor_region, tunnel, WF,
+                                                                          V_semiconductor.getValue(), T, V_resistance.getValue() + WF, x, true);
+    SchottkyBarrier::add_neighbors(jac, semiconductor_node->global_offset(), barrier, -1.0);
+    AutoDScalar f_phi =  V_semiconductor - V_resistance - barrier.dV*(V_semiconductor - V_semiconductor.getValue())
+                         - barrier.dVe*(V_resistance - V_resistance.getValue());
     jac->add(semiconductor_node->global_offset(), resistance_node->global_offset(), f_phi.getADValue ( 0 ) );
     jac->add(semiconductor_node->global_offset(), semiconductor_node->global_offset(), f_phi.getADValue ( 1 ) );
 
@@ -288,68 +298,9 @@ void IF_Metal_SchottkyBC::Poissin_Jacobian ( PetscScalar * x, SparseMatrix<Petsc
 /*---------------------------------------------------------------------
  * update
  */
-void IF_Metal_SchottkyBC::Poissin_Update_Solution ( PetscScalar * lxx )
+void IF_Metal_SchottkyBC::Poissin_Update_Solution ( PetscScalar * )
 {
-  PetscScalar T   = T_external();
-
-  // search and process all the boundary nodes
-  BoundaryCondition::const_node_iterator node_it = nodes_begin();
-  BoundaryCondition::const_node_iterator end_it = nodes_end();
-  for ( ; node_it!=end_it; ++node_it )
-  {
-    // skip node not belongs to this processor
-    if ( ( *node_it )->processor_id() !=Genius::processor_id() ) continue;
-
-    // search all the fvm_node which has *node_it as root node, these fvm_nodes have the same location in geometry,
-    // but belong to different regions in logic.
-    BoundaryCondition::region_node_iterator  rnode_it     = region_node_begin ( *node_it );
-    BoundaryCondition::region_node_iterator  end_rnode_it = region_node_end ( *node_it );
-    for ( unsigned int i=0 ; rnode_it!=end_rnode_it; ++i, ++rnode_it )
-    {
-      const SimulationRegion * _r1 = bc_regions().first;
-      const SemiconductorSimulationRegion * semiconductor_region = dynamic_cast<const SemiconductorSimulationRegion *> ( _r1 );
-      FVM_Node * semiconductor_node  = get_region_fvm_node ( ( *node_it ), _r1 );
-      FVM_NodeData * semiconductor_node_data = semiconductor_node->node_data();
-
-      // mapping this node to material library
-      semiconductor_region->material()->mapping ( semiconductor_node->root_node(), semiconductor_node_data, SolverSpecify::clock );
-
-      PetscScalar ni  = semiconductor_region->material()->band->ni ( T );
-      PetscScalar Nc  = semiconductor_region->material()->band->Nc ( T );
-      PetscScalar Nv  = semiconductor_region->material()->band->Nv ( T );
-      PetscScalar Eg  = semiconductor_region->material()->band->Eg ( T );
-
-      PetscScalar  electron_density;
-      PetscScalar  hole_density;
-      PetscScalar  net_dpoing = semiconductor_node_data->Net_doping();
-      if ( net_dpoing <0 )                  //p-type
-      {
-        hole_density = ( -net_dpoing + sqrt ( net_dpoing*net_dpoing + 4*ni*ni ) ) /2.0;
-        electron_density = ni*ni/hole_density;
-      }
-      else                                  //n-type
-      {
-        electron_density = ( net_dpoing + sqrt ( net_dpoing*net_dpoing + 4*ni*ni ) ) /2.0;
-        hole_density = ni*ni/electron_density;
-      }
-
-      PetscScalar V   = lxx[semiconductor_node->local_offset()];
-
-      // intrinsic Fermi potential.
-      PetscScalar V_i = V
-          + semiconductor_node_data->affinity()/e
-          + semiconductor_node_data->Eg() / ( 2*e )
-          + kb*T*log ( semiconductor_node_data->Nc() /semiconductor_node_data->Nv() ) / ( 2*e );
-      // electron density
-      PetscScalar n    =  ni*exp ( e/ ( kb*T ) *V_i );
-      semiconductor_node_data->n()   =  n;
-      // hole density
-      PetscScalar p    =  ni*exp ( -e/ ( kb*T ) *V_i );
-      semiconductor_node_data->p()   =  p;
-
-      semiconductor_node_data->Ec() = - ( e*V + semiconductor_node_data->affinity() );
-      semiconductor_node_data->Ev() = - ( e*V + semiconductor_node_data->affinity() + semiconductor_region->material()->band->Eg ( T ) );
-    }
-  }
+  // the depletion layer's carriers, for a drift-diffusion solve that starts from this solution
+  SchottkyBarrier::poisson_carriers(bc_regions().first,  T_external());
+  SchottkyBarrier::poisson_carriers(bc_regions().second, T_external());
 }
-

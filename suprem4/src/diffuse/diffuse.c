@@ -50,6 +50,7 @@ int diffuse( char *par, struct par_str *param )
     float time, temp, temp_end, cs;
     double t_start_c = 0.0, t_end_c = 0.0, time_min = 0.0, ramp_dt = 5.0;
     double head_skip_sec = 0.0, tail_skip_sec = 0.0, final_end_k = 0.0;
+    int hold_active = 0;
     int has_temp, has_time, has_start, has_stop, has_tfinal, has_trate;
     struct tms before, after;
     int cont;
@@ -243,9 +244,9 @@ int diffuse( char *par, struct par_str *param )
     dump = get_int (param, "dump");
     movie = get_string( param, "movie" );
 
-    {   /* titanium silicide growth over this anneal (TSUPREM-4 model; before the dopant
+    {   /* silicide growth over this anneal (Ti, Co, Ni; before the dopant
 	 * diffusion of the step) */
-	extern int geometry_core_silicide(double, double, double);
+	extern void geometry_core_silicide(double, double, double);
 	geometry_core_silicide(temp - 273, temp_end - 273, time);
     }
 
@@ -259,11 +260,20 @@ int diffuse( char *par, struct par_str *param )
      * default 700; suprem_options.h) an inert anneal moves no dopant (boron: sqrt(D t) < 1 A per hour at
      * 600 C) and the models, calibrated for ~700-1200 C, underflow to NaN (a 400 C
      * metal sinter failed at t=0 in every structure).  Time passes, nothing is solved.
-     * For an inert ramp that crosses tmin, only the sub-tmin portion is skipped. */
+     * For an inert ramp that crosses tmin, only the sub-tmin portion is skipped.
+     * CoSi2 is different: boron moves 13 nm through it in 30 s at 600 C.  With CoSi2 in the structure a step that
+     * stays below the default limit is solved down to 500 C, and the active doping of the silicon is kept (the
+     * instant solubility model would lower it to the solubility at that temperature).  A limit set by the user
+     * stays as it is. */
     if (!oxidizing && gas_type != GAS_B && gas_type != GAS_P && gas_type != GAS_As && gas_type != GAS_Sb) {
 	const char *mt = suprem_option("SUPREM4_MIN_DIFFUSION_TEMP");
-	const double tmin = mt ? atof(mt) : 0;
+	double tmin = mt ? atof(mt) : 0;
 	const double tmax_c = (t_start_c > t_end_c) ? t_start_c : t_end_c;
+	if (tmin > 500 && tmax_c < tmin && tmax_c >= 500 && !getenv("SUPREM4_MIN_DIFFUSION_TEMP")) {
+	    int r;
+	    for (r = 0; r < nreg; r++) if (mat_reg(r) == CoSi2) hold_active = 1;
+	    if (hold_active) tmin = 500;
+	}
 	if (tmin > 0 && tmax_c < tmin) {
 	    fprintf(stderr, "[diffuse] %.0f -> %.0f C is below %.0f C: negligible diffusion, step skipped (%.4g min)\n",
 		    t_start_c, t_end_c, tmin, time / 60);
@@ -462,8 +472,10 @@ int diffuse( char *par, struct par_str *param )
     times(&before);
     /* Continuation reuses the adaptive step for this call only. Do not
      * erase the configured initial step for later independent anneals. */
+    { extern void low_temp_hold_active(int); if (hold_active) low_temp_hold_active(0); }
     solve_time( time, temp, temp_end, ramp_dt, cont ? 0.0 : methdata.init_time, methdata.timemeth,
 		dump, movie, cont);
+    { extern void low_temp_hold_active(int); if (hold_active) low_temp_hold_active(1); }
     if (tail_skip_sec > 0.0) {
 	total += tail_skip_sec;
 	last_temp = final_end_k;

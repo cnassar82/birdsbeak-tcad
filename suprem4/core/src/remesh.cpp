@@ -490,7 +490,8 @@ void film_pass(Geo &g, const std::vector<int> &region_material, const RemeshOpti
     auto is_metal = [&](int r) {
         if (!o.film_metal_gates || r < 0 || r >= (int)region_material.size()) return false;
         const int mat = region_material[r];
-        return mat == AL || mat == TI || mat == TISI2 || mat == MO;
+        return mat == AL || mat == TI || mat == TISI2 || mat == MO ||
+               mat == CO || mat == COSI2 || mat == NI || mat == NISI || mat == NISI2 || mat == COSI;
     };
     auto is_si = [&](int r) { return r >= 0 && r < (int)region_material.size() && region_material[r] == SI; };
     auto barrier = [&](int r1, int r2) {
@@ -619,7 +620,10 @@ void film_pass(Geo &g, const std::vector<int> &region_material, const RemeshOpti
 void film_caps(const Geo &g, const std::vector<int> &region_material, const RemeshOptions &o, std::vector<Pair> &pairs)
 {
     auto mat = [&](int r) { return r >= 0 && r < (int)region_material.size() ? region_material[r] : -1; };
-    auto gate = [&](int m) { return m == POLY || (o.film_metal_gates && (m == AL || m == TI || m == TISI2 || m == MO)); };
+    auto gate = [&](int m) {
+        return m == POLY || (o.film_metal_gates && (m == AL || m == TI || m == TISI2 || m == MO ||
+               m == CO || m == COSI2 || m == NI || m == NISI || m == NISI2 || m == COSI));
+    };
     for (const LoopRef &l : g.L) {
         if (mat(l.region) != SIO2 && mat(l.region) != OXNI) continue;
         const std::vector<Seg> segs = g.loop_segments(l);

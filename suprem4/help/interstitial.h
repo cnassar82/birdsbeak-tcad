@@ -49,6 +49,18 @@ PARAMETERS
         Boolean option under `material`.
     molybdenum         boolean  [material] [NEW]
         Boolean option under `material`.
+    cobalt             boolean  [material] [NEW]
+        Boolean option under `material`.
+    cosi2              boolean  [material] [NEW]
+        Boolean option under `material`.
+    nickel             boolean  [material] [NEW]
+        Boolean option under `material`.
+    nisi               boolean  [material] [NEW]
+        Boolean option under `material`.
+    nisi2              boolean  [material] [NEW]
+        Boolean option under `material`.
+    cosi               boolean  [material] [NEW]
+        Boolean option under `material`.
     D.0                float    (default=1e-9)
         cm2 / sec diffusion preexponential
     D.E                float    (default=0.0)
@@ -156,6 +168,18 @@ PARAMETERS
     /tisi2             boolean  [mater] [NEW]
         Boolean option under `mater`.
     /molybdenum        boolean  [mater] [NEW]
+        Boolean option under `mater`.
+    /cobalt            boolean  [mater] [NEW]
+        Boolean option under `mater`.
+    /cosi2             boolean  [mater] [NEW]
+        Boolean option under `mater`.
+    /nickel            boolean  [mater] [NEW]
+        Boolean option under `mater`.
+    /nisi              boolean  [mater] [NEW]
+        Boolean option under `mater`.
+    /nisi2             boolean  [mater] [NEW]
+        Boolean option under `mater`.
+    /cosi              boolean  [mater] [NEW]
         Boolean option under `mater`.
     time.inj           boolean 
         model choices for interface kinetics

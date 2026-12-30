@@ -41,6 +41,12 @@ MATERIALS = {
     9: "Ti",
     10: "TiSi2",
     11: "Mo",
+    12: "Co",
+    13: "CoSi2",
+    14: "Ni",
+    15: "NiSi",
+    16: "NiSi2",
+    17: "CoSi",
 }
 
 DOPANTS = {

@@ -15,7 +15,7 @@ if VIEWER_DIR not in sys.path:
     sys.path.insert(0, VIEWER_DIR)
 
 from make_genius_contacts import (  # noqa: E402
-    SUPREM_MATERIAL_TO_TIF, build_edges, insulator_interfaces, write_deck, write_tif,
+    SILICIDE_TIF_MATERIALS, SUPREM_MATERIAL_TO_TIF, build_edges, insulator_interfaces, write_deck, write_tif,
 )
 
 TERMINALS = {
@@ -24,7 +24,22 @@ TERMINALS = {
     "BJT": (("Emitter", "ohmic"), ("Base", "ohmic"), ("Collector", "ohmic")),
     "Custom": (),
 }
-CONDUCTORS = {4, 6, 9, 10, 11}   # poly, Al, Ti, TiSi2, Mo: touching ones form one electrode
+SILICIDES = frozenset(SILICIDE_TIF_MATERIALS)         # TiSi2, CoSi, CoSi2, NiSi, NiSi2
+RESISTIVE_TIF_MATERIALS = {
+    4: "Al", 6: "Al", 9: "Al", 10: "TiSi2", 11: "Al",
+    12: "Al", 13: "CoSi2", 14: "Al", 15: "NiSi", 16: "NiSi2", 17: "CoSi",
+}
+CONDUCTORS = {4, 6, 9, 10, 11, 12, 13, 14, 15, 16, 17}    # poly, Al, Ti, TiSi2, Mo, Co, CoSi2, Ni, NiSi, NiSi2, CoSi
+
+
+def active_conductors(models=None):
+    """Material IDs treated as equipotential electrodes (merged on contact) for the given models."""
+    c = set(CONDUCTORS)
+    if models is not None and models.poly_depletion:
+        c.discard(4)
+    if models is not None and models.silicide_resistive:
+        c -= SILICIDES
+    return c
 
 
 BBT_MODELS = ("off", "local", "hurkx")
@@ -75,6 +90,17 @@ class DeviceModels:
     # the leakage 100x (10 nm FinFET, 2026-12-22), so A and B fitted without it need local. Parameters:
     # Genius' Si defaults unless the file has a PMI Type=Band card (A.BTBT, B.BTBT, P.BTBT).
     bbt: str = "off"
+    # Resistive silicide mode (TiSi2, CoSi2, NiSi, NiSi2): keep silicide regions as Genius Resistance
+    # regions with their real bulk conductivity (15 uOhm*cm CoSi2/NiSi, 45 uOhm*cm NiSi2, 37 uOhm*cm TiSi2)
+    # and enable GLOBAL ResistiveMetal=true instead of collapsing silicide into an ideal Elec electrode.
+    silicide_resistive: bool = False
+    # Schottky contacts: thermionic-field and field emission through the barrier, with image-force
+    # lowering (Genius Tunneling=, 2026-12-30). off = thermionic emission over the barrier only. The masses
+    # (in m0) are silicon's: electrons 0.19 = complex band structure of Si[111] at CoSi2/Si; holes 0.49 = heavy
+    # hole, chosen by a fit to measured p-type contact resistivities (NiSi, 1.7e18-3.1e20 cm^-3).
+    schottky_tunneling: bool = True
+    schottky_mn: float = 0.19
+    schottky_mp: float = 0.49
 
     def __post_init__(self):
         if isinstance(self.quantum, bool):          # projects saved before holes were an option
@@ -85,7 +111,18 @@ class DeviceModels:
         """The MODEL parameter of the density-gradient carrier, or an empty string."""
         return {"on": "DG.Elec=true", "holes": "DG.Hole=true"}.get(self.quantum, "")
 
+    @property
+    def schottky_options(self) -> str:
+        """The settings of a Schottky card that differ from Genius' defaults."""
+        if not self.schottky_tunneling:
+            return " Tunneling=false"
+        return "".join(f" {key}={value:g}" for key, value, default in (
+            ("Tunnel.mn", self.schottky_mn, 0.19), ("Tunnel.mp", self.schottky_mp, 0.49)) if value != default)
+
     def check(self):
+        for value in (self.schottky_mn, self.schottky_mp):
+            if not isfinite(value) or not 0.01 <= value <= 5:
+                raise ValueError("Enter a tunneling mass (schottky_mn, schottky_mp) between 0.01 and 5 m0.")
         if self.quantum not in QUANTUM_MODELS:
             raise ValueError(f"quantum= is one of {', '.join(QUANTUM_MODELS)}.")
         if self.mobility not in MOBILITY_MODELS:
@@ -170,10 +207,10 @@ def contact_mesh(triangles, regions, contacts, conductors=CONDUCTORS):
     assigned_groups = {}
     selected_edges = set()
     for contact in contacts:
-        if contact.kind not in {"ohmic", "gate"}:
+        if contact.kind not in {"ohmic", "gate", "schottky"}:
             raise ValueError(f"Unsupported contact type for {contact.name}.")
-        if contact.kind == "gate" and (not isfinite(contact.work_function) or contact.work_function <= 0):
-            raise ValueError(f"Enter a positive gate work function for {contact.name}.")
+        if contact.kind in {"gate", "schottky"} and (not isfinite(contact.work_function) or contact.work_function <= 0):
+            raise ValueError(f"Enter a positive work function for {contact.name}.")
         if contact.target == "region":
             group = group_of.get(contact.region)
             if group is None:
@@ -266,11 +303,43 @@ def write_model_deck(deck, tif, triangles, contacts, models, regions=None):
     poly = [name for material, name in names.values() if material == "PolySi"]
     oxynitrides = [names[idx][1] for idx, reg in (regions or {}).items()
                    if reg.mat_id == 5 and idx in names]
+    resistive_sil = models.silicide_resistive and any(
+        mat in SILICIDE_TIF_MATERIALS.values() for mat, _ in names.values()
+    )
     # every Si/PolySi - Ox/Nit interface (2026-12-02, audit G5); contact_mesh gives dense region ids,
     # so the TIF indices are the triangle region ids
     interfaces = insulator_interfaces(triangles, names)
+    # Map region adjacency when resistive silicides are present so Schottky contacts on Al/metal
+    # over a resistive silicide place MetalSchottkyInterface on the silicide/semiconductor interface,
+    # and gate contacts set the gate metal's work function via PMI AFFINITY.
+    sil_schottky_ifaces = []
+    sil_affinities = {}
+    if resistive_sil and regions:
+        _, _, edge_owners = build_edges(triangles)
+        adj = {idx: set() for idx in names}
+        for shared in edge_owners.values():
+            if len(shared) == 2:
+                a, b = tuple(shared)
+                if a in adj and b in adj:
+                    adj[a].add(b)
+                    adj[b].add(a)
+        sil_ids = {idx for idx, (mat, _) in names.items() if mat in SILICIDE_TIF_MATERIALS.values()}
+        semi_ids = {idx for idx, (mat, _) in names.items() if mat in {"Si", "PolySi"}}
+        for contact in contacts:
+            reg_id = getattr(contact, "region", None)
+            if contact.kind == "schottky" and reg_id in adj:
+                for s_id in sorted((adj[reg_id] | {reg_id}) & sil_ids):
+                    sil_name = names[s_id][1]
+                    if contact.work_function > 0:
+                        sil_affinities[sil_name] = contact.work_function
+                    for sc_id in sorted(adj[s_id] & semi_ids):
+                        pair = sorted((sil_name, names[sc_id][1]))
+                        sil_schottky_ifaces.append(f"{pair[0]}_to_{pair[1]}")
+            elif contact.kind == "gate" and not models.poly_depletion and reg_id in names and contact.work_function > 0:
+                sil_affinities[names[reg_id][1]] = contact.work_function
     lines = [f"{ENV_DIRECTIVE} GENIUS_VANDORT=1"] if models.vandort and not models.density_gradient else []
-    lines += ["GLOBAL TExternal=300 DopingScale=1e18 Z.Width=1.0", "", f'IMPORT TIFFile="{Path(tif).name}"', ""]
+    rm_flag = " ResistiveMetal=true" if resistive_sil else ""
+    lines += [f"GLOBAL TExternal=300 DopingScale=1e18 Z.Width=1.0{rm_flag}", "", f'IMPORT TIFFile="{Path(tif).name}"', ""]
     for contact in contacts:
         if contact.target == "region":
             if contact.kind == "gate" and models.poly_depletion:   # electrode on the doped poly
@@ -278,6 +347,9 @@ def write_model_deck(deck, tif, triangles, contacts, models, regions=None):
             elif contact.kind == "gate":
                 lines.append(f"CONTACT  Type=GateContact  ID={contact.name} "
                              f"WorkFunction={contact.work_function:g} Res=0 Cap=0 Ind=0")
+            elif contact.kind == "schottky":
+                lines.append(f"CONTACT  Type=SchottkyContact ID={contact.name} "
+                             f"WorkFunction={contact.work_function:g} Res={models.contact_res:g} Cap=0 Ind=0{models.schottky_options}")
             else:   # a source / drain (or other ohmic) electrode: the lumped contact resistance
                 lines.append(f"CONTACT  Type=OhmicContact ID={contact.name} Res={models.contact_res:g} Cap=0 Ind=0")
     boundary_mats = {}
@@ -292,15 +364,25 @@ def write_model_deck(deck, tif, triangles, contacts, models, regions=None):
     for contact in contacts:
         if contact.target == "boundary":
             mats = boundary_mats.get(contact.name, set())
-            if contact.kind == "gate" and models.poly_depletion and mats == {4}:
+            if resistive_sil and mats and mats <= (CONDUCTORS - ({4} if models.poly_depletion else set())):
+                res = 0.0 if contact.kind == "gate" else models.contact_res
+                lines.append(f"BOUNDARY Type=SolderPad ID={contact.name} Res={res:g} Cap=0 Ind=0")
+            elif contact.kind == "gate" and models.poly_depletion and mats == {4}:
                 lines.append(f"BOUNDARY Type=OhmicContact ID={contact.name} Res=0 Cap=0 Ind=0")
             elif contact.kind == "gate":
                 lines.append(f"BOUNDARY Type=GateContact ID={contact.name} "
                              f"WorkFunction={contact.work_function:g} Res=0 Cap=0 Ind=0")
+            elif contact.kind == "schottky":
+                lines.append(f"BOUNDARY Type=SchottkyContact ID={contact.name} "
+                             f"WorkFunction={contact.work_function:g} Res=0 Cap=0 Ind=0{models.schottky_options}")
             elif contact.majority_only:
                 lines.append(f"BOUNDARY Type=OhmicContact ID={contact.name} Majority.Only=true Res=0 Cap=0 Ind=0")
             else:
                 lines.append(f"BOUNDARY Type={contact.genius_type} ID={contact.name} Res=0 Cap=0 Ind=0")
+    for iface in dict.fromkeys(sil_schottky_ifaces):
+        lines.append(f"BOUNDARY Type=MetalSchottkyInterface ID={iface}{models.schottky_options}")
+    for sil_name, wf in sil_affinities.items():
+        lines.append(f"PMI Region={sil_name} Type=Basic real<AFFINITY>={wf:g}")
     # unconditional, QF=0 included (Genius would otherwise apply +1e10) (2026-12-02, audit G5)
     lines += [f"BOUNDARY Type=InsulatorInterface ID={name} QF={models.qf:g}" for name in interfaces]
     for region in oxynitrides:
@@ -326,19 +408,53 @@ def write_model_deck(deck, tif, triangles, contacts, models, regions=None):
 
 def export_device(destination, source, nodes, triangles, regions, codes, rows, contacts, models=None):
     depletion = models is not None and models.poly_depletion
-    triangles, regions, contacts = contact_mesh(triangles, regions, contacts,
-                                                CONDUCTORS - {4} if depletion else CONDUCTORS)
+    resistive = models is not None and models.silicide_resistive and any(
+        r.mat_id in SILICIDES for r in regions.values()
+    )
+    triangles, regions, contacts = contact_mesh(triangles, regions, contacts, active_conductors(models))
+    if resistive:
+        # In Genius ResistiveMetal=true mode, material "Elec" is disallowed: export conductors as
+        # Resistance materials (Al, TiSi2, CoSi2, NiSi, NiSi2) and place SolderPad terminals on the
+        # exposed outer boundary edges of each contacted metal region.
+        _, edge_numbers, edge_owners = build_edges(triangles)
+        node_regions: dict[int, set[int]] = {}
+        for tri in triangles:
+            for nid in tri.nodes:
+                node_regions.setdefault(nid, set()).add(tri.region)
+        converted = []
+        for contact in contacts:
+            if contact.target == "region":
+                all_exposed = sorted(
+                    edge_numbers[edge] for edge, owners in edge_owners.items()
+                    if len(owners) == 1 and next(iter(owners)) == contact.region
+                )
+                # Prefer exposed edges whose endpoints do not touch another region (e.g. the top of
+                # an Al pad above a silicide) so Genius SolderPadBC never overlaps ResistanceResistanceBC.
+                clean_exposed = sorted(
+                    edge_numbers[edge] for edge, owners in edge_owners.items()
+                    if len(owners) == 1 and next(iter(owners)) == contact.region
+                    and all(node_regions[nid] == {contact.region} for nid in edge)
+                )
+                exposed = clean_exposed or all_exposed
+                if not exposed:
+                    raise ValueError(f"Contact {contact.name}: no exposed outer boundary on resistive metal region.")
+                converted.append(replace(contact, target="boundary", edges=exposed))
+            else:
+                converted.append(contact)
+        contacts = converted
     folder = Path(tempfile.mkdtemp(prefix=f"{source.stem}-device-", dir=destination))
     tif = folder / "device.tif"
     deck = folder / "device.inp"
     try:
-        if depletion:   # poly as the PolySi semiconductor, in the regions and the doping rows
-            # a local material map instead of changing the module's (2026-12-02, audit G5); the poly cap
-            # acts on the exported Accept + Donor, so it also works for structures without *Active
-            # columns (write_tif warns then) - the old *Active-column scaling was a silent no-op there
+        mat_map = dict(SUPREM_MATERIAL_TO_TIF)
+        if resistive:
+            mat_map.update(RESISTIVE_TIF_MATERIALS)
+        if depletion:
+            mat_map[4] = "PolySi"
+        if depletion or resistive:
             write_tif(tif, nodes, triangles, regions, codes, rows, body_tol=1e-6, contacts=contacts,
-                      material_map={**SUPREM_MATERIAL_TO_TIF, 4: "PolySi"},
-                      doping_cap={4: models.poly_active_max} if models.poly_active_max else None)
+                      material_map=mat_map,
+                      doping_cap={4: models.poly_active_max} if (depletion and models.poly_active_max) else None)
         else:
             write_tif(tif, nodes, triangles, regions, codes, rows, body_tol=1e-6, contacts=contacts)
         if models is None:

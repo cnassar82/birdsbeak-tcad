@@ -274,6 +274,12 @@ struct par_str *param;
     if ( get_bool( param, "titanium" ) )	mat = Ti;
     if ( get_bool( param, "tisi2" ) )	mat = TiSi2;
     if ( get_bool( param, "molybdenum" ) )	mat = Mo;
+    if ( get_bool( param, "cobalt" ) )		mat = Co;
+    if ( get_bool( param, "cosi2" ) )		mat = CoSi2;
+    if ( get_bool( param, "nickel" ) )		mat = NiMat;
+    if ( get_bool( param, "nisi" ) )		mat = NiSi;
+    if ( get_bool( param, "nisi2" ) )		mat = NiSi2;
+    if ( get_bool( param, "cosi" ) )		mat = CoSi;
 
     /*fetch the values for each constant in this material*/
     i = 0; j = 1;
@@ -353,6 +359,12 @@ struct par_str *param;
     if ( Listed( "/titanium" ) )	mat2 = Ti;
     if ( Listed( "/tisi2" ) )	mat2 = TiSi2;
     if ( Listed( "/molybdenum" ) )	mat2 = Mo;
+    if ( Listed( "/cobalt" ) )		mat2 = Co;
+    if ( Listed( "/cosi2" ) )		mat2 = CoSi2;
+    if ( Listed( "/nickel" ) )		mat2 = NiMat;
+    if ( Listed( "/nisi" ) )		mat2 = NiSi;
+    if ( Listed( "/nisi2" ) )		mat2 = NiSi2;
+    if ( Listed( "/cosi" ) )		mat2 = CoSi;
     
     if (mat2 != -1) {
 	if (is_specified(param, "Seg.0")) {

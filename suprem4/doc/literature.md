@@ -35,6 +35,10 @@ Each entry gives what it is used for and where; "local" means a copy is in
 | Reference | Used for | Where |
 |---|---|---|
 | Synopsys, Taurus TSUPREM-4 User Guide, Z-2007.03 (2007); online copy at [RPI](https://sites.ecse.rpi.edu/courses/S23/ECSE-6300/supplements/TSuprem4_Manual.pdf) | TiSi2 silicide model and defaults (pp. 3-109–3-114, Tables A-3, A-9, A-42); default coefficients | `doc/ucb_cmos180_sti_plan.md` |
+| S. P. Murarka, *Mater. Sci. Eng. R* **19**, 87–151 (1997); K. Maex & M. Van Rossum (eds.), *Properties of Metal Silicides* (INSPEC/EMIS Datareviews No. 14, 1995) | CoSi2, NiSi, and NiSi2 densities, molar volume/silicon consumption ratios (CoSi2: 3.64/3.52; NiSi: 1.83/2.22; NiSi2: 3.66/3.63), resistivities (15 / 15 / 45 µΩ·cm), Schottky barriers (0.65 / 0.65 / 0.66 eV), thermal and elastic constants | `core/src/capi.cpp`, `data/modelrc`, `Genius-TCAD-Open/src/material/{CoSi2,NiSi,NiSi2}/` |
+| G. J. van Gurp & C. Langereis, *J. Appl. Phys.* **46**, 4301 (1975); A. Appelbaum, R. V. Knoell, S. P. Murarka, *J. Appl. Phys.* **57**, 1880 (1985); T. Barge, P. Gas, F. M. d'Heurle, *J. Mater. Res.* **10**, 1134 (1995) | CoSi2 parabolic growth kinetics ($K_0 = 2.0\,\text{cm}^2/\text{s}$, $E_a = 2.30\,\text{eV}$) | `core/src/capi.cpp` |
+| C.-D. Lien, M.-A. Nicolet, S. S. Lau, *Phys. Status Solidi A* **81**, 123 (1984); F. M. d'Heurle et al., *J. Appl. Phys.* **55**, 4208 (1984); C. Lavoie et al., *Microelectron. Eng.* **70**, 144 (2003) | NiSi parabolic growth ($K_0 = 1.5\times 10^{-2}\,\text{cm}^2/\text{s}$, $E_a = 1.55\,\text{eV}$) and NiSi → NiSi2 transformation ($K_0 = 5\times 10^{-4}\,\text{cm}^2/\text{s}$, $E_a = 1.65\,\text{eV}$, $T_{\text{nuc}} = 700\,^\circ\text{C}$ c-Si / $350\,^\circ\text{C}$ a-Si) | `core/src/capi.cpp`, `src/oxide/geometry_core.c` |
+| O. Thomas, P. Gas, F. M. d'Heurle et al., *J. Vac. Sci. Technol. A* **6**, 1736 (1988); V. Probst et al., *J. Electrochem. Soc.* **135**, 671 (1988); H. Jiang et al., *J. Appl. Phys.* **72**, 3802 (1992) | B/P/As/Sb diffusivities and segregation/snowplow across Si/CoSi2 and Si/NiSi/NiSi2 | `data/modelrc` |
 | TSUPREM-4 2002.4, Appendix A (P in SiO2 from Ghezzo & Brown, J. Electrochem. Soc. 120, 146 (1973)) | Phosphorus diffusivity in oxide | docs on diffusion parameters |
 | Synopsys, Sentaurus Process User Guide Y-2006.06, Mesh Generation chapter ([copy](https://dunham.ece.uw.edu/protected/PDFManual/data/sprocess_ug.pdf)) | Conservative field transfer and mesh smoothing | mesh docs |
 | Silvaco, ATLAS User's Manual ([RIT copy](https://ridl.cfd.rit.edu/products/Manuals/Silvaco/atlas_users.pdf)) | Max-gm threshold extraction | electrical docs |
@@ -108,6 +112,25 @@ Each entry gives what it is used for and where; "local" means a copy is in
   - Zographos et al.;
   - I. Avci et al., J. Appl. Phys. 95, 2452 (2004).
 - **Dopant activation:** Dunham et al.
+
+## Silicides and Schottky contacts
+
+Comparison of the models with these sources: `doc/silicide_literature_validation_20261230.md`.
+
+| Reference | Used for | Where |
+|---|---|---|
+| C. M. Comrie et al., J. Appl. Phys. 113, 234902 (2013), [doi](https://doi.org/10.1063/1.4811352) | CoSi2 growth on a 2 °C/min ramp; the nucleation delay of CoSi2 is fitted to its onset | `core/src/silicide.cpp` |
+| J. Demeulemeester et al., J. Appl. Phys. 113, 163504 (2013), [doi](https://doi.org/10.1063/1.4802738) | NiSi growth on a 2 °C/min ramp; the NiSi prefactor is fitted to it | `core/src/silicide.cpp` |
+| F. d'Heurle et al., J. Appl. Phys. 55, 4208 (1984), [doi](https://doi.org/10.1063/1.333021) (abstract) | Activation energy of NiSi growth | `core/src/silicide.cpp` |
+| C.-D. Lien, M.-A. Nicolet, S. S. Lau, Phys. Status Solidi A 81, 123 (1984), [doi](https://doi.org/10.1002/pssa.2210810111) (abstract) | NiSi2: growth rate, and nucleation control on crystalline silicon | `core/src/silicide.cpp` |
+| P. Gas et al., MRS Proc. 187, 131 (1990), [doi](https://doi.org/10.1557/proc-187-131) (abstract) | Boron diffusivity in CoSi2 | `data/modelrc` |
+| Pisch, MRS Proc. 402, 51 (1995) (abstract) | Arsenic diffusivity in CoSi2 | `data/modelrc` |
+| Hoummada (2006), as shown in [SISPAD 2013, P14](https://in4.iue.tuwien.ac.at/pdfs/sispad2013/P14.pdf) | Arsenic pushed ahead of NiSi (SIMS); segregation and range fitted to it | `data/modelrc`, `src/oxide/geometry_core.c` |
+| Berkeley ERL-96-36 (1996), [PDF](https://www2.eecs.berkeley.edu/Pubs/TechRpts/1996/ERL-96-36.pdf) | Boron out-diffusion from CoSi2; CoSi2 thickness | validation |
+| N. Stavitski et al., IEEE Electron Device Lett. 29, 378 (2008), [PDF](https://ris.utwente.nl/ws/files/6873332/stavitski_edl.pdf) | Contact resistivity of NiSi on n- and p-type silicon; hole tunnelling mass fitted to it | `Genius-TCAD-Open/include/bc/schottky_barrier.h` |
+| Spraggs, thesis, University of Surrey (1993), [PDF](https://openresearch.surrey.ac.uk/view/delivery/44SUR_INST/12139360180002346/13140286530002346) | CoSi2/n-Si diode: I-V, temperature dependence, C-V | validation |
+| R. J. Hauenstein et al., J. Vac. Sci. Technol. A 4, 860 (1986), [PDF](https://authors.library.caltech.edu/records/12193/files/HAUjvsta86.pdf) | NiSi2/n-Si(111) diodes, type A and type B | validation |
+| J. C. Hensel et al., Appl. Phys. Lett. 44, 913 (1984) | Resistivity of CoSi2 and NiSi2 against temperature | `Genius-TCAD-Open/src/material/` |
 
 ## Numerics and meshing
 

@@ -96,7 +96,22 @@ float *dval;
  *									*
  ************************************************************************/
 #define Substring(X,Y) ((*(X)==*(Y)) && (substring(X,Y)))
-name_check(pars, name, ret)
+static int name_check_exact(pars, name, ret)
+struct par_str **pars, **ret;
+char *name;
+{
+    for( ; *pars != NULL; pars++ ) {
+	if (!strcmp(pars[0]->name, name)) {
+	    ret[0] = pars[0];
+	    return(0);
+	}
+	if (pars[0]->param != NULL && name_check_exact(pars[0]->param, name, ret) == 0)
+	    return(0);
+    }
+    return(-1);
+}
+
+static int name_check_sub(pars, name, ret)
 struct par_str **pars, **ret;
 char *name;
 {
@@ -114,7 +129,7 @@ char *name;
 	}
 	/*if there are sub params, check them now*/
 	if (pars[0]->param != NULL) {
-	    if ((ambig = name_check(pars[0]->param, name, ret)) == -2) {
+	    if ((ambig = name_check_sub(pars[0]->param, name, ret)) == -2) {
 		return( ambig );
 	    }
 	}
@@ -124,6 +139,15 @@ char *name;
 	return(-1);
     else
 	return(0);
+}
+
+name_check(pars, name, ret)
+struct par_str **pars, **ret;
+char *name;
+{
+    if (name_check_exact(pars, name, ret) == 0)
+	return(0);
+    return(name_check_sub(pars, name, ret));
 }
 
 

@@ -29,6 +29,18 @@ PARAMETERS
         Boolean option under `which`.
     molybdenum         boolean  [which] [NEW]
         Boolean option under `which`.
+    cobalt             boolean  [which] [NEW]
+        Boolean option under `which`.
+    cosi2              boolean  [which] [NEW]
+        Boolean option under `which`.
+    nickel             boolean  [which] [NEW]
+        Boolean option under `which`.
+    nisi               boolean  [which] [NEW]
+        Boolean option under `which`.
+    nisi2              boolean  [which] [NEW]
+        Boolean option under `which`.
+    cosi               boolean  [which] [NEW]
+        Boolean option under `which`.
     w2                 switch   (default=1)
         if oxide, one of wet/dry should be specified for viscosity
     wet                boolean  [w2]

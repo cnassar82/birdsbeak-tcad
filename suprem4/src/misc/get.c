@@ -37,10 +37,27 @@
  *	Original:	Mark E. Law	Oct, 1984			*
  * 									*
  ************************************************************************/
-int get_value( par, name , value)
-struct par_str **par;
-char *name;
-val_str *value;
+static int get_value_exact(struct par_str **par, char *name, val_str *value)
+{
+    int i;
+    register char *s, *ss;
+    for( ; par[0] != NULL; par++ ) {
+	if (*(par[0]->name) == *name) {
+	    for (s=par[0]->name, ss=name; *ss == *s && *s; s++, ss++);
+	    if ( !*ss && !*s ) {
+		*value = par[0]->value;
+		return ( par[0]->type & SPECIFIED );
+	    }
+	}
+	if (par[0]->param != NULL) {
+	    if ( (i = get_value_exact (par[0]->param, name, value)) >= 0)
+		return( i );
+	}
+    }
+    return(-1);
+}
+
+static int get_value_prefix(struct par_str **par, char *name, val_str *value)
 {
     int i;
     register char *s, *ss;
@@ -58,12 +75,22 @@ val_str *value;
 	}
 	/*check any subparameters...*/
 	if (par[0]->param != NULL) {
-	    if ( (i = get_value (par[0]->param, name, value)) >= 0)
+	    if ( (i = get_value_prefix (par[0]->param, name, value)) >= 0)
 		return( i );
 	}
     }
     value->ival = 0;
     return(-1);
+}
+
+int get_value( par, name , value)
+struct par_str **par;
+char *name;
+val_str *value;
+{
+    int i = get_value_exact(par, name, value);
+    if (i >= 0) return(i);
+    return(get_value_prefix(par, name, value));
 }
 
 

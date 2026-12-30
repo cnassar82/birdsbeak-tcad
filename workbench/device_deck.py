@@ -80,8 +80,10 @@ REQUIRED = {"transfer": ("vds", "vgs.stop"), "output": ("vgs", "vds.stop"), "bvd
             "diode": (), "custom": ("prefix",)}
 IMPACT = {"local": "Local", "nonlocal": "Nonlocal", "existing": "Existing model"}
 MATERIALS = {"poly": 4, "polysilicon": 4, "aluminum": 6, "aluminium": 6, "al": 6, "titanium": 9, "ti": 9,
-             "tisi2": 10, "silicide": 10, "molybdenum": 11, "mo": 11}
-CONTACT_TYPES = {"gatecontact": "gate", "ohmiccontact": "ohmic"}
+             "tisi2": 10, "silicide": 10, "molybdenum": 11, "mo": 11,
+             "cobalt": 12, "co": 12, "cosi2": 13, "cosi": 17,
+             "nickel": 14, "ni": 14, "nisi": 15, "nisi2": 16}
+CONTACT_TYPES = {"gatecontact": "gate", "ohmiccontact": "ohmic", "schottkycontact": "schottky"}
 SUPPLIED = {"import", "end"}   # the workbench writes these
 ENV_LINE = re.compile(r"^\s*#\s*@env\s")
 
@@ -202,7 +204,7 @@ def contact(params: dict[str, str], line: int) -> dict:
                          f"(not {', '.join(sorted(unknown))}); contact resistance is physics contact_res=.")
     kind = CONTACT_TYPES.get(known.get("type", "").casefold())
     if kind is None:
-        raise ValueError(f"Line {line}: CONTACT Type= is GateContact or OhmicContact.")
+        raise ValueError(f"Line {line}: CONTACT Type= is GateContact, OhmicContact or SchottkyContact.")
     name = known.get("id", "")
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.:-]*", name):
         raise ValueError(f"Line {line}: CONTACT needs an ID= electrode name.")
@@ -211,8 +213,9 @@ def contact(params: dict[str, str], line: int) -> dict:
         item["work_function"] = float(known.get("workfunction", "0"))
     except ValueError:
         raise ValueError(f"Line {line}: WorkFunction= needs a number (eV).") from None
-    if kind == "gate" and not 2.0 <= item["work_function"] <= 7.0:
-        raise ValueError(f"Line {line}: a GateContact needs WorkFunction= in eV (2-7).")
+    if kind in {"gate", "schottky"} and not 2.0 <= item["work_function"] <= 7.0:
+        what = "GateContact" if kind == "gate" else "SchottkyContact"
+        raise ValueError(f"Line {line}: a {what} needs WorkFunction= in eV (2-7).")
     label = known.get("label", name)
     label_lc = label.casefold()
     if label_lc == "backside":
@@ -225,7 +228,7 @@ def contact(params: dict[str, str], line: int) -> dict:
             material = known["material"].casefold()
             number = MATERIALS.get(material) or (int(material) if material.isdigit() else None)
             if number not in CONDUCTORS:
-                raise ValueError(f"Line {line}: Material= is poly, aluminum, titanium, tisi2 or molybdenum.")
+                raise ValueError(f"Line {line}: Material= is poly, aluminum, titanium, tisi2, molybdenum, cobalt, cosi, cosi2, nickel, nisi or nisi2.")
             item["material"] = number
         return item
     if label_lc == "internal":
@@ -261,7 +264,7 @@ def contact(params: dict[str, str], line: int) -> dict:
         material = known["material"].casefold()
         number = MATERIALS.get(material) or (int(material) if material.isdigit() else None)
         if number not in CONDUCTORS:
-            raise ValueError(f"Line {line}: Material= is poly, aluminum, titanium, tisi2 or molybdenum.")
+            raise ValueError(f"Line {line}: Material= is poly, aluminum, titanium, tisi2, molybdenum, cobalt, cosi, cosi2, nickel, nisi or nisi2.")
         item["material"] = number
     return item
 

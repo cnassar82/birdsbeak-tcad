@@ -1819,12 +1819,24 @@ public:
   /**
    * constructor
    */
-  PMIC_BasicParameter(const PMIC_Environment &env):PMIC_Server(env) { }
+  PMIC_BasicParameter(const PMIC_Environment &env):PMIC_Server(env), _T_device(0.0) { }
 
   /**
    * destructor
    */
   virtual ~PMIC_BasicParameter() {}
+
+  /**
+   * the temperature the device sits at (GLOBAL T=), for materials whose conductance depends on it.
+   * Self-heating (DDML2/EBML3) does not change the conductance. 0 = not set, the 300 K value.
+   */
+  void set_device_temperature(PetscScalar T) { _T_device = T; }
+
+protected:
+
+  PetscScalar _T_device;
+
+public:
 
   /**
    * @return the mass density [g cm^-3] of material

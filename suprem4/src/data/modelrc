@@ -1364,6 +1364,144 @@ vacancy	molybdenum	neu.E=0.0 neg.E=0.0 dneg.E=0.0 pos.E=0.0 dpos.E=0.0
 interst	aluminum	D.0=0.0 D.E=0.0  Kr.0=0.0 Kr.E=0.0  Cstar.0=1.0 Cstar.E=0.0
 vacancy	aluminum	D.0=0.0 D.E=0.0  Kr.0=0.0 Kr.E=0.0  Cstar.0=1.0 Cstar.E=0.0
 
+#cobalt, nickel, and their silicides (CoSi, CoSi2, NiSi, NiSi2; 2026-12-30).
+#Compared with measurements (suprem4/doc/silicide_literature_validation_20261230.md):
+# boron in CoSi2: 5.2e-3 cm2/s, 2.0 eV, Gas et al., MRS Proc. 187, 131 (1990); Seg.0 = 1 fits the boron dose under
+#   CoSi2 best (Berkeley ERL-96-36, 900 C 30 s).  arsenic in CoSi2: 7.37 cm2/s, 3.3 eV, single crystals (Pisch 1995).
+# arsenic silicon /nisi Seg.0 = 10: fitted to SIMS after NiSi formation at 400 and 450 C (Hoummada 2006).
+# transport: open interfaces, as silicon / poly (until 2026-12-30: 1.0e-6, 2.0 eV, which let nothing through).
+#Seg also sets what the growing silicide keeps: C(silicide) = C(silicon) / Seg at the front, the rest is pushed ahead.
+#Not compared with data: every other diffusivity and segregation value below; all of CoSi's are those of CoSi2, and its
+#elastic constants and expansion are estimates.
+material   cobalt   visc.0 = 1e30   visc.E=0  visc.x = 0.499
+material   cosi2    visc.0 = 1e30   visc.E=0  visc.x = 0.499
+material   cosi    visc.0 = 1e30   visc.E=0  visc.x = 0.499
+material   nickel   visc.0 = 1e30   visc.E=0  visc.x = 0.499
+material   nisi     visc.0 = 1e30   visc.E=0  visc.x = 0.499
+material   nisi2    visc.0 = 1e30   visc.E=0  visc.x = 0.499
+material   cobalt   Young.m = 2.09e12 Poiss.r = 0.31
+material   cosi2    Young.m = 2.30e12 Poiss.r = 0.31
+material   cosi    Young.m = 2.80e12 Poiss.r = 0.25
+material   nickel   Young.m = 2.00e12 Poiss.r = 0.31
+material   nisi     Young.m = 1.60e12 Poiss.r = 0.28
+material   nisi2    Young.m = 1.95e12 Poiss.r = 0.29
+material   cobalt   lcte=13.0e-6
+material   cosi2    lcte=9.4e-6
+material   cosi    lcte=10.0e-6
+material   nickel   lcte=13.4e-6
+material   nisi     lcte=12.0e-6
+material   nisi2    lcte=11.5e-6
+material   cobalt   Ni.0=1.0	Ni.Pow=0.0	Ni.E=0.0	eps=1.0
+material   cosi2    Ni.0=1.0	Ni.Pow=0.0	Ni.E=0.0	eps=1.0
+material   cosi    Ni.0=1.0	Ni.Pow=0.0	Ni.E=0.0	eps=1.0
+material   nickel   Ni.0=1.0	Ni.Pow=0.0	Ni.E=0.0	eps=1.0
+material   nisi     Ni.0=1.0	Ni.Pow=0.0	Ni.E=0.0	eps=1.0
+material   nisi2    Ni.0=1.0	Ni.Pow=0.0	Ni.E=0.0	eps=1.0
+boron		cobalt		Dix.0=0.0	Dix.E=0.0
+boron		cobalt		Dip.0=0.0	Dip.E=0.0
+boron		cosi2		Dix.0=5.2e-3	Dix.E=2.0
+boron		cosi		Dix.0=5.2e-3	Dix.E=2.0
+boron		cosi2		Dip.0=0.0	Dip.E=0.0
+boron		cosi		Dip.0=0.0	Dip.E=0.0
+boron		silicon	/cosi2	Seg.0=1.0    Seg.E=0.0	Trn.0=1.66e-7 Trn.E=0.0
+boron		silicon	/cosi	Seg.0=1.0    Seg.E=0.0	Trn.0=1.66e-7 Trn.E=0.0
+boron		poly	/cosi2	Seg.0=1.0    Seg.E=0.0	Trn.0=1.66e-7 Trn.E=0.0
+boron		poly	/cosi	Seg.0=1.0    Seg.E=0.0	Trn.0=1.66e-7 Trn.E=0.0
+phosphorus	cobalt		Dix.0=0.0	Dix.E=0.0
+phosphorus	cosi2		Dix.0=9.0e-3	Dix.E=2.7
+phosphorus	cosi		Dix.0=9.0e-3	Dix.E=2.7
+phosphorus	silicon	/cosi2	Seg.0=1.5    Seg.E=0.0	Trn.0=1.66e-7 Trn.E=0.0
+phosphorus	silicon	/cosi	Seg.0=1.5    Seg.E=0.0	Trn.0=1.66e-7 Trn.E=0.0
+phosphorus	poly	/cosi2	Seg.0=1.5    Seg.E=0.0	Trn.0=1.66e-7 Trn.E=0.0
+phosphorus	poly	/cosi	Seg.0=1.5    Seg.E=0.0	Trn.0=1.66e-7 Trn.E=0.0
+arsenic		cobalt		Dix.0=0.0	Dix.E=0.0
+arsenic		cosi2		Dix.0=7.37	Dix.E=3.3
+arsenic		cosi		Dix.0=7.37	Dix.E=3.3
+arsenic		silicon	/cosi2	Seg.0=3.0    Seg.E=0.0	Trn.0=1.66e-7 Trn.E=0.0
+arsenic		silicon	/cosi	Seg.0=3.0    Seg.E=0.0	Trn.0=1.66e-7 Trn.E=0.0
+arsenic		poly	/cosi2	Seg.0=3.0    Seg.E=0.0	Trn.0=1.66e-7 Trn.E=0.0
+arsenic		poly	/cosi	Seg.0=3.0    Seg.E=0.0	Trn.0=1.66e-7 Trn.E=0.0
+antimony	cobalt		Dix.0=0.0	Dix.E=0.0
+antimony	cosi2		Dix.0=5.0e-8	Dix.E=2.2
+antimony	cosi		Dix.0=5.0e-8	Dix.E=2.2
+antimony	silicon	/cosi2	Seg.0=5.0    Seg.E=0.0	Trn.0=1.66e-7 Trn.E=0.0
+antimony	silicon	/cosi	Seg.0=5.0    Seg.E=0.0	Trn.0=1.66e-7 Trn.E=0.0
+antimony	poly	/cosi2	Seg.0=5.0    Seg.E=0.0	Trn.0=1.66e-7 Trn.E=0.0
+antimony	poly	/cosi	Seg.0=5.0    Seg.E=0.0	Trn.0=1.66e-7 Trn.E=0.0
+boron		nickel		Dix.0=0.0	Dix.E=0.0
+boron		nickel		Dip.0=0.0	Dip.E=0.0
+boron		nisi		Dix.0=1.0e-6	Dix.E=1.8
+boron		nisi		Dip.0=0.0	Dip.E=0.0
+boron		nisi2		Dix.0=5.0e-6	Dix.E=2.0
+boron		nisi2		Dip.0=0.0	Dip.E=0.0
+boron		silicon	/nisi	Seg.0=1.5    Seg.E=0.0	Trn.0=1.66e-7 Trn.E=0.0
+boron		poly	/nisi	Seg.0=1.5    Seg.E=0.0	Trn.0=1.66e-7 Trn.E=0.0
+boron		silicon	/nisi2	Seg.0=1.5    Seg.E=0.0	Trn.0=1.66e-7 Trn.E=0.0
+boron		poly	/nisi2	Seg.0=1.5    Seg.E=0.0	Trn.0=1.66e-7 Trn.E=0.0
+phosphorus	nickel		Dix.0=0.0	Dix.E=0.0
+phosphorus	nisi		Dix.0=1.0e-6	Dix.E=2.0
+phosphorus	nisi2		Dix.0=2.0e-6	Dix.E=2.2
+phosphorus	silicon	/nisi	Seg.0=2.0    Seg.E=0.0	Trn.0=1.66e-7 Trn.E=0.0
+phosphorus	poly	/nisi	Seg.0=2.0    Seg.E=0.0	Trn.0=1.66e-7 Trn.E=0.0
+phosphorus	silicon	/nisi2	Seg.0=2.0    Seg.E=0.0	Trn.0=1.66e-7 Trn.E=0.0
+phosphorus	poly	/nisi2	Seg.0=2.0    Seg.E=0.0	Trn.0=1.66e-7 Trn.E=0.0
+arsenic		nickel		Dix.0=0.0	Dix.E=0.0
+arsenic		nisi		Dix.0=2.0e-7	Dix.E=1.9
+arsenic		nisi2		Dix.0=2.0e-7	Dix.E=2.0
+arsenic		silicon	/nisi	Seg.0=10.    Seg.E=0.0	Trn.0=1.66e-7 Trn.E=0.0
+arsenic		poly	/nisi	Seg.0=10.    Seg.E=0.0	Trn.0=1.66e-7 Trn.E=0.0
+arsenic		silicon	/nisi2	Seg.0=3.5    Seg.E=0.0	Trn.0=1.66e-7 Trn.E=0.0
+arsenic		poly	/nisi2	Seg.0=3.5    Seg.E=0.0	Trn.0=1.66e-7 Trn.E=0.0
+antimony	nickel		Dix.0=0.0	Dix.E=0.0
+antimony	nisi		Dix.0=5.0e-8	Dix.E=1.9
+antimony	nisi2		Dix.0=5.0e-8	Dix.E=2.0
+antimony	silicon	/nisi	Seg.0=5.0    Seg.E=0.0	Trn.0=1.66e-7 Trn.E=0.0
+antimony	poly	/nisi	Seg.0=5.0    Seg.E=0.0	Trn.0=1.66e-7 Trn.E=0.0
+antimony	silicon	/nisi2	Seg.0=5.0    Seg.E=0.0	Trn.0=1.66e-7 Trn.E=0.0
+antimony	poly	/nisi2	Seg.0=5.0    Seg.E=0.0	Trn.0=1.66e-7 Trn.E=0.0
+interst	cobalt	D.0=0.0 D.E=0.0  Kr.0=0.0 Kr.E=0.0  Cstar.0=1.0 Cstar.E=0.0
+interst	cobalt	neu.0=1.0 neg.0=0.0 dneg.0=0.0 pos.0=0.0 dpos.0=0.0
+interst	cobalt	neu.E=0.0 neg.E=0.0 dneg.E=0.0 pos.E=0.0 dpos.E=0.0
+interst	cobalt	ktrap.0=0.0 ktrap.E=0.0
+interst	cosi2	D.0=0.0 D.E=0.0  Kr.0=0.0 Kr.E=0.0  Cstar.0=1.0 Cstar.E=0.0
+interst	cosi	D.0=0.0 D.E=0.0  Kr.0=0.0 Kr.E=0.0  Cstar.0=1.0 Cstar.E=0.0
+interst	cosi2	neu.0=1.0 neg.0=0.0 dneg.0=0.0 pos.0=0.0 dpos.0=0.0
+interst	cosi	neu.0=1.0 neg.0=0.0 dneg.0=0.0 pos.0=0.0 dpos.0=0.0
+interst	cosi2	neu.E=0.0 neg.E=0.0 dneg.E=0.0 pos.E=0.0 dpos.E=0.0
+interst	cosi	neu.E=0.0 neg.E=0.0 dneg.E=0.0 pos.E=0.0 dpos.E=0.0
+interst	cosi2	ktrap.0=0.0 ktrap.E=0.0
+interst	cosi	ktrap.0=0.0 ktrap.E=0.0
+interst	nickel	D.0=0.0 D.E=0.0  Kr.0=0.0 Kr.E=0.0  Cstar.0=1.0 Cstar.E=0.0
+interst	nickel	neu.0=1.0 neg.0=0.0 dneg.0=0.0 pos.0=0.0 dpos.0=0.0
+interst	nickel	neu.E=0.0 neg.E=0.0 dneg.E=0.0 pos.E=0.0 dpos.E=0.0
+interst	nickel	ktrap.0=0.0 ktrap.E=0.0
+interst	nisi	D.0=0.0 D.E=0.0  Kr.0=0.0 Kr.E=0.0  Cstar.0=1.0 Cstar.E=0.0
+interst	nisi	neu.0=1.0 neg.0=0.0 dneg.0=0.0 pos.0=0.0 dpos.0=0.0
+interst	nisi	neu.E=0.0 neg.E=0.0 dneg.E=0.0 pos.E=0.0 dpos.E=0.0
+interst	nisi	ktrap.0=0.0 ktrap.E=0.0
+interst	nisi2	D.0=0.0 D.E=0.0  Kr.0=0.0 Kr.E=0.0  Cstar.0=1.0 Cstar.E=0.0
+interst	nisi2	neu.0=1.0 neg.0=0.0 dneg.0=0.0 pos.0=0.0 dpos.0=0.0
+interst	nisi2	neu.E=0.0 neg.E=0.0 dneg.E=0.0 pos.E=0.0 dpos.E=0.0
+interst	nisi2	ktrap.0=0.0 ktrap.E=0.0
+vacancy	cobalt	D.0=0.0 D.E=0.0  Kr.0=0.0 Kr.E=0.0  Cstar.0=1.0 Cstar.E=0.0
+vacancy	cobalt	neu.0=1.0 neg.0=0.0 dneg.0=0.0 pos.0=0.0 dpos.0=0.0
+vacancy	cobalt	neu.E=0.0 neg.E=0.0 dneg.E=0.0 pos.E=0.0 dpos.E=0.0
+vacancy	cosi2	D.0=0.0 D.E=0.0  Kr.0=0.0 Kr.E=0.0  Cstar.0=1.0 Cstar.E=0.0
+vacancy	cosi	D.0=0.0 D.E=0.0  Kr.0=0.0 Kr.E=0.0  Cstar.0=1.0 Cstar.E=0.0
+vacancy	cosi2	neu.0=1.0 neg.0=0.0 dneg.0=0.0 pos.0=0.0 dpos.0=0.0
+vacancy	cosi	neu.0=1.0 neg.0=0.0 dneg.0=0.0 pos.0=0.0 dpos.0=0.0
+vacancy	cosi2	neu.E=0.0 neg.E=0.0 dneg.E=0.0 pos.E=0.0 dpos.E=0.0
+vacancy	cosi	neu.E=0.0 neg.E=0.0 dneg.E=0.0 pos.E=0.0 dpos.E=0.0
+vacancy	nickel	D.0=0.0 D.E=0.0  Kr.0=0.0 Kr.E=0.0  Cstar.0=1.0 Cstar.E=0.0
+vacancy	nickel	neu.0=1.0 neg.0=0.0 dneg.0=0.0 pos.0=0.0 dpos.0=0.0
+vacancy	nickel	neu.E=0.0 neg.E=0.0 dneg.E=0.0 pos.E=0.0 dpos.E=0.0
+vacancy	nisi	D.0=0.0 D.E=0.0  Kr.0=0.0 Kr.E=0.0  Cstar.0=1.0 Cstar.E=0.0
+vacancy	nisi	neu.0=1.0 neg.0=0.0 dneg.0=0.0 pos.0=0.0 dpos.0=0.0
+vacancy	nisi	neu.E=0.0 neg.E=0.0 dneg.E=0.0 pos.E=0.0 dpos.E=0.0
+vacancy	nisi2	D.0=0.0 D.E=0.0  Kr.0=0.0 Kr.E=0.0  Cstar.0=1.0 Cstar.E=0.0
+vacancy	nisi2	neu.0=1.0 neg.0=0.0 dneg.0=0.0 pos.0=0.0 dpos.0=0.0
+vacancy	nisi2	neu.E=0.0 neg.E=0.0 dneg.E=0.0 pos.E=0.0 dpos.E=0.0
+
 #implant amorphization and solid-phase epitaxial regrowth (implant/imp_damage.c, diffuse/sper.c, 2026-12-09):
 #amorphous above 1.15e22 surviving Kinchin-Pease vacancies (25 % of the lattice density); Olson & Roth 1988
 #intrinsic Si(100) velocity (about 1 nm/s at 600 C); slower lateral regrowth.  spe.max: the metastable active

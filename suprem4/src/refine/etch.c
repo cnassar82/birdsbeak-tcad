@@ -274,6 +274,12 @@ user_etch( par, param)
     if (CHOSEN ("titanium")) mater = Ti;
     if (CHOSEN ("tisi2")) mater = TiSi2;
     if (CHOSEN ("molybdenum")) mater = Mo;
+    if (CHOSEN ("cobalt")) mater = Co;
+    if (CHOSEN ("cosi2")) mater = CoSi2;
+    if (CHOSEN ("nickel")) mater = NiMat;
+    if (CHOSEN ("nisi")) mater = NiSi;
+    if (CHOSEN ("nisi2")) mater = NiSi2;
+    if (CHOSEN ("cosi")) mater = CoSi;
 
     /*get the limits of the given material*/
     xmi = xma = cordinate(pt_nd(0),0);
@@ -542,7 +548,10 @@ user_etch( par, param)
 
     }
     else if ( CHOSEN( "all" ) ) {
-	if ( mater == Ti ) { extern void geometry_core_silicide_titanium(double); geometry_core_silicide_titanium(0); }
+	if ( mater == Ti || mater == Co || mater == NiMat ) {
+	    extern void geometry_core_silicide_metal(int, double);
+	    geometry_core_silicide_metal(mater, 0);
+	}
 	for(i = 0; i < nreg; i++)
 	    if ( mat_reg(i) == mater ) rem_reg(i);
 	bd_connect("after etch");

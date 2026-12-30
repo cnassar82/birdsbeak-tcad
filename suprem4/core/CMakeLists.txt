@@ -43,6 +43,7 @@ add_library(suprem_core STATIC
   src/transfer.cpp
   src/evolve.cpp
   src/etch.cpp
+  src/silicide.cpp
   src/local_repair.cpp
   src/capi.cpp
   src/suprem_check.cpp

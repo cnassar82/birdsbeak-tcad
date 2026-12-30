@@ -43,6 +43,21 @@ DDMACSolver::~DDMACSolver()
 }
 
 
+// MatCopy with a different pattern scales the target first, and PETSc (3.2x) refuses that for a
+// matrix that was never assembled ("Not for unassembled matrix"; every ACSWEEP aborted, 2026-12-30)
+static void copy_matrix(Mat from, Mat to)
+{
+  PetscBool assembled;
+  MatAssembled(to, &assembled);
+  if( !assembled )
+  {
+    MatAssemblyBegin(to, MAT_FINAL_ASSEMBLY);
+    MatAssemblyEnd(to, MAT_FINAL_ASSEMBLY);
+  }
+  MatCopy(from, to, DIFFERENT_NONZERO_PATTERN);
+}
+
+
 /*------------------------------------------------------------------
  * create linear solver contex and adjust some parameters
  */
@@ -237,7 +252,7 @@ int DDMACSolver::pre_solve_process ( bool /*load_solution*/ )
     region->EBM3_Jacobian(lss, Jac, add_value_flag);
   }
   Jac->close(true);
-  MatCopy(Jac->mat(), J_, DIFFERENT_NONZERO_PATTERN);
+  copy_matrix(Jac->mat(), J_);
   delete Jac;
 
   // restore array back to Vec
@@ -486,7 +501,7 @@ void DDMACSolver::build_ddm_ac ( PetscScalar omega )
     }
     else
       MatMatMult ( T_, A_, MAT_REUSE_MATRIX , PETSC_DEFAULT, &C_ );
-    MatCopy(C_, A, DIFFERENT_NONZERO_PATTERN);
+    copy_matrix(C_, A);
 
     MatMult ( T_, b_, b );
   }

@@ -419,6 +419,34 @@ TiSi2
         color    = 0xcdc8b1ff
 }
 
+CoSi
+{
+        property = Resistance
+        alias    = CobaltMonosilicide
+        color    = 0x9aa7bdff
+}
+
+CoSi2
+{
+        property = Resistance
+        alias    = CobaltSilicide
+        color    = 0x7a96c2ff
+}
+
+NiSi
+{
+        property = Resistance
+        alias    = NickelSilicide
+        color    = 0x89b896ff
+}
+
+NiSi2
+{
+        property = Resistance
+        alias    = NickelDisilicide
+        color    = 0x5c8f6eff
+}
+
 SRO
 {
         property = Resistance

@@ -47,7 +47,8 @@ EXTERN char *MatNames[MAXMAT]
 #ifdef STATIC_ALLOCATION_TIME
     = {"/gas", "/oxide", "/nitride", "/silicon", "/poly", "/oxynitride",
        "/aluminum", "/photoresist" , "/gaas", "/titanium", "/tisi2",
-       "/molybdenum"}
+       "/molybdenum", "/cobalt", "/cosi2", "/nickel", "/nisi", "/nisi2",
+       "/cosi"}
 #endif
 ;       
 
@@ -80,6 +81,13 @@ EXTERN char *BCNames[3]
 /*molybdenum (2026-12-09, gate metal of the SiOG TFT flow): a conductor, inert to
  * dopants and point defects, rigid (modelrc) */
 #define Mo	11
+/*cobalt, nickel, and their silicides (CoSi, CoSi2, NiSi, NiSi2): conductors, no field terms */
+#define Co	12
+#define CoSi2	13
+#define NiMat	14	/* Ni(A) below is intrinsic carrier concentration */
+#define NiSi	15
+#define NiSi2	16
+#define CoSi	17	/* first cobalt silicide; becomes CoSi2 above about 520 C */
 
 /*don't compute field terms in these*/
 #define INSULATE(A)	(((A) != Si) && ((A) != Poly) && ((A) != GaAs))

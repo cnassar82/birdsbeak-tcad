@@ -70,6 +70,12 @@ static int tmat_of(int mat, double *rho)
     case Al: *rho = 2.70; return -1;
     case Ti: *rho = 4.51; return -1;
     case TiSi2: *rho = 4.04; return -1;
+    case Co: *rho = 8.90; return -1;
+    case CoSi2: *rho = 4.95; return -1;
+    case NiMat: *rho = 8.91; return -1;
+    case NiSi: *rho = 5.93; return -1;
+    case NiSi2: *rho = 4.83; return -1;
+    case CoSi: *rho = 6.59; return -1;
     case GaAs: *rho = 5.32; return -1;
     default: *rho = 2.33; return -1;
     }

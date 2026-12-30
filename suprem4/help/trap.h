@@ -31,6 +31,18 @@ PARAMETERS
         Boolean option under `material`.
     molybdenum         boolean  [material] [NEW]
         Boolean option under `material`.
+    cobalt             boolean  [material] [NEW]
+        Boolean option under `material`.
+    cosi2              boolean  [material] [NEW]
+        Boolean option under `material`.
+    nickel             boolean  [material] [NEW]
+        Boolean option under `material`.
+    nisi               boolean  [material] [NEW]
+        Boolean option under `material`.
+    nisi2              boolean  [material] [NEW]
+        Boolean option under `material`.
+    cosi               boolean  [material] [NEW]
+        Boolean option under `material`.
     enable             boolean 
         Boolean parameter `enable`.
     total              float   

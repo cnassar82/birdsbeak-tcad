@@ -1,0 +1,375 @@
+/********************************************************************************/
+/*  Metal (silicide) - semiconductor barrier shared by every solver's Schottky  */
+/*  contact (SchottkyContact) and resistive metal interface                     */
+/*  (MetalSchottkyInterface).  2026-12-30.                                      */
+/*                                                                              */
+/*  The surface potential is  psi = Ve - WF + D.  D (V) is the shift of the      */
+/*  barrier by image force and tunnelling: positive where the field lowers the  */
+/*  electron barrier (n-type depletion), negative where it lowers the hole      */
+/*  barrier (p-type depletion).  One signed shift serves the potential and both */
+/*  carriers, so nothing flows at zero bias.                                    */
+/*                                                                              */
+/*  Field: from Gauss' law on the contact's control volume with the potentials  */
+/*  of the current Newton iterate (the nodal E is one bias step old).  The      */
+/*  carriers in that volume are taken in equilibrium with the metal at the       */
+/*  surface potential: they differ from n and p by J/(q v), below 1 % of a       */
+/*  source/drain doping, and with n itself the Newton iterations cycled at such  */
+/*  dopings (more n, less field, a higher barrier, less n).                      */
+/*                                                                              */
+/*  Emission: J = v (n - n0), n0 the density in equilibrium with the metal at    */
+/*  the surface potential, from the same band edges as the continuity equation  */
+/*  (band-gap narrowing, Fermi statistics).                                     */
+/*                                                                              */
+/*  Tunnelling: thermionic, thermionic-field and field emission through the     */
+/*  parabolic barrier of the depletion layer (WKB; Padovani and Stratton,       */
+/*  Solid-State Electron. 9, 695 (1966)), its top lowered by the image force,   */
+/*  written as the lowering D of the thermionic barrier phi that passes the     */
+/*  same current:  exp(D/kT) = Int G f dE / Int_phi f dE,  G = 1 above the top. */
+/*  A barrier lowered this way also lowers the depletion field the solver sees; */
+/*  the field of the full barrier is recovered from the bending it stands for.  */
+/*  Masses: electrons 0.19, the complex band structure of Si [111] at CoSi2/Si   */
+/*  (arXiv:2403.13986).  Holes 0.49 (heavy hole): chosen to match the NiSi       */
+/*  contacts of Stavitski et al., IEEE EDL 29, 378 (2008); the same band         */
+/*  structure gives 0.08 (light hole), which tunnels far too easily.  See        */
+/*  suprem4/doc/silicide_literature_validation_20261230.md.                     */
+/********************************************************************************/
+#ifndef __schottky_barrier_h__
+#define __schottky_barrier_h__
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+#include <vector>
+
+#include "asinh.hpp"
+#include "petscvec.h"
+#include "fvm_node_info.h"
+#include "fvm_node_data.h"
+#include "mathfunc.h"
+#include "physical_unit.h"
+#include "semiconductor_region.h"
+
+namespace SchottkyBarrier
+{
+  /// contact options (BOUNDARY / CONTACT card: Tunneling, Tunnel.Mn, Tunnel.Mp)
+  struct Options
+  {
+    bool        tunneling;
+    PetscScalar mn, mp;       // tunnelling masses / m0
+    Options(bool t=true, PetscScalar n=0.19, PetscScalar p=0.49) : tunneling(t), mn(n), mp(p) {}
+  };
+
+  /// WKB exponent of the parabolic barrier phi(x) = u - E x + a x^2 (V, cm), mass m/m0
+  inline double wkb(double u, double E, double a, double m)
+  {
+    const double c = 1.0246e8*std::sqrt(m);      // 2 sqrt(2 m0 q)/hbar, 1/(cm sqrt(V))
+    const double r = 2*std::sqrt(a*u)/E;         // 0: triangular; 1: the bulk band edge
+    if( r < 0.05 ) return c*2.0/3.0*u*std::sqrt(u)/E*(1 + r*r/5 + 3*r*r*r*r/35);
+    const double s = r < 1 ? r - (1-r*r)*std::log((1+r)/(1-r))/2 : 1.0;
+    return c*E*E/(8*a*std::sqrt(a))*s;
+  }
+
+  /// lowering (V) of a barrier phi (V) at the field sqrt(Q) (V/cm), N (cm-3) in the depletion layer
+  inline double lowering(double phi, double Q, double N, double T, double eps_r, double m, bool tunneling)
+  {
+    const double q_eps = 1.602177e-19/(eps_r*8.854188e-14);     // V cm
+    // sqrt(q E/(4 pi eps)); linear in Q below 100 V/cm, where the square root has no derivative
+    const double im = std::sqrt(q_eps/(4*3.14159265358979))*Q/std::pow(Q*Q + 1e8, 0.375);
+    if( phi <= 0 ) return 0;
+    const double kT = 8.617333e-5*T, E = std::sqrt(Q), top = phi - im;
+    // supply integral of the Fermi function above an energy b; a barrier lowered to nothing (which happens
+    // during the iterations at source/drain doping) passes a current that grows linearly, not exponentially
+    const double I0 = phi > 30*kT ? std::exp(-phi/kT) : std::log1p(std::exp(-phi/kT));
+    double I = top > 30*kT ? std::exp(-top/kT) : (top > -30*kT ? std::log1p(std::exp(-top/kT)) : -top/kT);
+    if( !tunneling || Q < 1.0 ) return kT*std::log(I/I0);
+
+    static const int n = 24;     // Gauss-Legendre, positive half
+    static const double xg[n/2] = {0.0640568928626056,0.1911188674736163,0.3150426796961634,0.4337935076260451,0.5454214713888396,0.6480936519369755,
+                                   0.7401241915785544,0.8200019859739029,0.8864155270044011,0.9382745520027328,0.9747285559713095,0.9951872199970213};
+    static const double wg[n/2] = {0.1279381953467522,0.1258374563468283,0.1216704729278034,0.1155056680537256,0.1074442701159656,0.0976186521041139,
+                                   0.0861901615319533,0.0733464814110803,0.0592985849154368,0.0442774388174198,0.0285313886289337,0.0123412297999872};
+
+    const double a  = 0.5*q_eps*std::max(N, 1e10);
+    // energies below the top that count: down to the bulk band edge, 12 kT below the Fermi level,
+    // and to where the transmission (at least as small as the triangular barrier's) is below 1e-17
+    const double C  = 1.0246e8*std::sqrt(m)*2.0/3.0;
+    double umax = std::pow(E/(C*kT), 2) + std::pow(40*E/C, 2.0/3.0);
+    umax = std::min(umax, std::max(top, 0.0) + 12*kT);
+    umax = std::min(umax, std::max(Q/(4*a) - im, 0.0));
+
+    // two panels: the peak moves from the top (thermionic) to the Fermi level (field emission)
+    for(int panel=0; panel<2 && umax>0; ++panel)
+    {
+      const double h = 0.25*umax, mid = (panel ? 0.75 : 0.25)*umax;
+      for(int i=0; i<n; ++i)
+      {
+        const double u = mid + (i<n/2 ? -h*xg[i] : h*xg[i-n/2]);
+        const double x = (top-u)/kT;
+        const double f = x > 30 ? std::exp(-x) : 1.0/(1.0+std::exp(x));
+        I += wg[i%(n/2)]*h/kT*f*std::exp(-wkb(u, E, a, m));
+      }
+    }
+    return kT*std::log(I/I0);
+  }
+
+  /// band bending v (kT, > 0 in depletion) of a doped layer from its surface field: with y = E|E| eps/(2 q N kT),
+  /// |y| = v + exp(-v) - 1  (depletion approximation with the majority carriers in equilibrium)
+  inline double bending(double y)
+  {
+    const double a = std::fabs(y);
+    if( a < 1e-12 ) return y < 0 ? -std::sqrt(2*a) : std::sqrt(2*a);
+    double v = y > 0 ? a + std::min(1.0, std::sqrt(2*a)) : -std::min(std::sqrt(2*a), std::log(2+2*a));
+    for(int i=0; i<40; ++i)
+    {
+      const double ev = std::exp(-v), d = (v + ev - 1 - a)/(1 - ev);
+      v -= d;
+      if( std::fabs(d) < 1e-13*(1+std::fabs(v)) ) break;
+    }
+    return v;
+  }
+
+  /// signed shift D (V): en, field out of the semiconductor into the metal (V/cm); vd = psi+WF-Ve (V);
+  /// doping, net (cm-3); phin, phip, the electron and hole barriers (V)
+  inline double shift(double en, double vd, double doping, double phin, double phip, double T, double eps_r, const Options & o)
+  {
+    double Q = en*std::fabs(en);
+    if( o.tunneling && doping != 0 )
+    {
+      // The field of the full barrier.  Its bending is the solver's (from the surface field) plus the lowering
+      // itself, a sum that depends on the bias alone: so there is one solution, and Newton finds it at once.
+      const double sg = doping > 0 ? 1 : -1, kT = 8.617333e-5*T, k = 2*1.602177e-19/(eps_r*8.854188e-14)*std::fabs(doping);
+      const double v = bending(sg*Q/(k*kT)) + sg*vd/kT;
+      if( v > 0 ) Q = sg*k*kT*(v < 1e-4 ? v*v/2 : v + std::exp(-v) - 1);
+      else if( sg*Q > 0 ) Q = 0;
+    }
+    const bool   electrons = Q > 0;
+    const double N   = (electrons ? doping : -doping);
+    // majority carriers piled up at a low barrier: the barrier top is at the metal itself, the field does not lower it
+    if( N < 0 && (electrons ? phin > phip : phip > phin) ) return 0;
+    const double phi = electrons ? phin : phip;
+    const double d   = lowering(phi, std::fabs(Q), std::max(N, 0.0), T, eps_r, electrons ? o.mn : o.mp, o.tunneling);
+    return electrons ? d : -d;
+  }
+
+
+  inline double value(double x)              { return x; }
+  inline double value(const AutoDScalar & x) { return x.getValue(); }
+
+  /**
+   * n/Nc at the reduced Fermi level eta, as the inverse of the relation the drift-diffusion fluxes use
+   * (Ec - kT ln gamma_f(n/Nc)). fermi_half(eta) differs from it by up to 0.4 %, which left a net current
+   * of 0.1 % of the saturation current in equilibrium.
+   */
+  template <typename Scalar>
+  inline Scalar degenerate_density(const Scalar & eta)
+  {
+    const double target = value(eta);
+    double l = std::log(fermi_half(target)), slope = 1.0;
+    for(int i=0; i<20; ++i)
+    {
+      const double g = l - std::log(gamma_f(std::exp(l))) - target;
+      slope = 1.0 - (std::log(gamma_f(std::exp(l+1e-4))) - std::log(gamma_f(std::exp(l-1e-4))))/2e-4;
+      l -= g/slope;
+      if( std::abs(g) < 1e-13*(1.0+std::abs(target)) ) break;
+    }
+    return exp(l + (eta - target)/slope);
+  }
+
+  /// electrons and holes in equilibrium with the metal; phi (V) is the electrostatic potential at the surface,
+  /// from the metal's Fermi level, with the band edges of the continuity equations
+  template <typename Scalar>
+  inline Scalar electrons(const SemiconductorSimulationRegion * region, const FVM_NodeData * data,
+                          const Scalar & phi, const Scalar & n, const Scalar & p, const Scalar & T)
+  {
+    using namespace PhysicalUnit;
+    const Scalar Nc  = region->material()->band->Nc(T);
+    const Scalar eta = (e*phi + data->affinity() - data->dEcStrain() + region->material()->band->EgNarrowToEc(p, n, T))/(kb*T);
+    if( region->get_advanced_model()->Fermi ) return Nc*degenerate_density(eta);
+    return Nc*exp(eta);
+  }
+
+  template <typename Scalar>
+  inline Scalar holes(const SemiconductorSimulationRegion * region, const FVM_NodeData * data,
+                      const Scalar & phi, const Scalar & n, const Scalar & p, const Scalar & T)
+  {
+    using namespace PhysicalUnit;
+    const Scalar Nv  = region->material()->band->Nv(T);
+    const Scalar Eg  = region->material()->band->Eg(T);
+    const Scalar eta = -(e*phi + data->affinity() - data->dEvStrain() + Eg - region->material()->band->EgNarrowToEv(p, n, T))/(kb*T);
+    if( region->get_advanced_model()->Fermi ) return Nv*degenerate_density(eta);
+    return Nv*exp(eta);
+  }
+
+
+  /// D and its derivatives at one contact node (scaled units, like the solver's unknowns)
+  struct State
+  {
+    PetscScalar D, dV, dVe, dT;
+    PetscScalar dv;           // part of dV that comes with V-Ve (and not with the neighbours)
+    std::vector< std::pair<const FVM_Node *, PetscScalar> > dVnb;    // neighbour potentials
+  };
+
+  /**
+   * x: the solution array of the running solver (psi at local_offset()+psi_offset), or NULL to take
+   * the potentials stored on the nodes.  The region's material must be mapped to this node.
+   */
+  inline State state(const FVM_Node * node, const SemiconductorSimulationRegion * region, const Options & o,
+                     PetscScalar WF, PetscScalar V, PetscScalar n, PetscScalar p, PetscScalar T, PetscScalar Ve,
+                     const PetscScalar * x, bool jacobian, unsigned int psi_offset=0)
+  {
+    using namespace PhysicalUnit;
+    State s;
+    s.D = s.dV = s.dVe = s.dT = s.dv = 0;
+
+    const FVM_NodeData * data = node->node_data();
+    const PetscScalar eps = data->eps(), S = node->outside_boundary_surface_area(), vol = node->volume();
+    if( S <= 0 ) return s;
+
+    // charge of the control volume, its carriers in equilibrium with the metal at the potential V
+    // (bounded: a potential far off during the iterations)
+    const PetscScalar big = 1e3*std::pow(cm, -3)*1e20;
+    const PetscScalar ns = std::min(electrons<PetscScalar>(region, data, V - Ve, n, p, T), big);
+    const PetscScalar ps = std::min(holes<PetscScalar>(region, data, V - Ve, n, p, T), big);
+    PetscScalar flux = e*(data->Net_doping() + ps - ns)*vol/eps, laplace = 0;
+    FVM_Node::fvm_neighbor_node_iterator it = node->neighbor_node_begin();
+    for(; it != node->neighbor_node_end(); ++it)
+    {
+      const FVM_Node * nb = (*it).first;
+      const PetscScalar g    = node->cv_surface_area(nb)/(*(node->root_node()) - *(nb->root_node())).size();
+      const PetscScalar V_nb = x ? x[nb->local_offset()+psi_offset] : nb->node_data()->psi();
+      flux += g*(V_nb - V);
+      laplace += g;
+      if( jacobian ) s.dVnb.push_back( std::make_pair(nb, g/S) );
+    }
+
+    const PetscScalar chi = data->affinity()/e;
+    const PetscScalar dEc = (region->material()->band->EgNarrowToEc(p, n, T) - data->dEcStrain())/e;
+    const PetscScalar dEv = (region->material()->band->EgNarrowToEv(p, n, T) + data->dEvStrain())/e;
+    const PetscScalar Eg  = region->material()->band->Eg(T)/e;
+
+    const double uE = PhysicalUnit::V/cm, u3 = std::pow(cm, -3);
+    const double en = flux/S/uE, vd = (V + WF - Ve)/PhysicalUnit::V, dop = data->Net_doping()/u3;
+    const double phin = (WF - chi - dEc)/PhysicalUnit::V, phip = (Eg - dEv - WF + chi)/PhysicalUnit::V;
+    const double t = T/K, er = eps/eps0;
+
+    s.D = shift(en, vd, dop, phin, phip, t, er, o)*PhysicalUnit::V;
+    if( !jacobian ) return s;
+
+    const double he = 1e-4*std::fabs(en) + 0.1, hv = 1e-6;
+    const double de = (shift(en+he, vd, dop, phin, phip, t, er, o) - shift(en-he, vd, dop, phin, phip, t, er, o))/(2*he)
+                      *PhysicalUnit::V/uE;                        // dD/dE, scaled
+    const double dv = (shift(en, vd+hv, dop, phin, phip, t, er, o) - shift(en, vd-hv, dop, phin, phip, t, er, o))/(2*hv);
+    s.dT  = (shift(en, vd, dop, phin, phip, t+0.01, er, o) - shift(en, vd, dop, phin, phip, t-0.01, er, o))/0.02*PhysicalUnit::V/K;
+    const PetscScalar h = 1e-5*PhysicalUnit::V;
+    const PetscScalar dns = ns < big ? (electrons<PetscScalar>(region, data, V-Ve+h, n, p, T) - electrons<PetscScalar>(region, data, V-Ve-h, n, p, T))/(2*h) : 0;
+    const PetscScalar dps = ps < big ? (holes<PetscScalar>(region, data, V-Ve+h, n, p, T) - holes<PetscScalar>(region, data, V-Ve-h, n, p, T))/(2*h) : 0;
+    s.dv  = dv + de*e*(dps - dns)*vol/eps/S;
+    s.dV  = -de*laplace/S + s.dv;
+    s.dVe = -s.dv;
+    for(unsigned int i=0; i<s.dVnb.size(); ++i) s.dVnb[i].second *= de;
+    return s;
+  }
+
+
+  /// The same for the Poisson solver.  Without it that solver kept the full barrier, and a drift-diffusion
+  /// solve started from its solution did not converge on source/drain doping.
+  inline State poisson_state(const FVM_Node * node, const SemiconductorSimulationRegion * region, const Options & o,
+                             PetscScalar WF, PetscScalar V, PetscScalar T, PetscScalar Ve, const PetscScalar * x, bool jacobian)
+  {
+    using namespace PhysicalUnit;
+    const FVM_NodeData * data = node->node_data();
+    region->material()->mapping(node->root_node(), data, 0.0);
+    const PetscScalar ni = region->material()->band->ni(T);
+    const PetscScalar Vi = V + data->affinity()/e + data->Eg()/(2*e) + kb*T*std::log(data->Nc()/data->Nv())/(2*e);
+    const PetscScalar n = ni*std::exp(e/(kb*T)*Vi), p = ni*std::exp(-e/(kb*T)*Vi);
+    return state(node, region, o, WF, V, n, p, T, Ve, x, jacobian, 0);
+  }
+
+
+  /// After a Poisson solve: the carriers of its potential on every node of the region.  Otherwise they stay
+  /// at charge neutrality, and with the depletion layer of a heavily doped contact that is too poor a start
+  /// for the drift-diffusion equations.
+  inline void poisson_carriers(SimulationRegion * r, PetscScalar T)
+  {
+    using namespace PhysicalUnit;
+    SemiconductorSimulationRegion * region = dynamic_cast<SemiconductorSimulationRegion *>(r);
+    if( !region ) return;
+    SimulationRegion::local_node_iterator it = region->on_local_nodes_begin();
+    for(; it != region->on_local_nodes_end(); ++it)
+    {
+      FVM_NodeData * data = (*it)->node_data();
+      region->material()->mapping((*it)->root_node(), data, 0.0);
+      const PetscScalar ni = region->material()->band->ni(T);
+      const PetscScalar Vi = data->psi() + data->affinity()/e + data->Eg()/(2*e) + kb*T*std::log(data->Nc()/data->Nv())/(2*e);
+      data->n() = ni*std::exp( e/(kb*T)*Vi);
+      data->p() = ni*std::exp(-e/(kb*T)*Vi);
+    }
+  }
+
+
+  /// D as an AD value (the neighbours' part goes in with add_neighbors)
+  inline AutoDScalar shift_ad(const State & s, const AutoDScalar & V, const AutoDScalar & n, const AutoDScalar & p,
+                              const AutoDScalar & T, const AutoDScalar & Ve)
+  {
+    return s.D + s.dV*(V - V.getValue()) + s.dVe*(Ve - Ve.getValue()) + s.dT*(T - T.getValue());
+  }
+
+  /// neighbour potentials in a row whose equation contains D with the derivative dF_dD
+  template <typename Matrix>
+  inline void add_neighbors(Matrix * jac, PetscInt row, const State & s, PetscScalar dF_dD, unsigned int psi_offset=0)
+  {
+    for(unsigned int i=0; i<s.dVnb.size(); ++i)
+      jac->add( row, s.dVnb[i].first->global_offset()+psi_offset, dF_dD*s.dVnb[i].second );
+  }
+
+  /**
+   * dI/dx and -dF/dVe of a voltage-driven electrode (the Electrode_Trace functions), the parts that come
+   * with D.  In the potential row  d(psi-Ve) = dD,  so the electrode voltage drops out of the current:
+   * dD = (field part)/(1-dv).  I, Fn and Fp by D: dI (scaled to the device width), dFn, dFp.
+   */
+  inline void trace(Vec pdI_pdx, Vec pdF_pdV, const FVM_Node * node, const State & s, PetscScalar dI,
+                    PetscScalar dFn, PetscScalar dFp, unsigned int psi_offset, unsigned int n_offset, unsigned int p_offset,
+                    int T_offset=-1)
+  {
+    const PetscInt g = node->global_offset();
+    const PetscScalar c = dI/(1.0 - s.dv);
+    VecSetValue(pdI_pdx, g+psi_offset, c*(s.dV - s.dv), ADD_VALUES);
+    if( T_offset >= 0 ) VecSetValue(pdI_pdx, g+T_offset, c*s.dT, ADD_VALUES);
+    for(unsigned int i=0; i<s.dVnb.size(); ++i)
+      VecSetValue(pdI_pdx, s.dVnb[i].first->global_offset()+psi_offset, c*s.dVnb[i].second, ADD_VALUES);
+    VecSetValue(pdF_pdV, g+psi_offset, 1.0 + s.dVe, ADD_VALUES);
+    VecSetValue(pdF_pdV, g+n_offset,  -dFn*s.dVe,   ADD_VALUES);
+    VecSetValue(pdF_pdV, g+p_offset,   dFp*s.dVe,   ADD_VALUES);
+  }
+
+
+  /// Emission currents into the semiconductor's electrons and holes per area (signs of the former
+  /// SchottyJsn and SchottyJsp).  The densities in equilibrium with the metal follow from the barrier
+  /// WF, D and not from psi: a potential clipped by Newton damping must not enter the exponential.
+  template <typename Scalar>
+  inline Scalar Jn(const SemiconductorSimulationRegion * region, const FVM_NodeData * data,
+                   PetscScalar WF, const Scalar & D, const Scalar & n, const Scalar & p, const Scalar & T)
+  {
+    const Scalar phi = D - WF;
+    return -region->material()->band->ARichN()*T*T/region->material()->band->Nc(T)*(n - electrons<Scalar>(region, data, phi, n, p, T));
+  }
+
+  template <typename Scalar>
+  inline Scalar Jp(const SemiconductorSimulationRegion * region, const FVM_NodeData * data,
+                   PetscScalar WF, const Scalar & D, const Scalar & n, const Scalar & p, const Scalar & T)
+  {
+    const Scalar phi = D - WF;
+    return region->material()->band->ARichP()*T*T/region->material()->band->Nv(T)*(p - holes<Scalar>(region, data, phi, n, p, T));
+  }
+
+  /// the derivatives of Jn and Jp to D
+  inline std::pair<PetscScalar, PetscScalar> dJ(const SemiconductorSimulationRegion * region, const FVM_NodeData * data,
+                                                PetscScalar WF, PetscScalar D, PetscScalar n, PetscScalar p, PetscScalar T)
+  {
+    const PetscScalar h = 1e-5*PhysicalUnit::V;
+    return std::make_pair( (Jn<PetscScalar>(region, data, WF, D+h, n, p, T) - Jn<PetscScalar>(region, data, WF, D-h, n, p, T))/(2*h),
+                           (Jp<PetscScalar>(region, data, WF, D+h, n, p, T) - Jp<PetscScalar>(region, data, WF, D-h, n, p, T))/(2*h) );
+  }
+}
+
+#endif

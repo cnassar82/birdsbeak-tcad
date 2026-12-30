@@ -22,10 +22,13 @@ DOPING_FIELDS = {"NetDoping", "NetActive", "Donor", "Acceptor"}
 SEMICONDUCTORS = {"si", "silicon", "poly", "polysilicon", "gaas"}
 FILM_COLOURS = {"sio2": "#cfe3f3", "oxide": "#cfe3f3", "si3n4": "#c9b6dd", "nitride": "#c9b6dd",
                 "oxni": "#ddd0ea", "photoresist": "#f4b6c2", "al": "#a7adb5", "ti": "#8d8f94",
-                "tisi2": "#6f7480", "mo": "#7d8590", "glass": "#e9f3e2", "vacuum": "#ffffff"}
+                "tisi2": "#6f7480", "mo": "#7d8590", "co": "#8ca2c2", "cosi": "#7590b6", "cosi2": "#5d7ba8",
+                "ni": "#8db89d", "nisi": "#5e9c74", "nisi2": "#3e7854", "glass": "#e9f3e2", "vacuum": "#ffffff"}
 FILM_LABELS = {"sio2": "Oxide", "si3n4": "Nitride", "oxni": "Oxynitride", "photoresist": "Photoresist",
-               "al": "Aluminum", "ti": "Titanium", "tisi2": "TiSi₂", "mo": "Molybdenum"}
-FILM_ORDER = {"photoresist": 0, "al": 1, "mo": 2, "ti": 3, "tisi2": 4, "si3n4": 5, "oxni": 6, "sio2": 7}
+               "al": "Aluminum", "ti": "Titanium", "tisi2": "TiSi₂", "mo": "Molybdenum",
+               "co": "Cobalt", "cosi": "CoSi", "cosi2": "CoSi₂", "ni": "Nickel", "nisi": "NiSi", "nisi2": "NiSi₂"}
+FILM_ORDER = {"photoresist": 0, "al": 1, "mo": 2, "ti": 3, "tisi2": 4, "co": 5, "cosi": 5.5, "cosi2": 6,
+              "ni": 7, "nisi": 8, "nisi2": 9, "si3n4": 10, "oxni": 11, "sio2": 12}
 
 
 @dataclass(frozen=True)

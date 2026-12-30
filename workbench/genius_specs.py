@@ -267,13 +267,13 @@ def test_card(kind: str, values: dict) -> str:
 
 CONTACT_FORM = [
     _f("id", "Electrode name (ID)", "What the tests call it: drain, gate, source, body, anode, cathode, emitter, base, collector...", ""),
-    _f("type", "Type", "", "OhmicContact", ["OhmicContact", "GateContact"]),
+    _f("type", "Type", "", "OhmicContact", ["OhmicContact", "GateContact", "SchottkyContact"]),
     _f("label", "Placement / GDS label", "A GDS label of the cut; top: top conductor/silicon/oxide (1D); "
        "backside: wafer backside; internal: buried majority-only base contact (1D BJT); a+b: Kelvin pair.", ""),
     _f("depth", "Internal depth (µm)", "Only for Label=internal: depth below silicon surface. Leave empty to auto-detect the buried base layer.", ""),
-    _f("workfunction", "Gate work function (eV)", "Gate contacts: n+ poly 4.17, p+ poly 5.29, Al 4.1, Mo 4.6.", "4.17"),
+    _f("workfunction", "Work function (eV)", "Gate or Schottky contacts: n+ poly 4.17, p+ poly 5.29, Al 4.1, Mo 4.6, CoSi2/NiSi 4.82, NiSi2 4.83.", "4.17"),
     _f("material", "Conductor", "Optional: the conductor under the label (or top) to contact.", "",
-       ["", "poly", "aluminum", "titanium", "tisi2", "molybdenum"]),
+       ["", "poly", "aluminum", "titanium", "tisi2", "molybdenum", "cobalt", "cosi", "cosi2", "nickel", "nisi", "nisi2"]),
 ]
 
 
@@ -283,8 +283,8 @@ def contact_card(values: dict) -> str:
         raise ValueError("Enter the electrode name (letters, digits, _ . : -): the tests call it by this ID.")
     kind = values.get("type") or "OhmicContact"
     words = [f"CONTACT Type={kind}", f"ID={name}"]
-    if kind == "GateContact":
-        words.append(f"WorkFunction={(values.get('workfunction') or '4.17').strip()}")
+    if kind in {"GateContact", "SchottkyContact"}:
+        words.append(f"WorkFunction={(values.get('workfunction') or '4.82' if kind == 'SchottkyContact' else values.get('workfunction') or '4.17').strip()}")
     label = (values.get("label") or "").strip()
     if label and label != name:
         words.append(f"Label={label}")
@@ -311,7 +311,11 @@ def physics_form(current: dict | None = None) -> list[dict]:
              "quantum": "Density gradient in silicon (thin fins and films): on for electrons (NMOS), holes for a PMOS; replaces van Dort.",
              "bbt": "Band-to-band tunneling (gate-induced drain leakage). local: the field alone; hurkx: with the carrier factor.",
              "fermi": "Fermi-Dirac statistics.", "poly_depletion": "Poly gate as a doped semiconductor.",
-             "poly_active_max": "Cap on the active poly doping (cm⁻³; 0 = none).", "damping": "Potential damping."}
+             "poly_active_max": "Cap on the active poly doping (cm⁻³; 0 = none).", "damping": "Potential damping.",
+             "silicide_resistive": "Solve silicide regions (TiSi₂, CoSi₂, NiSi, NiSi₂) with finite bulk resistivity (Genius ResistiveMetal).",
+             "schottky_tunneling": "Schottky contacts: tunneling through the barrier and image-force lowering. off: thermionic emission only.",
+             "schottky_mn": "Electron tunneling mass of Schottky contacts (m₀).",
+             "schottky_mp": "Hole tunneling mass of Schottky contacts (m₀)."}
     out = []
     for item in fields(DeviceModels):
         value = current.get(item.name, getattr(defaults, item.name))
@@ -651,7 +655,7 @@ def vocabulary() -> dict:
                 tests.append({"name": key, "detail": ""})
     return {
         "physics": [{"name": item.name, "detail": ""} for item in fields(DeviceModels)],
-        "contact": [{"name": n, "detail": d} for n, d in (("Type", "GateContact | OhmicContact"), ("ID", "electrode"),
+        "contact": [{"name": n, "detail": d} for n, d in (("Type", "GateContact | OhmicContact | SchottkyContact"), ("ID", "electrode"),
                     ("WorkFunction", "eV"), ("Label", "GDS label | top | backside | internal | a+b"),
                     ("Depth", "µm below Si surface (internal)"), ("Y", "absolute Y µm (internal)"),
                     ("Side", "both | left | right (internal)"), ("Material", "conductor"))],

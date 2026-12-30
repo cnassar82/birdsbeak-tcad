@@ -338,7 +338,8 @@ def model_command(cards: dict, name: str, values: dict) -> str:
     iface = (values.get("interface") or "").strip()
     if iface:
         # Place interface qualifier right after the host material token when present, else first
-        mats = {"silicon", "oxide", "nitride", "poly", "aluminum", "oxni", "gaas", "photoresist", "titanium", "tisi2"}
+        mats = {"silicon", "oxide", "nitride", "poly", "aluminum", "oxni", "gaas", "photoresist", "titanium", "tisi2",
+                "molybdenum", "cobalt", "cosi", "cosi2", "nickel", "nisi", "nisi2"}
         pos = next((i + 1 for i, w in enumerate(words) if w.lower() in mats), 0)
         words.insert(pos, iface)
     extra = (values.get("extra") or "").strip()
@@ -592,7 +593,7 @@ def structure_cards(values: dict) -> str:
 
 DOPING_FIELDS = ("NetDoping", "Boron", "Phosphorus", "Arsenic", "Antimony",
                  "BoronActive", "PhosphorusActive", "ArsenicActive")
-STRUCTURE_MATERIALS = ("SiO2", "Si", "Poly", "SiNi", "Al", "OxNi", "PhRs", "GaAs", "Ti", "TiSi2", "Mo")
+STRUCTURE_MATERIALS = ("SiO2", "Si", "Poly", "SiNi", "Al", "OxNi", "PhRs", "GaAs", "Ti", "TiSi2", "Mo", "Co", "CoSi", "CoSi2", "Ni", "NiSi", "NiSi2")
 
 EXTRACT_MODES = {
     "Film thickness": "Film thickness",

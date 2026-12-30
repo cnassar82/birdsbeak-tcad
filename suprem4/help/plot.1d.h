@@ -63,6 +63,18 @@ PARAMETERS
         Boolean option under `mat1`.
     molybdenum         boolean  [mat1] [NEW]
         Boolean option under `mat1`.
+    cobalt             boolean  [mat1] [NEW]
+        Boolean option under `mat1`.
+    cosi2              boolean  [mat1] [NEW]
+        Boolean option under `mat1`.
+    nickel             boolean  [mat1] [NEW]
+        Boolean option under `mat1`.
+    nisi               boolean  [mat1] [NEW]
+        Boolean option under `mat1`.
+    nisi2              boolean  [mat1] [NEW]
+        Boolean option under `mat1`.
+    cosi               boolean  [mat1] [NEW]
+        Boolean option under `mat1`.
     mat2               switch   (default=1)
         use mat1 /mat2
     /notselected       boolean  [mat2]
@@ -96,6 +108,18 @@ PARAMETERS
     /tisi2             boolean  [mat2] [NEW]
         Boolean option under `mat2`.
     /molybdenum        boolean  [mat2] [NEW]
+        Boolean option under `mat2`.
+    /cobalt            boolean  [mat2] [NEW]
+        Boolean option under `mat2`.
+    /cosi2             boolean  [mat2] [NEW]
+        Boolean option under `mat2`.
+    /nickel            boolean  [mat2] [NEW]
+        Boolean option under `mat2`.
+    /nisi              boolean  [mat2] [NEW]
+        Boolean option under `mat2`.
+    /nisi2             boolean  [mat2] [NEW]
+        Boolean option under `mat2`.
+    /cosi              boolean  [mat2] [NEW]
         Boolean option under `mat2`.
     /code              integer 
         boundaries that are none of the above

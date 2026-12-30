@@ -435,6 +435,12 @@ struct par_str *param;
     if (chosen ("titanium")) mater = Ti;
     if (chosen ("tisi2")) mater = TiSi2;
     if (chosen ("molybdenum")) mater = Mo;
+    if (chosen ("cobalt")) mater = Co;
+    if (chosen ("cosi2")) mater = CoSi2;
+    if (chosen ("nickel")) mater = NiMat;
+    if (chosen ("nisi")) mater = NiSi;
+    if (chosen ("nisi2")) mater = NiSi2;
+    if (chosen ("cosi")) mater = CoSi;
 
     thick = 1e-4 * get_float( param, "thick");
     ndiv = get_int( param, "divisions");
@@ -455,7 +461,7 @@ struct par_str *param;
             int nl = string_offset(sfile, &ln), ns = find_surf(&sf), i, j;
             const char *name = mater == Si ? "silicon" : mater == SiO2 ? "oxide" : mater == SiNi ? "nitride" :
                                mater == Poly ? "poly" : mater == OxNi ? "oxynitride" : mater == PhRs ? "photoresist" :
-                               mater == Al ? "aluminum" : mater == GaAs ? "gaas" : mater == Ti ? "titanium" : mater == TiSi2 ? "tisi2" : mater == Mo ? "molybdenum" : NULL;
+                               mater == Al ? "aluminum" : mater == GaAs ? "gaas" : mater == Ti ? "titanium" : mater == TiSi2 ? "tisi2" : mater == Mo ? "molybdenum" : mater == Co ? "cobalt" : mater == CoSi2 ? "cosi2" : mater == NiMat ? "nickel" : mater == NiSi ? "nisi" : mater == NiSi2 ? "nisi2" : mater == CoSi ? "cosi" : NULL;
             if (name && nl >= 2 && ns >= 1) {
                 double need = 0, top = 1e30, x, yl, t;
                 char cmd[256];
@@ -541,14 +547,15 @@ struct par_str *param;
      * below are the fallback.  It runs before SUPREM's offset construction, which panicked
      * on some surfaces ("domain deposition cannot represent the requested coating") before
      * the core was asked.  Poly included: poly_init is a stub in this build (diffuse/poly.c). */
-    if (!sfile && mode == TWOD && mater == Ti) {
-        /* titanium (TSUPREM-4 silicide model): the first 2 nm of TiSi2 on the exposed
-         * silicon and poly, then the titanium over everything; the titanium left to react
-         * is its thickness less the 2 nm's share (2 / 2.43 nm) */
-        extern int geometry_core_silicide_init(void);
-        extern void geometry_core_silicide_titanium(double);
-        int ri = geometry_core_silicide_init();
-        geometry_core_silicide_titanium(thick * 1e4 - (ri > 0 ? 0.002 / 2.43 : 0.0));
+    if (!sfile && mode == TWOD && (mater == Ti || mater == Co || mater == NiMat)) {
+        /* silicide precursor metal (Ti -> TiSi2, Co -> CoSi -> CoSi2, Ni -> NiSi -> NiSi2): insert
+         * a 2 nm seed silicide layer on exposed silicon and poly, then track the remaining
+         * unreacted metal thickness (in um) */
+        extern int geometry_core_silicide_init_mat(int);
+        extern void geometry_core_silicide_deposit(int, double, double);
+        double ratio = (mater == Ti) ? 2.43 : (mater == Co) ? 2.02 : 2.22;
+        int ri = geometry_core_silicide_init_mat(mater);
+        geometry_core_silicide_deposit(mater, thick * 1e4, ri > 0 ? 0.002 / ratio : 0.0);
     }
     /*get the concentration (2026-12-02: before the core path, which jumped over it and doped the
      *film with an uninitialized value)*/

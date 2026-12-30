@@ -24,7 +24,7 @@
 /*some global generally used sizes of arrays and structures*/
 
 /*the maximum number of different materials that may be present*/
-#define MAXMAT 13   /* 12 materials (Mo = 11) + a NULL end of MatNames (check/lexical.c) */
+#define MAXMAT 19   /* 18 materials (Co=12, CoSi2=13, Ni=14, NiSi=15, NiSi2=16, CoSi=17) + NULL end of MatNames */
 
 /*the maximum number of regions > MAXMAT*/
 #define MAXREG 100

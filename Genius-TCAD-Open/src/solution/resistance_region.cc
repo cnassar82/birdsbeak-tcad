@@ -147,6 +147,7 @@ void MetalSimulationRegion::set_region_variables()
 
 void MetalSimulationRegion::init(PetscScalar T_external)
 {
+  mt->basic->set_device_temperature(T_external);
   _conductance = mt->basic->Conductance();
 
   //init FVM_NodeData
@@ -183,6 +184,7 @@ void MetalSimulationRegion::init(PetscScalar T_external)
 void MetalSimulationRegion::reinit_after_import()
 {
 
+  mt->basic->set_device_temperature(T_external());
   _conductance = mt->basic->Conductance();
 
   //init FVM_NodeData
@@ -219,6 +221,7 @@ void MetalSimulationRegion::set_pmi(const std::string &type, const std::string &
 {
   get_material_base()->set_pmi(type,model_name,pmi_parameters);
 
+  mt->basic->set_device_temperature(T_external());
   _conductance = mt->basic->Conductance();
 
   local_node_iterator it = on_local_nodes_begin();

@@ -24,6 +24,8 @@ SUPREM-IV decks are plain text files executed line by line:
 | Photoresist | `photoresist` | Temporary implant and etch masks; never remeshed into silicon |
 | Aluminum | `aluminum` | Metallization |
 | Titanium, TiSi₂ | `titanium`, `tisi2` | Self-aligned silicide (see [Silicide](#silicide)) |
+| Cobalt, CoSi, CoSi₂ | `cobalt`, `cosi`, `cosi2` | Self-aligned cobalt monosilicide and disilicide (see [Silicide](#silicide)) |
+| Nickel, NiSi, NiSi₂ | `nickel`, `nisi`, `nisi2` | Self-aligned nickel monosilicide and disilicide (see [Silicide](#silicide)) |
 | Molybdenum | `molybdenum` | Sputtered metal gates (for example, low-temperature TFTs) |
 
 ## Initial Structure and Mesh
@@ -106,7 +108,7 @@ For a side-by-side comparison of accuracy, runtime, and trade-offs across `gauss
   Diffusivities and oxide growth are integrated continuously along the linear ramp; point defects and trapped interstitials track equilibrium while implant excesses are conserved. Spike anneals are simply short ramps up and down (see `decks/rit_advcmos100`).
 - **Furnace gas flows:** Instead of selecting a fixed ambient keyword, specify gas flow rates with `f.o2=`, `f.h2=`, `f.steam=`, `f.n2=`, `f.ar=`, and `f.hcl=` (in any consistent flow unit). SUPREM-IV computes oxidant partial pressures automatically, including pyrogenic steam ($2\,\text{H}_2 + \text{O}_2 \to 2\,\text{H}_2\text{O}$), and derives the chlorine enhancement from `f.hcl`; `pressure=` then specifies the total furnace pressure.
 - **Solid-source predeposition:** `diffuse ... boron gas.conc=7.5e19` pins the exposed silicon surface to a fixed concentration during the step, while `diffuse ... phosphorus solid.sol` pins it to the dopant's solid solubility (modeling planar boron-nitride, phosphorus solid-source, or gas-phase predeposition). Following an inert predeposition with an oxidizing step works just as in a physical furnace.
-- **Low-temperature skip:** Inert anneals below `SUPREM4_MIN_DIFFUSION_TEMP` (default `700 °C`, configurable in **Settings**) skip the diffusion PDE solve because dopants are immobile and Arrhenius rates underflow at sinter temperatures. Time still advances, and silicide growth, SPER regrowth, and low-temperature activation still execute (so a 650 °C silicide RTA and a 600 °C SPER activation both work normally). Oxidations and predepositions are never skipped.
+- **Low-temperature skip:** Inert anneals below `SUPREM4_MIN_DIFFUSION_TEMP` (default `700 °C`, configurable in **Settings**) skip the diffusion PDE solve because dopants are immobile and Arrhenius rates underflow at sinter temperatures. Time still advances, and silicide growth, SPER regrowth, and low-temperature activation still execute (so a 650 °C silicide RTA and a 600 °C SPER activation both work normally). Oxidations and predepositions are never skipped. With `CoSi2` in the structure, anneals that stay between 500 and 700 °C are solved too, because boron and arsenic still move through it; the active doping of the silicon does not drop in them.
 - **Linear solver:** The coupled diffusion system is solved with a custom multifrontal block-LU sparse solver (one dense block per mesh node, AMD fill-reducing ordering, OpenMP assembly), falling back automatically to UMFPACK whenever the block solver does not meet its accuracy tolerance. Concentrations are transferred between remeshed grids in log space.
 
 ## Thermal Oxidation
@@ -123,7 +125,32 @@ See [Choosing Process Models](model-selection.md) for a practical comparison of 
 
 ## Silicide
 
-Depositing titanium (`deposit titanium thick=0.03`) and running an inert anneal (`diffuse time=0.25 temp=650 nitrogen`) grows TiSi₂ wherever titanium contacts silicon or polysilicon, following the TSUPREM-4 growth law: silicon is consumed and titanium reacts over the anneal duration (silicide growth runs before the low-temperature diffusion skip, so 650 °C anneals execute normally). Calling `etch titanium all` then strips unreacted titanium, leaving a self-aligned silicide (salicide) on the source, drain, and gate (`decks/ucbcmos161`).
+Depositing a precursor metal (`titanium`, `cobalt`, or `nickel`) and running an inert anneal grows self-aligned silicide (salicide) wherever the metal contacts silicon or polysilicon, consuming silicon and metal stoichiometrically (silicide growth runs before the low-temperature diffusion skip, so 400–650 °C anneals execute normally). Stripping unreacted metal (`etch titanium|cobalt|nickel all`) leaves silicide only over source, drain, and gate:
+
+| Precursor | Silicide phase | Si consumed / nm metal | Silicide formed / nm metal | Kinetics & notes |
+|---|---|---:|---:|---|
+| `titanium` | `tisi2` | 2.27 nm | 2.43 nm | TSUPREM-4 linear-parabolic model (`decks/ucbcmos161`, 650 °C RTA). |
+| `cobalt` | `cosi` | 1.82 nm | 2.02 nm | Parabolic ($K_0 = 1.0\,\text{cm}^2/\text{s}$, $E_a = 1.9\,\text{eV}$, Lau 1978). No measured prefactor was found; this one meets the published lower limits (full reaction of 25 nm Co in 30 min at 450 °C). |
+| `cosi` → `cosi2` | `cosi2` | +0.90 nm/nm CoSi (3.64 nm total/nm Co) | 1.74 nm/nm CoSi (3.52 nm total/nm Co) | Starts when the cobalt is used up or stripped and $\text{CoSi}_2$ has nucleated: 60 s at 541 °C, 0.6 s at 600 °C ($E_a = 4.7\,\text{eV}$, from Comrie 2013). Then parabolic ($K_0 = 2.0\,\text{cm}^2/\text{s}$, $E_a = 2.30\,\text{eV}$; van Gurp 1975, Appelbaum 1985). The surface sinks by 0.12 nm/nm Co. |
+| `nickel` | `nisi` | 1.83 nm | 2.22 nm | Parabolic ($K_0 = 0.256\,\text{cm}^2/\text{s}$ at $E_a = 1.55\,\text{eV}$, fitted to Demeulemeester 2013). |
+| `nisi` → `nisi2` | `nisi2` | +0.824 nm/nm NiSi (3.66 nm total/nm Ni) | 1.635 nm/nm NiSi (3.63 nm total/nm Ni) | On crystalline silicon after nucleation: 60 s at 700 °C, 1 s at 800 °C ($E_a = 3.7\,\text{eV}$, from Wong & Chua). `SUPREM4_NISI2_TNUC` sets the temperature at which it takes 60 s. On amorphous silicon (`DAM >= amorph.thr`) from 350 °C (Lien, Nicolet & Lau 1984). Then parabolic ($K_0 = 5\times 10^{-4}\,\text{cm}^2/\text{s}$, $E_a = 1.65\,\text{eV}$). Nickel films up to 4.8 nm form $\text{NiSi}_2$ directly at 350 °C and above. |
+
+The usual cobalt process has two anneals. The first (450–550 °C) forms CoSi, `etch cobalt all` strips the rest, and the second (700–850 °C) turns the CoSi into CoSi₂:
+
+```
+deposit cobalt thick=0.015 divisions=3
+diffuse time=0.5 temp=550 nitrogen
+etch cobalt all
+diffuse time=0.5 temp=700 nitrogen
+```
+
+An anneal gives the same silicide in one step as in many short ones. Layers below about 1 nm are too thin for the mesh; the simulator carries them over to the next step. A run that restarts from a `.str` file does not know what was carried over (less than 1 nm), how far the nucleation had got, or that a nickel film was a thin one, so save structures before the metal deposit or after the last silicide anneal.
+
+**Dopants (Co and Ni).** The growing silicide keeps the concentration in the silicon divided by `Seg.0` of `modelrc`, and pushes the rest ahead of it, spread over about 7 nm (`SUPREM4_SILICIDE_PUSH_NM`; `0` switches this off). The total dose is conserved. The arsenic values for NiSi were fitted to SIMS profiles after 400 and 450 °C (Hoummada 2006). In anneals above 700 °C (with CoSi₂ above 500 °C), dopants diffuse in the silicide and cross its interface. The boron diffusivity in CoSi₂ (Gas 1990) and the segregation that gives the measured boron dose under CoSi₂ (900 °C, 30 s) were compared with data; most other values in `modelrc` are estimates, and all those of CoSi are copies of CoSi₂'s.
+
+The implant tables have no ranges for silicides. Implant through a silicide with `montecarlo`.
+
+TiSi₂ keeps its earlier model (TSUPREM-4's rates, all dopant stays where it was during growth), because the example flows are calibrated with it. How the cobalt and nickel models compare with published measurements is described in `suprem4/doc/silicide_literature_validation_20261230.md`.
 
 ## Point Defects, TED, Activation, and Interface Trapping
 

@@ -642,12 +642,18 @@ SchottkyContactBC::SchottkyContactBC(SimulationSystem  & system, const std::stri
   scalar("heat.transfer") = 1e3*J/s/pow(cm,2)/K;
   scalar("workfunction")  = 0.0;
   flag("reflection") = false;
+  flag("tunneling")   = true;    // thermionic-field and field emission, schottky_barrier.h
+  scalar("tunnel.mn") = 0.19;
+  scalar("tunnel.mp") = 0.49;
 }
 
 
 IF_Metal_SchottkyBC::IF_Metal_SchottkyBC(SimulationSystem  & system, const std::string & label): BoundaryCondition(system,label)
 {
   MESSAGE<<"  Initializing \""<< label <<"\" as Resistance Schottky Contact BC..."<<std::endl; RECORD();
+  flag("tunneling")   = true;    // thermionic-field and field emission, schottky_barrier.h
+  scalar("tunnel.mn") = 0.19;
+  scalar("tunnel.mp") = 0.49;
   _current_flow = 0.0;
 }
 
@@ -867,7 +873,10 @@ std::string SchottkyContactBC::boundary_condition_in_string() const
   ss <<"BOUNDARY "
      <<"string<id>="<<this->label()<<" "
      <<"enum<type>=SchottkyContact "
-     <<"real<workfunction>="<<scalar("workfunction")/V<<" ";
+     <<"real<workfunction>="<<scalar("workfunction")/V<<" "
+     <<"bool<tunneling>="<<( flag("tunneling") ? "true" : "false" )<<" "
+     <<"real<tunnel.mn>="<<scalar("tunnel.mn")<<" "
+     <<"real<tunnel.mp>="<<scalar("tunnel.mp")<<" ";
 
   if(this->ext_circuit())
   {
@@ -902,7 +911,10 @@ std::string IF_Metal_SchottkyBC::boundary_condition_in_string() const
 
   ss <<"BOUNDARY "
       <<"string<id>="<<this->label()<<" "
-      <<"enum<type>=resistanceschottkycontact ";
+      <<"enum<type>=MetalSchottkyInterface "
+     <<"bool<tunneling>="<<( flag("tunneling") ? "true" : "false" )<<" "
+     <<"real<tunnel.mn>="<<scalar("tunnel.mn")<<" "
+     <<"real<tunnel.mp>="<<scalar("tunnel.mp")<<" ";
   if(system().mesh().mesh_dimension () == 2)
     ss<<"real<z.width>="<<z_width()/um;
 

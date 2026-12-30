@@ -28,6 +28,7 @@
 #include "conductor_region.h"
 #include "insulator_region.h"
 #include "boundary_condition_schottky.h"
+#include "schottky_barrier.h"
 #include "parallel.h"
 #include "petsc_utils.h"
 
@@ -128,6 +129,7 @@ void SchottkyContactBC::DDM2_Function_Preprocess(PetscScalar * ,Vec f, std::vect
  */
 void SchottkyContactBC::DDM2_Function(PetscScalar * x, Vec f, InsertMode &add_value_flag)
 {
+  const SchottkyBarrier::Options tunnel(this->flag("tunneling"), this->scalar("tunnel.mn"), this->scalar("tunnel.mp"));
   // Schottky boundary condition is processed here
 
   // note, we will use ADD_VALUES to set values of vec f
@@ -192,12 +194,12 @@ void SchottkyContactBC::DDM2_Function(PetscScalar * x, Vec f, InsertMode &add_va
             PetscScalar p = x[fvm_nodes[i]->local_offset()+2];  // hole density
             PetscScalar T = x[fvm_nodes[i]->local_offset()+3];  // lattice temperature
 
-            //Schotty Barrier Lowerring
-            PetscScalar deltaVB = semi_region->material()->band->SchottyBarrierLowerring(node_data->eps(), node_data->E().size());
+            // barrier lowering by image force and tunnelling, see schottky_barrier.h
+            const PetscScalar deltaVB = SchottkyBarrier::state(fvm_nodes[i], semi_region, tunnel, Work_Function, V, n, p, T, Ve, x, false, 0).D;
             //Schottky current
             PetscScalar S  = fvm_nodes[i]->outside_boundary_surface_area();
-            PetscScalar Fn = semi_region->material()->band->SchottyJsn(n, T, Work_Function - node_data->affinity() - deltaVB) * S;
-            PetscScalar Fp = semi_region->material()->band->SchottyJsp(p, T, Work_Function - node_data->affinity() + deltaVB) * S;
+            PetscScalar Fn = SchottkyBarrier::Jn<PetscScalar>(semi_region, node_data, Work_Function, deltaVB, n, p, T) * S;
+            PetscScalar Fp = SchottkyBarrier::Jp<PetscScalar>(semi_region, node_data, Work_Function, deltaVB, n, p, T) * S;
 
             PetscScalar f_psi = V + Work_Function - deltaVB - Ve;
 
@@ -467,6 +469,7 @@ void SchottkyContactBC::DDM2_Jacobian_Preprocess(PetscScalar *,SparseMatrix<Pets
  */
 void SchottkyContactBC::DDM2_Jacobian(PetscScalar * x, SparseMatrix<PetscScalar> *jac, InsertMode &add_value_flag)
 {
+  const SchottkyBarrier::Options tunnel(this->flag("tunneling"), this->scalar("tunnel.mn"), this->scalar("tunnel.mp"));
   // the Jacobian of Schottky boundary condition is processed here
   // we use AD again. no matter it is overkill here.
 
@@ -529,13 +532,15 @@ void SchottkyContactBC::DDM2_Jacobian(PetscScalar * x, SparseMatrix<PetscScalar>
             genius_assert( local_offset()!=invalid_uint );
             AutoDScalar Ve = x[this->local_offset()];             Ve.setADValue(4, 1.0);
 
-            //Schotty Barrier Lowerring
-            PetscScalar deltaVB = semi_region->material()->band->SchottyBarrierLowerring(node_data->eps(), node_data->E().size());
+            // barrier lowering by image force and tunnelling, see schottky_barrier.h
+            const SchottkyBarrier::State barrier = SchottkyBarrier::state(fvm_nodes[i], semi_region, tunnel, Work_Function, V.getValue(), n.getValue(), p.getValue(),
+                                                                         AutoDScalar(T).getValue(), Ve.getValue(), x, true, 0);
+            const AutoDScalar deltaVB = SchottkyBarrier::shift_ad(barrier, V, n, p, T, Ve);
 
             //Schottky current
             PetscScalar S  = fvm_nodes[i]->outside_boundary_surface_area();
-            AutoDScalar Fn = semi_region->material()->band->SchottyJsn(n, T, Work_Function - node_data->affinity() - deltaVB) * S;
-            AutoDScalar Fp = semi_region->material()->band->SchottyJsp(p, T, Work_Function - node_data->affinity() + deltaVB) * S;
+            AutoDScalar Fn = SchottkyBarrier::Jn<AutoDScalar>(semi_region, node_data, Work_Function, deltaVB, n, p, AutoDScalar(T)) * S;
+            AutoDScalar Fp = SchottkyBarrier::Jp<AutoDScalar>(semi_region, node_data, Work_Function, deltaVB, n, p, AutoDScalar(T)) * S;
 
             // schottky boundary condition of poisson's equation
             AutoDScalar f_psi = V + Work_Function - deltaVB - Ve;
@@ -551,6 +556,14 @@ void SchottkyContactBC::DDM2_Jacobian(PetscScalar * x, SparseMatrix<PetscScalar>
 
             // set Jacobian of governing equation ff
             jac->add_row(  row[0],  col.size(),  &col[0],   f_psi.getADValue() );
+            // the neighbours' potentials act through the field at the contact
+            const std::pair<PetscScalar, PetscScalar> dJ = SchottkyBarrier::dJ(semi_region, node_data, Work_Function, deltaVB.getValue(),
+                                                                               n.getValue(), p.getValue(), AutoDScalar(T).getValue());
+            SchottkyBarrier::add_neighbors(jac, row[0], barrier, -1.0, 0);
+            SchottkyBarrier::add_neighbors(jac, row[1], barrier, dJ.first*S, 0);
+            SchottkyBarrier::add_neighbors(jac, row[2], barrier, -dJ.second*S, 0);
+            SchottkyBarrier::add_neighbors(jac, bc_global_offset, barrier, -(dJ.first+dJ.second)*S*current_scale*(this->is_inter_connect_bc() ? ext_circuit()->inter_connect_resistance()
+                                                                 : ext_circuit()->mna_scaling(SolverSpecify::dt)), 0);
             // process the Jacobian of Schottky current
             jac->add_row(  row[1],  col.size(),  &col[0],   Fn.getADValue() );
             jac->add_row(  row[2],  col.size(),  &col[0],  (-Fp).getADValue() );
@@ -756,6 +769,7 @@ void SchottkyContactBC::DDM2_Jacobian(PetscScalar * x, SparseMatrix<PetscScalar>
 
 void SchottkyContactBC::DDM2_Electrode_Trace(Vec lx, SparseMatrix<PetscScalar> *jac, Vec pdI_pdx, Vec pdF_pdV)
 {
+  const SchottkyBarrier::Options tunnel(this->flag("tunneling"), this->scalar("tunnel.mn"), this->scalar("tunnel.mp"));
   VecZeroEntries(pdI_pdx);
   VecZeroEntries(pdF_pdV);
 
@@ -784,6 +798,9 @@ void SchottkyContactBC::DDM2_Electrode_Trace(Vec lx, SparseMatrix<PetscScalar> *
     index[1] = fvm_node->global_offset()+2;
     index[2] = fvm_node->global_offset()+3;
 
+    // mapping this node to material library
+    semi_region->material()->mapping(fvm_node->root_node(), node_data, SolverSpecify::clock);
+
     //the indepedent variable number, we need 3 here.
     adtl::AutoDScalar::numdir=3;
     //synchronize with material database
@@ -792,20 +809,25 @@ void SchottkyContactBC::DDM2_Electrode_Trace(Vec lx, SparseMatrix<PetscScalar> *
     AutoDScalar n = xx[fvm_node->local_offset()+1];   n.setADValue(0, 1.0);  // electron density of node
     AutoDScalar p = xx[fvm_node->local_offset()+2];   p.setADValue(1, 1.0);  // hole density of node
     AutoDScalar T = xx[fvm_node->local_offset()+3];   T.setADValue(2, 1.0);  // T of node
+    const AutoDScalar V = xx[fvm_node->local_offset()+0];                       // psi of node
+    const AutoDScalar Ve = xx[this->local_offset()];
 
     //Schottky current
     PetscScalar S  = fvm_node->outside_boundary_surface_area();
-    PetscScalar deltaVB = semi_region->material()->band->SchottyBarrierLowerring( node_data->eps(), node_data->E().size() );
-    AutoDScalar Fn = semi_region->material()->band->SchottyJsn(n, T, Work_Function - node_data->affinity() - deltaVB) * S;
-    AutoDScalar Fp = semi_region->material()->band->SchottyJsp(p, T, Work_Function - node_data->affinity() + deltaVB) * S;
+    const SchottkyBarrier::State barrier = SchottkyBarrier::state(fvm_node, semi_region, tunnel, Work_Function, V.getValue(), n.getValue(), p.getValue(),
+                                                                 AutoDScalar(T).getValue(), Ve.getValue(), xx, true, 0);
+    const AutoDScalar deltaVB = barrier.D;     // its derivatives go in with trace()
+    AutoDScalar Fn = SchottkyBarrier::Jn<AutoDScalar>(semi_region, node_data, Work_Function, deltaVB, n, p, AutoDScalar(T)) * S;
+    AutoDScalar Fp = SchottkyBarrier::Jp<AutoDScalar>(semi_region, node_data, Work_Function, deltaVB, n, p, AutoDScalar(T)) * S;
 
     VecSetValues( pdI_pdx, index.size(), &index[0], (-Fn*current_scale).getADValue(), ADD_VALUES);
     VecSetValues( pdI_pdx, index.size(), &index[0], (-Fp*current_scale).getADValue(), ADD_VALUES);
 
 
-    {
-      VecSetValue( pdF_pdV, fvm_node->global_offset(), 1.0, ADD_VALUES);
-    }
+    const std::pair<PetscScalar, PetscScalar> dJ = SchottkyBarrier::dJ(semi_region, node_data, Work_Function, deltaVB.getValue(),
+                                                                       n.getValue(), p.getValue(), AutoDScalar(T).getValue());
+    SchottkyBarrier::trace(pdI_pdx, pdF_pdV, fvm_node, barrier, -(dJ.first+dJ.second)*S*current_scale,
+                           dJ.first*S, dJ.second*S, 0, 1, 2, 3);
 
   }
 

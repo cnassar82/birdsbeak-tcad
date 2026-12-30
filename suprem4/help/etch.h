@@ -29,6 +29,18 @@ PARAMETERS
         Boolean option under `material`.
     molybdenum         boolean  [material] [NEW]
         Boolean option under `material`.
+    cobalt             boolean  [material] [NEW]
+        Boolean option under `material`.
+    cosi2              boolean  [material] [NEW]
+        Boolean option under `material`.
+    nickel             boolean  [material] [NEW]
+        Boolean option under `material`.
+    nisi               boolean  [material] [NEW]
+        Boolean option under `material`.
+    nisi2              boolean  [material] [NEW]
+        Boolean option under `material`.
+    cosi               boolean  [material] [NEW]
+        Boolean option under `material`.
     spacing            float    (default=-999.0)
         Float parameter `spacing`.
     type_etch          switch   (default=1)

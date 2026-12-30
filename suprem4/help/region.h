@@ -37,3 +37,15 @@ PARAMETERS
         Boolean option under `mater`.
     molybdenum         boolean  (default=f) [mater] [NEW]
         Boolean option under `mater`.
+    cobalt             boolean  (default=f) [mater] [NEW]
+        Boolean option under `mater`.
+    cosi2              boolean  (default=f) [mater] [NEW]
+        Boolean option under `mater`.
+    nickel             boolean  (default=f) [mater] [NEW]
+        Boolean option under `mater`.
+    nisi               boolean  (default=f) [mater] [NEW]
+        Boolean option under `mater`.
+    nisi2              boolean  (default=f) [mater] [NEW]
+        Boolean option under `mater`.
+    cosi               boolean  (default=f) [mater] [NEW]
+        Boolean option under `mater`.

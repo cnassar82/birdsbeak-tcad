@@ -501,6 +501,12 @@ rregion(par, param)
     if (chosen( "titanium")) mater = Ti;
     if (chosen( "tisi2")) mater = TiSi2;
     if (chosen( "molybdenum")) mater = Mo;
+    if (chosen( "cobalt")) mater = Co;
+    if (chosen( "cosi2")) mater = CoSi2;
+    if (chosen( "nickel")) mater = NiMat;
+    if (chosen( "nisi")) mater = NiSi;
+    if (chosen( "nisi2")) mater = NiSi2;
+    if (chosen( "cosi")) mater = CoSi;
     umattyp[ nur-1] = mater;
 
     return( 0);

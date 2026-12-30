@@ -252,3 +252,30 @@ void low_temp_activation( void )
 	}
     }
 }
+
+/* a step below the usual diffusion temperature that is solved for the dopants in a silicide (diffuse.c):
+ * the active doping of silicon and poly is kept.  0: before the solve, 1: after it */
+void low_temp_hold_active( int after )
+{
+    static double *kept = NULL;
+    static int n_kept = 0;
+    const int dopant[4] = { As, P, Sb, B }, active[4] = { Asa, Pa, Sba, Ba };
+    int i, k;
+    if ( !after ) {
+	free( kept );
+	n_kept = nn;
+	kept = salloc( double, 4 * nn );
+    }
+    if ( !kept || n_kept != nn ) return;
+    for ( k = 0; k < 4; k++ ) {
+	int cs = imptosol[dopant[k]], as = imptosol[active[k]];
+	for ( i = 0; i < nn; i++ ) {
+	    double *a = kept + 4 * i + k, c;
+	    if ( !after ) { *a = (cs < 0 || as < 0) ? 0.0 : nd[i]->sol[as]; continue; }
+	    if ( cs < 0 || as < 0 || (nd[i]->mater != Si && nd[i]->mater != Poly) ) continue;
+	    c = nd[i]->sol[cs] < *a ? nd[i]->sol[cs] : *a;
+	    if ( nd[i]->sol[as] < c ) nd[i]->sol[as] = c;
+	}
+    }
+    if ( after ) { free( kept ); kept = NULL; }
+}

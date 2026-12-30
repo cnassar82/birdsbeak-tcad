@@ -174,6 +174,7 @@ struct tok_str *tok;
 
 	    /*find the first string*/
 	    for(match = -1, i = 0; MatNames[i] != NULL; i++) {
+		if (!strcmp(&(MatNames[i][1]), str1)) { mat1 = i; break; }
 		if ( (*str1 == MatNames[i][1]) ) {
 		    ij = substring( &(MatNames[i][1]), str1 );
 		    if ( ij > match ) { match = ij; mat1 = i; }
@@ -182,6 +183,7 @@ struct tok_str *tok;
 
 	    /*do it for the second string*/
 	    for(match = -1, i = 0;  MatNames[i] != NULL; i++) {
+		if (!strcmp(&(MatNames[i][1]), str2)) { mat2 = i; break; }
 		if ( (*str2 == MatNames[i][1]) ) {
 		    ij = substring( &(MatNames[i][1]), str2 );
 		    if ( ij > match ) { match = ij; mat2 = i; }

@@ -264,6 +264,46 @@ int mc_mat_props(int sup_mat, struct mc_mat *m)
         m->elem_Z[0] = 42; m->elem_M[0] = 95.950; m->elem_f[0] = 1.0; m->elem_Ed[0] = 33.0;
         m->N_atom = 0.06414;
         break;
+    case Co:
+        /* 8.90 g/cm^3 -> 9.095e22 atoms/cm^3 */
+        m->n_comp = 1;
+        m->elem_Z[0] = 27; m->elem_M[0] = 58.933; m->elem_f[0] = 1.0; m->elem_Ed[0] = 25.0;
+        m->N_atom = 0.09095;
+        break;
+    case CoSi2:
+        /* 4.95 g/cm^3 CoSi2 (M=115.104 -> 2.590e22 mol/cm^3 -> 7.770e22 atoms/cm^3) */
+        m->n_comp = 2;
+        m->elem_Z[0] = 27; m->elem_M[0] = 58.933; m->elem_f[0] = 1.0 / 3.0; m->elem_Ed[0] = 25.0;
+        m->elem_Z[1] = 14; m->elem_M[1] = 28.086; m->elem_f[1] = 2.0 / 3.0; m->elem_Ed[1] = 15.0;
+        m->N_atom = 0.07770;
+        break;
+    case NiMat:
+        /* 8.908 g/cm^3 -> 9.140e22 atoms/cm^3 */
+        m->n_comp = 1;
+        m->elem_Z[0] = 28; m->elem_M[0] = 58.693; m->elem_f[0] = 1.0; m->elem_Ed[0] = 25.0;
+        m->N_atom = 0.09140;
+        break;
+    case NiSi:
+        /* 5.93 g/cm^3 NiSi (M=86.779 -> 4.115e22 mol/cm^3 -> 8.230e22 atoms/cm^3) */
+        m->n_comp = 2;
+        m->elem_Z[0] = 28; m->elem_M[0] = 58.693; m->elem_f[0] = 0.5; m->elem_Ed[0] = 25.0;
+        m->elem_Z[1] = 14; m->elem_M[1] = 28.086; m->elem_f[1] = 0.5; m->elem_Ed[1] = 15.0;
+        m->N_atom = 0.08230;
+        break;
+    case CoSi:
+        /* 6.59 g/cm^3 CoSi (M=87.019 -> 4.561e22 mol/cm^3 -> 9.121e22 atoms/cm^3) */
+        m->n_comp = 2;
+        m->elem_Z[0] = 27; m->elem_M[0] = 58.933; m->elem_f[0] = 0.5; m->elem_Ed[0] = 25.0;
+        m->elem_Z[1] = 14; m->elem_M[1] = 28.086; m->elem_f[1] = 0.5; m->elem_Ed[1] = 15.0;
+        m->N_atom = 0.09121;
+        break;
+    case NiSi2:
+        /* 4.83 g/cm^3 NiSi2 (M=114.864 -> 2.532e22 mol/cm^3 -> 7.597e22 atoms/cm^3) */
+        m->n_comp = 2;
+        m->elem_Z[0] = 28; m->elem_M[0] = 58.693; m->elem_f[0] = 1.0 / 3.0; m->elem_Ed[0] = 25.0;
+        m->elem_Z[1] = 14; m->elem_M[1] = 28.086; m->elem_f[1] = 2.0 / 3.0; m->elem_Ed[1] = 15.0;
+        m->N_atom = 0.07597;
+        break;
     case GaAs:
         /* 5.32 g/cm^3 -> 4.428e22 atoms/cm^3 */
         m->n_comp = 2;

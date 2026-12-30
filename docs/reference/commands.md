@@ -1,7 +1,7 @@
 # SUPREM-IV Command Reference
 
 Auto-generated from `suprem4/src/data/suprem.key` by `docs/tools/gen_command_ref.py`.
-Covers **48 commands** (3 new commands and 293 new parameters tagged `NEW` relative to upstream SUPREM-IV.GS).
+Covers **48 commands** (3 new commands and 551 new parameters tagged `NEW` relative to upstream SUPREM-IV.GS).
 
 > **Tip:** In Bird's Beak TCAD Wafer Fab, most common commands can be inserted and edited through the process wizards. This reference documents the underlying card syntax for users editing decks directly.
 
@@ -90,6 +90,12 @@ Configure antimony diffusivity, clustering, segregation, activation kinetics, an
 | `titanium` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `tisi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `molybdenum` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cobalt` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cosi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nickel` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nisi` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nisi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cosi` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `mater` | `switch` | `2` | second material switch for segregation coefficients |
 | `/silicon` _(in `mater`)_ | `boolean` | — | Boolean option under `mater`. |
 | `/oxide` _(in `mater`)_ | `boolean` | — | Boolean option under `mater`. |
@@ -101,6 +107,12 @@ Configure antimony diffusivity, clustering, segregation, activation kinetics, an
 | `/titanium` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `/tisi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `/molybdenum` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cobalt` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cosi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nickel` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nisi` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nisi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cosi` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `Seg.0` | `float` | `1.0` | Pre-exponential constant for Segregation |
 | `Seg.E` | `float` | `0.0` | Activation energy for Segregation |
 | `Trn.0` | `float` | `1.0` | Pre-exponential constant for transport cm/s |
@@ -143,6 +155,12 @@ Configure arsenic diffusivity, clustering, segregation, activation kinetics, and
 | `titanium` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `tisi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `molybdenum` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cobalt` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cosi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nickel` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nisi` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nisi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cosi` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `mater` | `switch` | `2` | second material switch for segregation coefficients |
 | `/silicon` _(in `mater`)_ | `boolean` | — | Boolean option under `mater`. |
 | `/oxide` _(in `mater`)_ | `boolean` | — | Boolean option under `mater`. |
@@ -154,6 +172,12 @@ Configure arsenic diffusivity, clustering, segregation, activation kinetics, and
 | `/titanium` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `/tisi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `/molybdenum` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cobalt` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cosi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nickel` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nisi` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nisi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cosi` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `Seg.0` | `float` | `1.0` | Pre-exponential constant for Segregation |
 | `Seg.E` | `float` | `0.0` | Activation energy for Segregation |
 | `Trn.0` | `float` | `1.0` | Pre-exponential constant for transport cm/s |
@@ -191,6 +215,12 @@ Configure beryllium diffusion and segregation parameters.
 | `titanium` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `tisi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `molybdenum` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cobalt` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cosi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nickel` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nisi` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nisi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cosi` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `mater` | `switch` | `2` | second material switch for segregation coefficients |
 | `/silicon` _(in `mater`)_ | `boolean` | — | Boolean option under `mater`. |
 | `/oxide` _(in `mater`)_ | `boolean` | — | Boolean option under `mater`. |
@@ -202,6 +232,12 @@ Configure beryllium diffusion and segregation parameters.
 | `/titanium` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `/tisi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `/molybdenum` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cobalt` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cosi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nickel` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nisi` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nisi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cosi` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `Seg.0` | `float` | `1.0` | Pre-exponential constant for Segregation |
 | `Seg.E` | `float` | `0.0` | Activation energy for Segregation |
 | `Trn.0` | `float` | `1.0` | Pre-exponential constant for transport cm/s |
@@ -260,6 +296,12 @@ Configure boron diffusivity, clustering, segregation, activation kinetics, and p
 | `titanium` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `tisi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `molybdenum` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cobalt` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cosi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nickel` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nisi` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nisi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cosi` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `mater` | `switch` | `2` | second material switch for segregation coefficients |
 | `/silicon` _(in `mater`)_ | `boolean` | — | Boolean option under `mater`. |
 | `/oxide` _(in `mater`)_ | `boolean` | — | Boolean option under `mater`. |
@@ -271,6 +313,12 @@ Configure boron diffusivity, clustering, segregation, activation kinetics, and p
 | `/titanium` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `/tisi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `/molybdenum` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cobalt` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cosi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nickel` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nisi` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nisi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cosi` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `Seg.0` | `float` | `1.0` | Pre-exponential constant for Segregation |
 | `Seg.E` | `float` | `0.0` | Activation energy for Segregation |
 | `Trn.0` | `float` | `1.0` | Pre-exponential constant for transport cm/s |
@@ -324,6 +372,12 @@ Configure carbon diffusion parameters.
 | `titanium` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `tisi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `molybdenum` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cobalt` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cosi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nickel` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nisi` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nisi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cosi` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `mater` | `switch` | `2` | second material switch for segregation coefficients |
 | `/silicon` _(in `mater`)_ | `boolean` | — | Boolean option under `mater`. |
 | `/oxide` _(in `mater`)_ | `boolean` | — | Boolean option under `mater`. |
@@ -335,6 +389,12 @@ Configure carbon diffusion parameters.
 | `/titanium` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `/tisi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `/molybdenum` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cobalt` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cosi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nickel` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nisi` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nisi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cosi` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `Seg.0` | `float` | `1.0` | Pre-exponential constant for Segregation |
 | `Seg.E` | `float` | `0.0` | Activation energy for Segregation |
 | `Trn.0` | `float` | `1.0` | Pre-exponential constant for transport cm/s |
@@ -365,6 +425,12 @@ Configure cesium diffusion parameters.
 | `titanium` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `tisi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `molybdenum` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cobalt` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cosi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nickel` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nisi` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nisi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cosi` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `mater` | `switch` | `2` | second material switch for segregation coefficients |
 | `/silicon` _(in `mater`)_ | `boolean` | — | Boolean option under `mater`. |
 | `/oxide` _(in `mater`)_ | `boolean` | — | Boolean option under `mater`. |
@@ -376,6 +442,12 @@ Configure cesium diffusion parameters.
 | `/titanium` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `/tisi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `/molybdenum` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cobalt` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cosi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nickel` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nisi` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nisi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cosi` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `Seg.0` | `float` | `1.0` | Pre-exponential constant for Segregation |
 | `Seg.E` | `float` | `0.0` | Activation energy for Segregation |
 | `Trn.0` | `float` | `1.0` | Pre-exponential constant for transport cm/s |
@@ -422,6 +494,12 @@ Deposit a conformal or planar material layer onto the top surface of the structu
 | `titanium` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `tisi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `molybdenum` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cobalt` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cosi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nickel` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nisi` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nisi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cosi` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `impurity` | `switch` | `1` | impurity type of doping in material, if any |
 | `none` _(in `impurity`)_ | `boolean` | — | Boolean option under `impurity`. |
 | `arsenic` _(in `impurity`)_ | `boolean` | — | Select arsenic impurity. |
@@ -564,6 +642,12 @@ Remove material isotropically, directionally, by polygon, CMP, or all of a mater
 | `titanium` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `tisi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `molybdenum` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cobalt` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cosi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nickel` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nisi` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nisi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cosi` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `spacing` | `float` | `-999.0` | Float parameter `spacing`. |
 | `type_etch` | `switch` | `1` | type of etch input |
 | `left` _(in `type_etch`)_ | `boolean` | — | etch left of the p1,p2 line |
@@ -632,6 +716,12 @@ this card allows definitions of the generic impurity constants when these change
 | `titanium` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `tisi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `molybdenum` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cobalt` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cosi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nickel` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nisi` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nisi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cosi` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `mater` | `switch` | `2` | second material switch for segregation coefficients |
 | `/silicon` _(in `mater`)_ | `boolean` | — | Boolean option under `mater`. |
 | `/oxide` _(in `mater`)_ | `boolean` | — | Boolean option under `mater`. |
@@ -643,6 +733,12 @@ this card allows definitions of the generic impurity constants when these change
 | `/titanium` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `/tisi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `/molybdenum` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cobalt` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cosi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nickel` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nisi` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nisi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cosi` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `Seg.0` | `float` | `1.0` | Pre-exponential constant for Segregation |
 | `Seg.E` | `float` | `0.0` | Activation energy for Segregation |
 | `Trn.0` | `float` | `1.0` | Pre-exponential constant for transport cm/s |
@@ -680,6 +776,12 @@ Configure germanium diffusion parameters.
 | `titanium` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `tisi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `molybdenum` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cobalt` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cosi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nickel` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nisi` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nisi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cosi` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `mater` | `switch` | `2` | second material switch for segregation coefficients |
 | `/silicon` _(in `mater`)_ | `boolean` | — | Boolean option under `mater`. |
 | `/oxide` _(in `mater`)_ | `boolean` | — | Boolean option under `mater`. |
@@ -691,6 +793,12 @@ Configure germanium diffusion parameters.
 | `/titanium` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `/tisi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `/molybdenum` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cobalt` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cosi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nickel` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nisi` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nisi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cosi` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `Seg.0` | `float` | `1.0` | Pre-exponential constant for Segregation |
 | `Seg.E` | `float` | `0.0` | Activation energy for Segregation |
 | `Trn.0` | `float` | `1.0` | Pre-exponential constant for transport cm/s |
@@ -720,6 +828,12 @@ Configure gold diffusion and trap parameters.
 | `titanium` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `tisi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `molybdenum` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cobalt` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cosi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nickel` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nisi` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nisi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cosi` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `mater` | `switch` | `2` | second material switch for segregation coefficients |
 | `/silicon` _(in `mater`)_ | `boolean` | — | Boolean option under `mater`. |
 | `/oxide` _(in `mater`)_ | `boolean` | — | Boolean option under `mater`. |
@@ -731,6 +845,12 @@ Configure gold diffusion and trap parameters.
 | `/titanium` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `/tisi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `/molybdenum` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cobalt` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cosi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nickel` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nisi` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nisi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cosi` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `Seg.0` | `float` | `1.0` | Pre-exponential constant for Segregation |
 | `Seg.E` | `float` | `0.0` | Activation energy for Segregation |
 | `Trn.0` | `float` | `1.0` | Pre-exponential constant for transport cm/s |
@@ -852,6 +972,12 @@ Configure silicon self-interstitial diffusion, recombination, and {311} cluster 
 | `titanium` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `tisi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `molybdenum` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cobalt` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cosi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nickel` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nisi` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nisi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cosi` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `D.0` | `float` | `1e-9` | cm2 / sec diffusion preexponential |
 | `D.E` | `float` | `0.0` | eV - diffusion activation energy |
 | `Kr.0` | `float` | `2.5e-17` | cm3 / sec preexponential for I-V recombination |
@@ -906,6 +1032,12 @@ Configure silicon self-interstitial diffusion, recombination, and {311} cluster 
 | `/titanium` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `/tisi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `/molybdenum` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cobalt` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cosi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nickel` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nisi` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nisi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cosi` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `time.inj` | `boolean` | — | model choices for interface kinetics |
 | `growth.inj` | `boolean` | — | Boolean parameter `growth.inj`. |
 | `recomb` | `boolean` | — | Boolean parameter `recomb`. |
@@ -963,6 +1095,12 @@ Configure implanted silicon damage/interstitial parameters.
 | `titanium` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `tisi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `molybdenum` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cobalt` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cosi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nickel` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nisi` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nisi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cosi` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `mater` | `switch` | `2` | second material switch for segregation coefficients |
 | `/silicon` _(in `mater`)_ | `boolean` | — | Boolean option under `mater`. |
 | `/oxide` _(in `mater`)_ | `boolean` | — | Boolean option under `mater`. |
@@ -974,6 +1112,12 @@ Configure implanted silicon damage/interstitial parameters.
 | `/titanium` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `/tisi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `/molybdenum` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cobalt` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cosi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nickel` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nisi` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nisi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cosi` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `Seg.0` | `float` | `1.0` | Pre-exponential constant for Segregation |
 | `Seg.E` | `float` | `0.0` | Activation energy for Segregation |
 | `Trn.0` | `float` | `1.0` | Pre-exponential constant for transport cm/s |
@@ -1025,6 +1169,12 @@ Configure magnesium diffusion and segregation parameters.
 | `titanium` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `tisi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `molybdenum` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cobalt` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cosi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nickel` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nisi` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nisi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cosi` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `mater` | `switch` | `2` | second material switch for segregation coefficients |
 | `/silicon` _(in `mater`)_ | `boolean` | — | Boolean option under `mater`. |
 | `/oxide` _(in `mater`)_ | `boolean` | — | Boolean option under `mater`. |
@@ -1036,6 +1186,12 @@ Configure magnesium diffusion and segregation parameters.
 | `/titanium` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `/tisi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `/molybdenum` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cobalt` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cosi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nickel` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nisi` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nisi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cosi` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `Seg.0` | `float` | `1.0` | Pre-exponential constant for Segregation |
 | `Seg.E` | `float` | `0.0` | Activation energy for Segregation |
 | `Trn.0` | `float` | `1.0` | Pre-exponential constant for transport cm/s |
@@ -1068,6 +1224,12 @@ Set generic material properties.
 | `titanium` _(in `which`)_ `NEW` | `boolean` | — | Boolean option under `which`. |
 | `tisi2` _(in `which`)_ `NEW` | `boolean` | — | Boolean option under `which`. |
 | `molybdenum` _(in `which`)_ `NEW` | `boolean` | — | Boolean option under `which`. |
+| `cobalt` _(in `which`)_ `NEW` | `boolean` | — | Boolean option under `which`. |
+| `cosi2` _(in `which`)_ `NEW` | `boolean` | — | Boolean option under `which`. |
+| `nickel` _(in `which`)_ `NEW` | `boolean` | — | Boolean option under `which`. |
+| `nisi` _(in `which`)_ `NEW` | `boolean` | — | Boolean option under `which`. |
+| `nisi2` _(in `which`)_ `NEW` | `boolean` | — | Boolean option under `which`. |
+| `cosi` _(in `which`)_ `NEW` | `boolean` | — | Boolean option under `which`. |
 | `w2` | `switch` | `1` | if oxide, one of wet/dry should be specified for viscosity |
 | `wet` _(in `w2`)_ | `boolean` | — | Boolean option under `w2`. |
 | `dry` _(in `w2`)_ | `boolean` | — | Boolean option under `w2`. |
@@ -1229,6 +1391,12 @@ Set silicon dioxide growth, viscosity, and stress parameters.
 | `titanium` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `tisi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `molybdenum` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cobalt` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cosi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nickel` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nisi` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nisi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cosi` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `mater` | `switch` | `1` | second material switch for segregation/surface coefficients |
 | `/silicon` _(in `mater`)_ | `boolean` | — | Boolean option under `mater`. |
 | `/oxide` _(in `mater`)_ | `boolean` | — | Boolean option under `mater`. |
@@ -1240,6 +1408,12 @@ Set silicon dioxide growth, viscosity, and stress parameters.
 | `/titanium` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `/tisi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `/molybdenum` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cobalt` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cosi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nickel` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nisi` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nisi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cosi` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `l.break` | `float` | — | B/A breakpoint - degrees Celsius |
 | `lin.l.0` | `float` | — | B/A prefactor at low T - microns/minute |
 | `lin.l.e` | `float` | — | B/A energy    at low T - eV |
@@ -1363,6 +1537,12 @@ Configure phosphorus diffusivity, clustering, segregation, activation kinetics, 
 | `titanium` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `tisi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `molybdenum` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cobalt` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cosi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nickel` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nisi` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nisi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cosi` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `mater` | `switch` | `2` | second material switch for segregation coefficients |
 | `/silicon` _(in `mater`)_ | `boolean` | — | Boolean option under `mater`. |
 | `/oxide` _(in `mater`)_ | `boolean` | — | Boolean option under `mater`. |
@@ -1374,6 +1554,12 @@ Configure phosphorus diffusivity, clustering, segregation, activation kinetics, 
 | `/titanium` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `/tisi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `/molybdenum` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cobalt` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cosi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nickel` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nisi` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nisi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cosi` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `Seg.0` | `float` | `1.0` | Pre-exponential constant for Segregation |
 | `Seg.E` | `float` | `0.0` | Activation energy for Segregation |
 | `Trn.0` | `float` | `1.0` | Pre-exponential constant for transport cm/s |
@@ -1417,6 +1603,12 @@ Plot a 1D cross-section of the selected quantity.
 | `titanium` _(in `mat1`)_ `NEW` | `boolean` | — | Boolean option under `mat1`. |
 | `tisi2` _(in `mat1`)_ `NEW` | `boolean` | — | Boolean option under `mat1`. |
 | `molybdenum` _(in `mat1`)_ `NEW` | `boolean` | — | Boolean option under `mat1`. |
+| `cobalt` _(in `mat1`)_ `NEW` | `boolean` | — | Boolean option under `mat1`. |
+| `cosi2` _(in `mat1`)_ `NEW` | `boolean` | — | Boolean option under `mat1`. |
+| `nickel` _(in `mat1`)_ `NEW` | `boolean` | — | Boolean option under `mat1`. |
+| `nisi` _(in `mat1`)_ `NEW` | `boolean` | — | Boolean option under `mat1`. |
+| `nisi2` _(in `mat1`)_ `NEW` | `boolean` | — | Boolean option under `mat1`. |
+| `cosi` _(in `mat1`)_ `NEW` | `boolean` | — | Boolean option under `mat1`. |
 | `mat2` | `switch` | `1` | use mat1 /mat2 |
 | `/notselected` _(in `mat2`)_ | `boolean` | — | Boolean option under `mat2`. |
 | `/reflect` _(in `mat2`)_ | `boolean` | — | Boolean option under `mat2`. |
@@ -1434,6 +1626,12 @@ Plot a 1D cross-section of the selected quantity.
 | `/titanium` _(in `mat2`)_ `NEW` | `boolean` | — | Boolean option under `mat2`. |
 | `/tisi2` _(in `mat2`)_ `NEW` | `boolean` | — | Boolean option under `mat2`. |
 | `/molybdenum` _(in `mat2`)_ `NEW` | `boolean` | — | Boolean option under `mat2`. |
+| `/cobalt` _(in `mat2`)_ `NEW` | `boolean` | — | Boolean option under `mat2`. |
+| `/cosi2` _(in `mat2`)_ `NEW` | `boolean` | — | Boolean option under `mat2`. |
+| `/nickel` _(in `mat2`)_ `NEW` | `boolean` | — | Boolean option under `mat2`. |
+| `/nisi` _(in `mat2`)_ `NEW` | `boolean` | — | Boolean option under `mat2`. |
+| `/nisi2` _(in `mat2`)_ `NEW` | `boolean` | — | Boolean option under `mat2`. |
+| `/cosi` _(in `mat2`)_ `NEW` | `boolean` | — | Boolean option under `mat2`. |
 | `/code` | `integer` | — | boundaries that are none of the above |
 | `arclength` | `boolean` | `f` | use arclength for interface x coordinate |
 
@@ -1558,6 +1756,12 @@ Define a rectangular material region bounded by tagged mesh lines.
 | `titanium` _(in `mater`)_ `NEW` | `boolean` | `f` | Boolean option under `mater`. |
 | `tisi2` _(in `mater`)_ `NEW` | `boolean` | `f` | Boolean option under `mater`. |
 | `molybdenum` _(in `mater`)_ `NEW` | `boolean` | `f` | Boolean option under `mater`. |
+| `cobalt` _(in `mater`)_ `NEW` | `boolean` | `f` | Boolean option under `mater`. |
+| `cosi2` _(in `mater`)_ `NEW` | `boolean` | `f` | Boolean option under `mater`. |
+| `nickel` _(in `mater`)_ `NEW` | `boolean` | `f` | Boolean option under `mater`. |
+| `nisi` _(in `mater`)_ `NEW` | `boolean` | `f` | Boolean option under `mater`. |
+| `nisi2` _(in `mater`)_ `NEW` | `boolean` | `f` | Boolean option under `mater`. |
+| `cosi` _(in `mater`)_ `NEW` | `boolean` | `f` | Boolean option under `mater`. |
 
 ## `regrid`
 
@@ -1631,6 +1835,12 @@ Configure selenium diffusion and segregation parameters.
 | `titanium` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `tisi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `molybdenum` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cobalt` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cosi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nickel` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nisi` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nisi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cosi` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `mater` | `switch` | `2` | second material switch for segregation coefficients |
 | `/silicon` _(in `mater`)_ | `boolean` | — | Boolean option under `mater`. |
 | `/oxide` _(in `mater`)_ | `boolean` | — | Boolean option under `mater`. |
@@ -1642,6 +1852,12 @@ Configure selenium diffusion and segregation parameters.
 | `/titanium` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `/tisi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `/molybdenum` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cobalt` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cosi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nickel` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nisi` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nisi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cosi` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `Seg.0` | `float` | `1.0` | Pre-exponential constant for Segregation |
 | `Seg.E` | `float` | `0.0` | Activation energy for Segregation |
 | `Trn.0` | `float` | `1.0` | Pre-exponential constant for transport cm/s |
@@ -1747,6 +1963,12 @@ Configure tin diffusion parameters.
 | `titanium` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `tisi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `molybdenum` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cobalt` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cosi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nickel` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nisi` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nisi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cosi` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `mater` | `switch` | `2` | second material switch for segregation coefficients |
 | `/silicon` _(in `mater`)_ | `boolean` | — | Boolean option under `mater`. |
 | `/oxide` _(in `mater`)_ | `boolean` | — | Boolean option under `mater`. |
@@ -1758,6 +1980,12 @@ Configure tin diffusion parameters.
 | `/titanium` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `/tisi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `/molybdenum` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cobalt` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cosi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nickel` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nisi` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nisi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cosi` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `Seg.0` | `float` | `1.0` | Pre-exponential constant for Segregation |
 | `Seg.E` | `float` | `0.0` | Activation energy for Segregation |
 | `Trn.0` | `float` | `1.0` | Pre-exponential constant for transport cm/s |
@@ -1785,6 +2013,12 @@ Configure point-defect trap parameters.
 | `titanium` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `tisi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `molybdenum` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cobalt` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cosi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nickel` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nisi` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nisi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cosi` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `enable` | `boolean` | — | Boolean parameter `enable`. |
 | `total` | `float` | — | total trap concentration |
 | `frac.0` | `float` | — | fraction at equilibrium filled |
@@ -1809,6 +2043,12 @@ Configure silicon vacancy diffusion, equilibrium concentration, and recombinatio
 | `titanium` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `tisi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `molybdenum` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cobalt` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cosi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nickel` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nisi` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nisi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cosi` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `D.0` | `float` | `1e-9` | cm2 / sec diffusion preexponential |
 | `D.E` | `float` | `0.0` | eV - diffusion activation energy |
 | `Kr.0` | `float` | `2.5e-17` | cm3 / sec preexponential for I-V recombination |
@@ -1863,6 +2103,12 @@ Configure silicon vacancy diffusion, equilibrium concentration, and recombinatio
 | `/titanium` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `/tisi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `/molybdenum` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cobalt` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cosi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nickel` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nisi` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nisi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cosi` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `time.inj` | `boolean` | — | model choices for interface kinetics |
 | `growth.inj` | `boolean` | — | Boolean parameter `growth.inj`. |
 | `recomb` | `boolean` | — | Boolean parameter `recomb`. |
@@ -1920,6 +2166,12 @@ Configure zinc diffusion parameters.
 | `titanium` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `tisi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `molybdenum` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cobalt` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cosi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nickel` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nisi` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `nisi2` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
+| `cosi` _(in `material`)_ `NEW` | `boolean` | — | Boolean option under `material`. |
 | `mater` | `switch` | `2` | second material switch for segregation coefficients |
 | `/silicon` _(in `mater`)_ | `boolean` | — | Boolean option under `mater`. |
 | `/oxide` _(in `mater`)_ | `boolean` | — | Boolean option under `mater`. |
@@ -1931,6 +2183,12 @@ Configure zinc diffusion parameters.
 | `/titanium` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `/tisi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `/molybdenum` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cobalt` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cosi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nickel` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nisi` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/nisi2` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
+| `/cosi` _(in `mater`)_ `NEW` | `boolean` | — | Boolean option under `mater`. |
 | `Seg.0` | `float` | `1.0` | Pre-exponential constant for Segregation |
 | `Seg.E` | `float` | `0.0` | Activation energy for Segregation |
 | `Trn.0` | `float` | `1.0` | Pre-exponential constant for transport cm/s |

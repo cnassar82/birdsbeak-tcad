@@ -26,9 +26,16 @@ SUPREM_MATERIAL_TO_TIF = {
     5: "Ox",      # OxNi (oxynitride): exported as Ox; contact_export sets its permittivity PMI
     6: "Elec",
     9: "Elec",    # Ti (normally stripped before export)
-    10: "Elec",   # TiSi2: merged into the Al / poly electrode it touches (workbench/contact_export.py)
+    10: "Elec",   # TiSi2: merged into the Al / poly electrode it touches (or "TiSi2" with silicide_resistive=on)
     11: "Elec",   # Mo gate metal
+    12: "Elec",   # Co (normally stripped before export)
+    13: "Elec",   # CoSi2 (or "CoSi2" with silicide_resistive=on)
+    14: "Elec",   # Ni (normally stripped before export)
+    15: "Elec",   # NiSi (or "NiSi" with silicide_resistive=on)
+    16: "Elec",   # NiSi2 (or "NiSi2" with silicide_resistive=on)
+    17: "Elec",   # CoSi (or "CoSi" with silicide_resistive=on)
 }
+SILICIDE_TIF_MATERIALS = {10: "TiSi2", 13: "CoSi2", 15: "NiSi", 16: "NiSi2", 17: "CoSi"}
 
 # Match suprem4/src/include/impurity.h: 7/8 are holes/X velocity,
 # 24/25 are grain size/tracer, not aluminum/nitrogen dopants.
@@ -95,7 +102,11 @@ class ContactSpec:
 
     @property
     def genius_type(self) -> str:
-        return "GateContact" if self.kind == "gate" else "OhmicContact"
+        if self.kind == "gate":
+            return "GateContact"
+        if self.kind == "schottky":
+            return "SchottkyContact"
+        return "OhmicContact"
 
 
 def parse_suprem(path: Path, auto_name_electrodes: bool = True):

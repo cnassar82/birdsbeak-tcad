@@ -81,7 +81,7 @@ MESH_OUT="$(mktemp -d)"   # output folders of the mesh checks
 trap 'rm -rf "$MESH_OUT"' EXIT
 if part suprem; then
 step "2a. SUPREM-IV fast physics regressions"
-for t in run_diffuse_ramp run_poly_oxidation run_compress_locos_poly run_max_points run_damage_only_implant run_predep_solid run_tensor_columns run_masking_oxide_implant run_isotropic_etch run_input_errors run_damage_pisces; do
+for t in run_diffuse_ramp run_poly_oxidation run_compress_locos_poly run_max_points run_damage_only_implant run_predep_solid run_tensor_columns run_masking_oxide_implant run_isotropic_etch run_input_errors run_damage_pisces run_silicide_cosi2_nisi2; do
     echo "  run  suprem4/tests/$t.py"
     "$PY" "$ROOT/suprem4/tests/$t.py" --binary "$SUPREM_BIN"
 done
@@ -165,6 +165,8 @@ echo "  run  suprem4/tests/test_genius_surface_distance.py (distance to the sili
 BIRDSBEAK_PREFIX="$PREFIX" "$PY" "$ROOT/suprem4/tests/test_genius_surface_distance.py"
 echo "  run  suprem4/tests/test_genius_stress.py (mechanical stress)"
 BIRDSBEAK_PREFIX="$PREFIX" "$PY" "$ROOT/suprem4/tests/test_genius_stress.py"
+echo "  run  suprem4/tests/test_genius_silicides.py (CoSi2/NiSi/NiSi2 resistive & Schottky)"
+BIRDSBEAK_PREFIX="$PREFIX" "$PY" "$ROOT/suprem4/tests/test_genius_silicides.py"
 
 fi
 

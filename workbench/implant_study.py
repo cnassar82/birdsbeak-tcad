@@ -14,7 +14,7 @@ from tempfile import TemporaryDirectory
 
 from collections import namedtuple
 from deck_report import REPORT_FILES
-from contact_export import CONDUCTORS, DeviceModels, build_edges, export_device
+from contact_export import CONDUCTORS, SILICIDES, DeviceModels, active_conductors, build_edges, export_device
 import device_deck
 import tcad_paths
 from electrical import BIPOLAR, DIODE, MEASUREMENTS, PREFIX, classical_start, measurement_cards, quantum_start
@@ -225,7 +225,7 @@ def resolve_contacts(nodes, triangles, regions, recipe, labels=None, conductors=
         if item["target"] == "backside":
             # the exposed silicon at the bottom of the mesh (the wafer backside): a body contact that
             # fits every device of a mask deck, whatever its cut length
-            spec = ContactSpec(item["name"], "ohmic", "boundary", work_function=float(item.get("work_function", 0)))
+            spec = ContactSpec(item["name"], item["kind"], "boundary", work_function=float(item.get("work_function", 0)))
             spec.edges = find_body_edges(nodes, regions, owners, numbers, 1e-6)
             if not spec.edges:
                 raise ValueError(f"Contact {spec.name}: no exposed silicon at the bottom of the mesh.")
@@ -254,34 +254,36 @@ def resolve_contacts(nodes, triangles, regions, recipe, labels=None, conductors=
                         result.append(ContactSpec(item["name"], "gate", "boundary", edges=ins_edges, work_function=wf))
                         continue
                 raise ValueError(f"Contact {item['name']} (Label=top): no top gate conductor or gate insulator found.")
-            # ohmic top contact: explicit material, else top conductor touching Si, else exposed top Si edges
+            # ohmic / schottky top contact: explicit material, else top conductor touching Si (or via resistive silicide), else exposed top Si edges
+            top_kind = item["kind"]
             if wanted_mat is not None:
                 cands = [r.idx for r in regions.values() if r.mat_id == int(wanted_mat) and r.idx in extents]
                 if not cands:
                     raise ValueError(f"Contact {item['name']} (Label=top): no region of material {wanted_mat} found.")
                 top_reg = min(cands, key=lambda idx: extents[idx][2])
-                result.append(ContactSpec(item["name"], "ohmic", "region", region=top_reg, work_function=wf))
+                result.append(ContactSpec(item["name"], top_kind, "region", region=top_reg, work_function=wf))
                 continue
             si_ids = {r.idx for r in regions.values() if r.mat_id == 3}
+            sil_ids = {r.idx for r in regions.values() if r.mat_id in SILICIDES and r.mat_id not in conductors}
             touching_cond = {
                 other for shared in owners.values()
-                if shared & si_ids
+                if shared & (si_ids | sil_ids)
                 for other in shared
-                if other not in si_ids and regions[other].mat_id in conductors
+                if other not in (si_ids | sil_ids) and regions[other].mat_id in conductors
             }
             if touching_cond:
-                # pick the topmost conductor connected to silicon (e.g. metal/silicide on top of S/D or emitter)
+                # pick the topmost conductor connected to silicon (or resistive silicide on silicon)
                 top_reg = min(touching_cond, key=lambda idx: extents[idx][2])
-                result.append(ContactSpec(item["name"], "ohmic", "region", region=top_reg, work_function=wf))
+                result.append(ContactSpec(item["name"], top_kind, "region", region=top_reg, work_function=wf))
                 continue
             top_si = find_top_edges(nodes, regions, owners, numbers, {3}, 1e-6)
             if top_si:
-                result.append(ContactSpec(item["name"], "ohmic", "boundary", edges=top_si, work_function=wf))
+                result.append(ContactSpec(item["name"], top_kind, "boundary", edges=top_si, work_function=wf))
                 continue
             if 4 not in conductors:
                 top_poly = find_top_edges(nodes, regions, owners, numbers, {4}, 1e-6)
                 if top_poly:
-                    result.append(ContactSpec(item["name"], "ohmic", "boundary", edges=top_poly, work_function=wf))
+                    result.append(ContactSpec(item["name"], top_kind, "boundary", edges=top_poly, work_function=wf))
                     continue
             raise ValueError(
                 f"Contact {item['name']} (Label=top): no exposed silicon or conductor touching silicon at the top "
@@ -650,7 +652,7 @@ def device_export(project, current, values, spec=None):
     mesh = parse_suprem(checkpoint, auto_name_electrodes=False)
     labels = (json.loads((current / MASKS).read_text(encoding="utf-8")).get("labels")
               if (current / MASKS).is_file() else None)
-    conductors = CONDUCTORS - {4} if spec.models is not None and spec.models.poly_depletion else CONDUCTORS
+    conductors = active_conductors(spec.models)
     contacts = resolve_contacts(*mesh[:3], spec.contact_map, labels, conductors, codes=mesh[3], rows=mesh[4])
     if spec.gate_wf is not None:
         for contact in contacts:
