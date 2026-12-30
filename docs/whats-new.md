@@ -4,12 +4,25 @@ This page records notable changes in each release of Bird's Beak TCAD, including
 
 ## Bird's Beak TCAD v0.5
 
-A documentation, validation-report, and website polish release aligning the manual, plots, and shipped benchmark reports with the v0.48–v0.49 simulator updates.
+Released on 30 December 2026.
 
+!!! warning "Upgrade with a full installation"
+    Run `./install.sh`, not `./install.sh --update`. Both SUPREM-IV (`epitaxy`) and Genius (fast DDML1 assembly) changed in v0.5, while `--update` keeps the previously compiled simulators. Your projects and settings remain intact. With Docker, pulling the new image is sufficient.
+
+- **4× to 6× faster Genius 2D electrical sweeps** with the same currents and extracted threshold voltages (matching v0.49 to solver rounding). Table-driven DDML1 semiconductor assembly, split node/edge IALM mobility, modified-Newton Jacobian reuse, and deferred nodal mobility evaluation cut full transfer + output sweep times dramatically:
+
+    | 2D device sweep (transfer + output) | v0.49 | v0.5 |
+    |---|---|---|
+    | RIT Sub-CMOS NMOS, 2 µm (1 core) | 571 s | 93 s |
+    | RIT Sub-CMOS NMOS, 2 µm (4 MPI ranks) | 191 s | 38 s |
+    | UCB CMOS161 NMOS + PMOS, 2 µm (4 MPI ranks) | 1366 s | 334 s |
+
+    Set `GENIUS_ASSEMBLY=legacy` to compare against the previous assembly path, or `GENIUS_ASSEMBLY=check` to cross-check both paths on every solve ([Settings](reference/settings.md#solver-and-transfer-regression-switches)).
 - **Native 1D/2D `epitaxy` card in SUPREM-IV:** Added `epitaxy` to SUPREM-IV for blanket single-crystal silicon growth with in-situ doping, interleaved growth and diffusion (`time`, `temp`, `steps`, temperature ramps via `t.final`/`t.rate`, `rate`, `divisions`, `dy`), and gas-phase surface equilibrium matching Athena, TSUPREM-4, and `process3d` blanket syntax ([Process Modeling](process-modeling.md#epitaxy)).
 - **New manual chapter, [Choosing Process Models](model-selection.md):** Side-by-side practitioner guide comparing all ion implantation (`gauss`, `pearson`, `dualpearson`, `montecarlo`), diffusion (`fermi`, `steady`, `two.dim`, `full.cpl`, experimental `five.stream`), and oxidation (`erfc`, `vertical`, `compress`, `viscous`, experimental `eta`) models, their physical assumptions, runtime trade-offs, and selection rules.
-- **Manual accuracy and completeness pass:** Documented Monte Carlo BCA implantation (`montecarlo`) in [Process Modeling](process-modeling.md) and the [Command Reference](reference/commands.md); expanded [Structure Viewer](viewer.md) to cover 3D WebGL2 views, vector overlays, and SRP overlays; completed `test diode`, `quantum`, and `bbt` entries in [Device Simulation](device-simulation.md); removed retired Tk workbench references; reorganized [Example Flows](examples.md) into Supported and Unsupported tiers with all 13 shipped flows documented; updated [Getting Started](getting-started.md) to walk through a supported example; and added solver comparison switches and `BIRDSBEAK_` variables to [Settings](reference/settings.md).
-- **Refreshed website, figures, and reports on the v0.49/v0.5 solver:** Re-ran **UCB CMOS161** (with gate $C$–$V$ extended to `4 V` to match Fig. 10) and **UCB CMOS180** end to end through Wafer Fab (`0` errors), rebuilt their shipped HTML reports, regenerated all website plots and screenshots in a unified style via `pages/tools/make_website_plots.py`, and revised the website copy for clarity.
+- **Manual accuracy and completeness pass:** Documented Monte Carlo BCA implantation (`montecarlo`) and `epitaxy` in [Process Modeling](process-modeling.md) and the [Command Reference](reference/commands.md); expanded [Structure Viewer](viewer.md) to cover 3D WebGL2 views, vector overlays, and SRP overlays; completed `test diode`, `quantum`, and `bbt` entries in [Device Simulation](device-simulation.md); removed retired Tk workbench references; reorganized [Example Flows](examples.md) into Supported and Unsupported tiers with all 13 shipped flows documented; updated [Getting Started](getting-started.md) to walk through a supported example; and added solver comparison switches and `BIRDSBEAK_` variables to [Settings](reference/settings.md).
+- **Refreshed website, figures, and reports on the v0.5 solver:** Re-ran **UCB CMOS161** (with gate $C$–$V$ extended to `4 V` to match Fig. 10) and **UCB CMOS180** end to end through Wafer Fab (`0` errors), rebuilt their shipped HTML reports, added the **RIT Sub-CMOS 2014** `L = 2 µm` NMOS benchmark plots to the website, regenerated all website plots and screenshots in a unified style via `pages/tools/make_website_plots.py`, and revised the website copy for clarity.
+- **Docker image:** Starting with v0.5, images are published solely under `ghcr.io/cnassar82/birdsbeak-tcad` (retiring the legacy `open_tcad` alias after v0.49).
 
 ## Bird's Beak TCAD v0.49
 

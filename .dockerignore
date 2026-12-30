@@ -6,6 +6,9 @@
 __pycache__/
 *.pyc
 *.pyo
+*.o
+*.a
+*.so
 **/node_modules/
 ParaView-*
 *.tar.gz
@@ -18,7 +21,16 @@ pages/
 site/
 decks/*/results/
 decks/*/variants/
+decks/validation/
+docs/*-manual.pdf
 suprem4/build/
+suprem4/bin/
+suprem4/src/suprem4
+suprem4/src/keyread/keyread
+suprem4/experiments/
+suprem4/srim_data/
+Genius-TCAD-Open/home/
+Genius-TCAD-Open/bin/genius.LINUX
 Genius-TCAD-Open/build/default/
 Genius-TCAD-Open/build/install/
 Genius-TCAD-Open/build/__pycache__/

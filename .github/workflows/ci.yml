@@ -163,10 +163,8 @@ jobs:
       - id: meta
         uses: docker/metadata-action@v6
         with:
-          # open_tcad: the image's name up to v0.46, still published for the launchers from then (until v0.49)
           images: |
             ghcr.io/${{ github.repository }}
-            ghcr.io/${{ github.repository_owner }}/open_tcad
           tags: |
             type=ref,event=branch
             type=ref,event=tag

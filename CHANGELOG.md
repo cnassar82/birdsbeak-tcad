@@ -2,19 +2,27 @@
 
 All notable changes in Bird's Beak TCAD (Open TCAD up to v0.46) relative to upstream **SUPREM-IV.GS (9433)** and **Genius Open-Source Edition (1.7.4)**.
 
-## [0.5.0] — 2026-12-28
+## [0.5.0] — 2026-12-30
 
-Polish and consistency release aligning the manual, website, plots, and benchmark reports with the v0.48–v0.49 simulator updates.
+Major Genius DDML1 solver speedup (4–6× faster 2D sweeps), native SUPREM-IV `epitaxy`, and full manual, website, and benchmark alignment with the v0.48–v0.5 simulator updates.
 
+**Updating from v0.49 or earlier needs the full `./install.sh`, not `./install.sh --update`:** both SUPREM-IV (`epitaxy`) and Genius (fast DDML1 assembly) changed, and `--update` keeps the installed simulators. With Docker, pulling the new image is enough.
+
+- **Genius DDML1 is 4 to 6 times as fast on full 2D sweeps, with the same currents:**
+  - Wall-clock time of full transfer + output sweeps against v0.49: RIT Sub-CMOS NMOS (`L = 2 µm`) 93 s in place of 571 s on 1 core (6.1×) and 38 s in place of 191 s on 4 MPI ranks (5.0×); UCB CMOS161 `L = 2 µm` NMOS + PMOS 334 s in place of 1366 s on 4 MPI ranks (4.1×). Currents and extracted $V_T$ agree with the legacy assembly to solver rounding.
+  - Table-driven semiconductor assembly (`ddm1_semiconductor_fast.cc`) replacing virtual per-element AD calls on the interior DDML1 mesh, IALM node/edge mobility split, modified-Newton Jacobian reuse with automatic retry on divergence (`ddm_solver.cc`), and deferred nodal mobility evaluation (`Mob_Evaluation()` only on output).
+  - For comparison and debugging, `GENIUS_ASSEMBLY=legacy` restores the original per-element assembly and `GENIUS_ASSEMBLY=check` compares both paths on every assembly call. Tests: `suprem4/tests/test_genius_assembly.py`. Measurements and details: `suprem4/doc/genius_speed_20261230.md`.
+- **Native 1D/2D `epitaxy` card in SUPREM-IV:** Blanket single-crystal silicon growth with in-situ doping, interleaved growth and diffusion (`time`, `temp`, `steps`, temperature ramps via `t.final`/`t.rate`, `rate`, `divisions`, `dy`), and gas-phase surface equilibrium matching Athena, TSUPREM-4, and `process3d` blanket syntax (`suprem4/tests/run_epitaxy.py`).
 - **New manual chapter — `docs/model-selection.md` (*Choosing Process Models*):** High-level guide explaining the conceptual differences, physical assumptions, speed/accuracy trade-offs, and selection rules across all ion implantation (`gauss`, `pearson`, `dualpearson`, `montecarlo`), diffusion (`fermi`, `steady`, `two.dim`, `full.cpl`, experimental `five.stream`), and oxidation (`erfc`, `vertical`, `compress`, `viscous`, experimental `eta`) models.
 - **Manual polish & accuracy updates:**
-  - Documented Monte Carlo BCA ion implantation (`montecarlo`) in `docs/process-modeling.md` and `docs/reference/commands.md` (`gen_command_ref.py`), and clarified built-in `modelrc` defaults vs. the older `calibrated_2026.mod` snapshot.
+  - Documented Monte Carlo BCA ion implantation (`montecarlo`) and `epitaxy` in `docs/process-modeling.md` and `docs/reference/commands.md` (`gen_command_ref.py`), and clarified built-in `modelrc` defaults vs. the older `calibrated_2026.mod` snapshot.
   - Enriched `docs/diffusion-oxidation-models.md` with practical `five.stream` and `eta` takeaways from the December audits.
   - Completed `docs/device-simulation.md` (`test diode`, `quantum`, `bbt`) and removed a stale reference to the retired Tk workbench's manual contact dialog.
   - Expanded `docs/viewer.md` to cover 3D WebGL2 views, vector overlays, 1D Profile / SRP overlays, bias-named curves, and `P(...)` curve-tracer defaults.
-  - Reorganized `docs/examples.md` into Supported (4) and Unsupported / Experimental (9) tiers with all 13 flows documented (adding the previously missing `ucbcmos161_3d` entry), updated `docs/getting-started.md` to open a Supported example, refreshed `docs/reference/settings.md` (`BIRDSBEAK_` variables and v0.49 solver comparison switches) and `docs/reference/licenses.md`, and cleaned up `docs/validation.md`.
+  - Reorganized `docs/examples.md` into Supported (4) and Unsupported / Experimental (9) tiers with all 13 flows documented (adding the previously missing `ucbcmos161_3d` entry), updated `docs/getting-started.md` to open a Supported example, refreshed `docs/reference/settings.md` (`BIRDSBEAK_` variables and SUPREM-IV / Genius solver comparison switches) and `docs/reference/licenses.md`, and cleaned up `docs/validation.md`.
 - **Refreshed UCB CMOS161 & CMOS180 runs through the Wafer Fab GUI:** Extended `decks/ucbcmos161{,_1d}/genius/nmos_cap.inp` gate $C$–$V$ sweep from `3 V` to `4 V` to cover Berkeley's full Fig. 10 range, re-ran `ucbcmos161` (9 wafers, 137/137 nodes) and `ucbcmos180` (2 wafers, 19/19 nodes) end-to-end through `tcad-fab` on the v0.49/v0.5 block-LU binary (0 errors), and rebuilt `docs/examples/ucbcmos161.html` and `docs/examples/ucbcmos180.html`.
-- **Website plots & prose (`pages/`):** Added `pages/tools/make_website_plots.py` to generate all 2D website and README calibration figures with a unified visual theme (fixing the mismatched styling and zero-doping surface drop on `ucb161_nmos_sd_srp.png` and extending `ucb161_nmos_cv.png` to `4 V`), recaptured `pages/img/layout_editor.png` (showing full device links) and `pages/img/tcad_fab_wafer_flow.png` from the v0.5 run, corrected the FinFET caption discrepancy, and rewrote `pages/index.html` into one consistent, natural human voice.
+- **Website plots & prose (`pages/`):** Added `pages/tools/make_website_plots.py` to generate all 2D website and README calibration figures with a unified visual theme (fixing the mismatched styling and zero-doping surface drop on `ucb161_nmos_sd_srp.png`, extending `ucb161_nmos_cv.png` to `4 V`, and adding the RIT Sub-CMOS 2014 `L = 2 µm` NMOS benchmark figures `subcmos_nmos_l2_*.png`), recaptured `pages/img/layout_editor.png` (showing full device links) and `pages/img/tcad_fab_wafer_flow.png` from the v0.5 run, corrected the FinFET caption discrepancy, and rewrote `pages/index.html` into one consistent, natural human voice.
+- **Docker:** Starting with v0.5, CI publishes only `ghcr.io/cnassar82/birdsbeak-tcad` (retiring the legacy `open_tcad` image alias after v0.49) and `.dockerignore` excludes development-only scratch trees (`suprem4/experiments/`, `suprem4/srim_data/`, `Genius-TCAD-Open/home/`).
 
 ## [0.49.0] — 2026-12-28
 

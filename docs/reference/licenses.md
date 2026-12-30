@@ -36,6 +36,7 @@ Detailed calibration, modeling, meshing, and performance engineering notes live 
 
 ### Solvers, Meshing, and Architecture
 
+- `suprem4/doc/genius_speed_20261230.md`: v0.5 table-driven Genius DDML1 assembly, IALM mobility split, Jacobian reuse, and verification benchmarks.
 - `suprem4/doc/solver_speed_20261228.md`: v0.49 dense-block LU diffusion/flow solver and binary geometry-core mesh hand-over benchmarks.
 - `suprem4/doc/meshing_findings_20261224.md`, `suprem4/doc/mesh_speed_audit_20261128.md`, and `suprem4/doc/mesh_transparency_20261128.md`: Geometry core meshing, `keep.grid` behavior, and meshing performance audits.
 - `suprem4/doc/process3d_design.md`: 3D process simulation (`process3d`) architecture and numerics.
