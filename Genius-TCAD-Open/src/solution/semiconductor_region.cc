@@ -52,7 +52,7 @@ using PhysicalUnit::mu0;
 SemiconductorSimulationRegion::SemiconductorSimulationRegion(const std::string &name, const std::string &material,
     const double T, const unsigned int dim, const double z,
     const TensorValue<double> & crystal_coord_matrix)
-  :SimulationRegion(name, material, T, dim, z)
+  :SimulationRegion(name, material, T, dim, z), _ddm1_fast(0), _node_mobility_due(false), _node_mobility_type(0)
 {
   // material should be initializted after region variables
   this->set_region_variables();
@@ -69,6 +69,7 @@ void SemiconductorSimulationRegion::clear()
   SimulationRegion::clear();
 
   // clear previous value
+  ddm1_fast_clear();
   _elem_on_insulator_interface.clear();
   _elem_in_mos_channel.clear();
   _nearest_interface_normal.clear();

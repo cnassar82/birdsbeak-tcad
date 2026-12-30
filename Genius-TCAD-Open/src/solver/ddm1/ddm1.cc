@@ -23,7 +23,12 @@
 
 
 
+#include <cstdlib>
+#include <cstring>
+
 #include "ddm1/ddm1.h"
+#include "semiconductor_region.h"
+#include "petsc_matrix.h"
 #include "parallel.h"
 #include "petsc_utils.h"
 #include "mat_analysis.h"
@@ -877,10 +882,82 @@ bool DDM1Solver::pseudo_time_step_convergence_test()
 
 
 /*------------------------------------------------------------------
+ * GENIUS_ASSEMBLY: "legacy" assembles the semiconductor regions element by element (the reference), "check"
+ * assembles every Jacobian and its residual both ways and prints the largest differences; else from tables
+ */
+namespace
+{
+  enum { ASSEMBLY_TABLES, ASSEMBLY_LEGACY, ASSEMBLY_CHECK };
+
+  int assembly_choice()
+  {
+    static int choice = -1;
+    if(choice < 0)
+    {
+      const char * s = std::getenv("GENIUS_ASSEMBLY");
+      choice = !s ? ASSEMBLY_TABLES : !std::strcmp(s, "legacy") ? ASSEMBLY_LEGACY : !std::strcmp(s, "check") ? ASSEMBLY_CHECK : ASSEMBLY_TABLES;
+      if(choice == ASSEMBLY_LEGACY) SemiconductorSimulationRegion::ddm1_assembly = SemiconductorSimulationRegion::AssemblyLegacy;
+    }
+    return choice;
+  }
+
+  /// largest difference of two matrices and residuals, each row in units of sum_j |J_ij x_j|
+  void assembly_difference(Mat J, Mat Jref, Vec r, Vec rref, Vec x, double d[2])
+  {
+    PetscInt first, last, nx;
+    Vec xs;
+    VecScatter all;
+    const PetscScalar * xx, * rr, * rf;
+    VecScatterCreateToAll(x, &all, &xs);
+    VecScatterBegin(all, x, xs, INSERT_VALUES, SCATTER_FORWARD);
+    VecScatterEnd(all, x, xs, INSERT_VALUES, SCATTER_FORWARD);
+    VecGetSize(xs, &nx);
+    VecGetArrayRead(xs, &xx);  VecGetArrayRead(r, &rr);  VecGetArrayRead(rref, &rf);
+    MatGetOwnershipRange(J, &first, &last);
+    d[0] = d[1] = 0.0;
+    for(PetscInt i=first; i<last; ++i)
+    {
+      PetscInt n, m;
+      const PetscInt * c, * cr;
+      const PetscScalar * v, * vr;
+      MatGetRow(Jref, i, &m, &cr, &vr);
+      MatGetRow(J, i, &n, &c, &v);
+      double sum = 0.0, dj = 0.0;
+      for(PetscInt k=0; k<m; ++k) sum += std::abs(vr[k]*xx[cr[k]]);
+      PetscInt worst = 0;
+      for(PetscInt k=0; k<m; ++k)
+      {
+        const double dk = n == m && c[k] == cr[k] ? std::abs((v[k]-vr[k])*xx[cr[k]]) : 1e300;
+        if(dk > dj) { dj = dk;  worst = k; }
+      }
+      if(dj > 1e-9*sum)
+      {
+        std::cerr<<"assembly check: row "<<i<<" column "<<cr[worst]<<": "<<(n == m ? v[worst] : 0.0)<<", reference "<<vr[worst]
+                 <<", x "<<xx[i]<<" and "<<xx[cr[worst]]<<", row sum "<<sum<<std::endl;
+      }
+      if(sum > 0.0)
+      {
+        d[0] = std::max(d[0], dj/sum);
+        d[1] = std::max(d[1], std::abs(rr[i-first]-rf[i-first])/sum);
+      }
+      MatRestoreRow(J, i, &n, &c, &v);
+      MatRestoreRow(Jref, i, &m, &cr, &vr);
+    }
+    VecRestoreArrayRead(xs, &xx);  VecRestoreArrayRead(r, &rr);  VecRestoreArrayRead(rref, &rf);
+    VecScatterDestroy(&all);
+    VecDestroy(&xs);
+    Parallel::max(d[0]);
+    Parallel::max(d[1]);
+  }
+}
+
+
+/*------------------------------------------------------------------
  * evaluate the residual of function f at x
  */
 void DDM1Solver::build_petsc_sens_residual(Vec x, Vec r)
 {
+  assembly_choice();
 
   START_LOG("DDM1Solver_Residual()", "DDM1Solver");
 
@@ -981,6 +1058,33 @@ void DDM1Solver::build_petsc_sens_residual(Vec x, Vec r)
  */
 void DDM1Solver::build_petsc_sens_jacobian(Vec x, Mat *, Mat *)
 {
+  static bool checking = false;
+  if(assembly_choice() == ASSEMBLY_CHECK && !checking)
+  {
+    checking = true;
+    Mat J1;
+    Vec r1, r2;
+    build_petsc_sens_jacobian(x, 0, 0);
+    MatDuplicate(J, MAT_COPY_VALUES, &J1);
+    VecDuplicate(x, &r1);
+    VecDuplicate(x, &r2);
+    build_petsc_sens_residual(x, r1);
+    SemiconductorSimulationRegion::ddm1_assembly = SemiconductorSimulationRegion::AssemblyLegacy;
+    build_petsc_sens_residual(x, r2);
+    build_petsc_sens_jacobian(x, 0, 0);
+    SemiconductorSimulationRegion::ddm1_assembly = SemiconductorSimulationRegion::AssemblyDefault;
+    double d[2];
+    assembly_difference(J1, J, r1, r2, x, d);
+    MESSAGE<<"assembly check: largest difference, Jacobian "<<d[0]<<", residual "<<d[1]<<std::endl; RECORD();
+    MatDestroy(&J1);
+    VecDestroy(&r1);
+    VecDestroy(&r2);
+    checking = false;
+    return;
+  }
+
+  // leaving the matrix untouched also keeps its factorization
+  if(assembly_choice() == ASSEMBLY_TABLES && keep_jacobian()) return;
 
   START_LOG("DDM1Solver_Jacobian()", "DDM1Solver");
 

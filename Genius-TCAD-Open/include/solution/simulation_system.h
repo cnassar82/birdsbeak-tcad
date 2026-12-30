@@ -203,6 +203,11 @@ public:
   void export_cgns(const std::string& filename) const;
 
   /**
+   * bring the data that only the output needs up to date; every export function calls it
+   */
+  void prepare_output() const;
+
+  /**
    * @brief save mesh and doping to df-ise file
    */
   void export_ise(const std::string& filename) const;

@@ -61,6 +61,7 @@ public:
    */
   virtual ~SemiconductorSimulationRegion()
   {
+    ddm1_fast_clear();
     delete mt;
   }
 
@@ -329,6 +330,26 @@ private:
   Real truncated_partial_area(const Elem * elem, unsigned int ne) const;
 
   /**
+   * tables and work arrays of the DDML1 assembly, see ddm1_semiconductor_fast.cc
+   */
+  struct DDM1Fast;
+  struct DDM1Field;
+  DDM1Fast * _ddm1_fast;
+
+  /// Mob_Evaluation is due, for a solution of this solve type
+  bool _node_mobility_due;
+  int  _node_mobility_type;
+
+  void ddm1_fast_clear();
+  bool ddm1_fast_usable() const;
+  void ddm1_fast_prepare();
+  void ddm1_fast_mobility(const PetscScalar * x);
+  void ddm1_fast_interface_field(const PetscScalar * x, int k, DDM1Field & F, bool derivative) const;
+  bool ddm1_fast_slots(Mat mat);
+  void DDM1_Function_fast(PetscScalar * x, Vec f, InsertMode &add_value_flag);
+  bool DDM1_Jacobian_fast(PetscScalar * x, SparseMatrix<PetscScalar> *jac, InsertMode &add_value_flag);
+
+  /**
    * elem has its circumcircle center outside the region
    */
   //void bad_elem_info() const;
@@ -393,6 +414,14 @@ public:
    * build function and its jacobian for L1 DDM
    */
   virtual void DDM1_Function(PetscScalar * x, Vec f, InsertMode &add_value_flag);
+
+  /**
+   * how DDM1_Function and DDM1_Jacobian assemble: from precomputed tables where possible (ddm1_semiconductor_fast.cc)
+   * or always element by element (ddm1_semiconductor.cc), the reference. Set by DDM1Solver from GENIUS_ASSEMBLY.
+   */
+  enum AssemblyMode { AssemblyDefault, AssemblyLegacy };
+
+  static AssemblyMode ddm1_assembly;
 
   /**
    * build function and its jacobian for L1 DDM
@@ -708,6 +737,14 @@ public:
    * function for evaluating mobility of node.
    */
   void Mob_Evaluation();
+
+  /**
+   * the node mobility is output only: a DDML1 solve marks it as out of date, and whoever reads it (EXPORT, a hook)
+   * calls update_node_mobility first
+   */
+  void update_node_mobility();
+
+  virtual void prepare_output() { update_node_mobility(); }
 
   /**
    * function for evaluating mobility of edge.

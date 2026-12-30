@@ -265,6 +265,11 @@ public:
    */
   Mat mat () { return _mat; }
 
+  /**
+   * true until the first final close(): the entries are still collected, the PETSc matrix has no pattern yet
+   */
+  bool buffered () const { return _mat_buf_mode; }
+
 
 private:
   

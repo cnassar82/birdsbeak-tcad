@@ -31,6 +31,7 @@
 
 void FVM_PDESolver::build_dof_map()
 {
+  FVM_Node::new_dof_map();
   if (Genius::n_processors() > 1)
     set_parallel_dof_map();
   else

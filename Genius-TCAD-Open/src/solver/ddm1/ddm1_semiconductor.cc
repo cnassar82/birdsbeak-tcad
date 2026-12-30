@@ -93,6 +93,8 @@ void SemiconductorSimulationRegion::DDM1_Fill_Value(Vec x, Vec L)
  */
 void SemiconductorSimulationRegion::DDM1_Function(PetscScalar * x, Vec f, InsertMode &add_value_flag)
 {
+  if(ddm1_fast_usable()) { DDM1_Function_fast(x, f, add_value_flag); return; }
+
 
   // note, we will use ADD_VALUES to set values of vec f
   // if the previous operator is not ADD_VALUES, we should assembly the vec first!
@@ -790,6 +792,8 @@ void SemiconductorSimulationRegion::DDM1_Function(PetscScalar * x, Vec f, Insert
  */
 void SemiconductorSimulationRegion::DDM1_Jacobian(PetscScalar * x, SparseMatrix<PetscScalar> *jac, InsertMode &add_value_flag)
 {
+  if(ddm1_fast_usable() && DDM1_Jacobian_fast(x, jac, add_value_flag)) return;
+
 
   //common used variable
   const PetscScalar T   = T_external();
@@ -1825,8 +1829,9 @@ void SemiconductorSimulationRegion::DDM1_Update_Solution(PetscScalar *lxx)
     elem_data->E()  = - elem->gradient(psi_vertex);  // E = - grad(psi)
   }
 
-  // calculate mobility on node
-  Mob_Evaluation();
+  // mobility at the nodes: calculated when it is read (update_node_mobility)
+  _node_mobility_due = true;
+  _node_mobility_type = SolverSpecify::Type;
 
 }
 

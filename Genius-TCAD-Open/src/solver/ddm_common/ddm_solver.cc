@@ -809,9 +809,30 @@ void DDMSolverBase::vandort_release()
 }
 
 
+/// a step that reduces the residual to this fraction justifies another one with the same Jacobian
+static const PetscReal JACOBIAN_KEEP = 0.1;
+
+bool DDMSolverBase::keep_jacobian()
+{
+  JacobianState & s = _jacobian_state;
+  bool keep = false;
+  if(s.valid && SolverSpecify::Type != SolverSpecify::TRACE && !SolverSpecify::PseudoTimeMethod)
+  {
+    if(s.fnorm >= 0.0) s.good = function_norm <= JACOBIAN_KEEP*s.fnorm;
+    keep = s.good;
+  }
+  s.fnorm = function_norm;
+  s.valid = true;
+  return keep;
+}
+
+
 void DDMSolverBase::snes_solve()
 {
   START_LOG("snes_solve()", "DDMSolverBase");
+
+  // a new bias point starts with a new Jacobian
+  _jacobian_state = JacobianState();
 
   // van Dort state of this solver (2026-12-02, audit G1); shifts at entry = last accepted bias point
   if(!_vandort) _vandort = vandort_init(_system);
@@ -845,6 +866,7 @@ void DDMSolverBase::snes_solve()
     SNESLineSearchSet(snesls, SNESLineSearchNo,PETSC_NULL);
 #endif
     this->diverged_recovery();
+    _jacobian_state = JacobianState();
     SNESSolve ( snes, PETSC_NULL, x );
 #if PETSC_VERSION_GE(3,3,0)
     if(!ls_saved.empty() && ls_saved != SNESLINESEARCHBASIC)
@@ -871,6 +893,9 @@ void DDMSolverBase::snes_solve()
               << vs.where_x << ", " << vs.where_y << ") um\n";
       RECORD();
       if(d < vs.tol) { converged = true; break; }
+      // the shift changes little: the Jacobian that converged well serves again, until a step with it says otherwise
+      _jacobian_state.good = _jacobian_state.valid && function_norm <= JACOBIAN_KEEP*_jacobian_state.fnorm;
+      _jacobian_state.fnorm = -1.0;
       SNESSolve ( snes, PETSC_NULL, x );
       SNESGetConvergedReason ( snes,&reason );
     }

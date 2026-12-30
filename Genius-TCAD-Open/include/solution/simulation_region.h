@@ -494,6 +494,11 @@ public:
   virtual void prepare_for_use();
 
   /**
+   * bring node and cell data that only the output needs up to date with the solution
+   */
+  virtual void prepare_output() {}
+
+  /**
    * for some pre process, which should be executed in parallel
    * call it after prepare_for_use
    */

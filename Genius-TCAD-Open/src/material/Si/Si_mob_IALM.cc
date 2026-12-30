@@ -1088,6 +1088,141 @@ public:
     return 2*mu0/(1+adtl::pow(1+adtl::pow(2*mu0*fabs(Ep)/vsat,BETAP),1.0/BETAP));
   }
 
+  //---------------------------------------------------------------------------
+  // The same mobility in two parts, see PMIS_Mobility::NodePart. One block per carrier:
+  enum { PH, PH_P, PH_N,          // 1/mu of Philips and its derivatives to p and n
+         CO, CO_P, CO_N,          // 1/mu of the interface charge, same
+         SF, SURF0,               // decay of the surface terms (0: none), their 1/mu at Et = 0
+         MU0, LNR0,               // mu and ln(2*mu/vsat) at Ep = Et = 0
+         SAC, SW, SR, SR_NP, SR_N9, // phonon prefactor, roughness weight, roughness exponent and its derivative to n+p
+         VSAT, NODE_BLOCK };
+
+  unsigned int NodePartSize() const { return 2*NODE_BLOCK; }
+
+  void NodeStatic(const PetscScalar &Tl, PetscScalar * c) const
+  {
+    ensure_T_cache(Tl);
+    PetscScalar * h = c + NODE_BLOCK;
+    c[VSAT] = vsat_n;
+    h[VSAT] = vsat_p;
+    c[SF] = h[SF] = SurfaceDecay(LCRIT);
+    c[SURF0] = h[SURF0] = 0.0;
+    if(c[SF] <= 0.0) return;
+    const PetscScalar Na = ReadDopingNa(), Nd = ReadDopingNd(), N_total = Na + Nd + N1;
+    c[SAC] = CN_LUC * std::pow(N_total, EXN4_LUC) * t_kn;
+    h[SAC] = CP_LUC * std::pow(N_total, EXP4_LUC) * t_kp;
+    c[SW] = (Nd > Na) ? ACC_SR : 1.0;
+    h[SW] = (Na > Nd) ? ACC_SR : 1.0;
+    c[SR_N9] = FN_LUC / std::pow(N_total, EXN9_LUC);
+    h[SR_N9] = FP_LUC / std::pow(N_total, EXP9_LUC);
+    const PetscScalar icb = 1.0 / std::cbrt(E1);
+    c[SURF0] = c[SF] * (1.0 / (BN_LUC / E1 + c[SAC] * icb) + c[SW] / DN_LUC);
+    h[SURF0] = h[SF] * (1.0 / (BP_LUC / E1 + h[SAC] * icb) + h[SW] / DP_LUC);
+  }
+
+  void NodePart(const PetscScalar &p, const PetscScalar &n, const PetscScalar &Tl, PetscScalar * c) const
+  {
+    ensure_T_cache(Tl);
+    PetscScalar * h = c + NODE_BLOCK;
+    c[PH] = ElecInvMobPhilips_iso(p, n, c[PH_P], c[PH_N]);
+    h[PH] = HoleInvMobPhilips_iso(p, n, h[PH_P], h[PH_N]);
+    c[CO] = ElecInvMobCoulomb_iso(p, n, c[CO_P], c[CO_N]);
+    h[CO] = HoleInvMobCoulomb_iso(p, n, h[CO_P], h[CO_N]);
+    c[MU0] = 1.0 / (c[PH] + c[SURF0] + c[CO]);
+    h[MU0] = 1.0 / (h[PH] + h[SURF0] + h[CO]);
+    c[LNR0] = std::log(2.0 * c[MU0] / c[VSAT]);
+    h[LNR0] = std::log(2.0 * h[MU0] / h[VSAT]);
+    if(c[SF] <= 0.0) return;
+    const PetscScalar anp = std::fabs(n + p), snp = sgn_val(n + p);
+    c[SR] = AN_LUC + c[SR_N9] * anp;  c[SR_NP] = c[SR_N9] * snp;
+    if(c[SR] > 2.62) { c[SR] = 2.62; c[SR_NP] = 0.0; }
+    h[SR] = AP_LUC + h[SR_N9] * anp;  h[SR_NP] = h[SR_N9] * snp;
+  }
+
+  /// what the four mobilities of an edge share: |Ep|, its sign and logarithm; sign of Et (0: none), then of |Et| + E1
+  /// the inverse, the inverse cube root and the logarithm to E1
+  enum { AEP, SEP, LNEP, SET, IET, ICB, LNET };
+
+  void EdgePart(PetscScalar Ep, PetscScalar Et, PetscScalar * f) const
+  {
+    f[AEP] = std::fabs(Ep);
+    f[SEP] = sgn_val(Ep);
+    f[LNEP] = Ep != 0.0 ? std::log(f[AEP]) : 0.0;
+    f[SET] = sgn_val(Et);
+    if(Et == 0.0) return;
+    const PetscScalar ET = std::fabs(Et) + E1;
+    f[IET] = 1.0 / ET;
+    f[ICB] = 1.0 / std::cbrt(ET);
+    f[LNET] = std::log(ET / E1);
+  }
+
+  /// c, f: node and edge part; B and D: BN/BP.LUC and DN/DP.LUC; d: derivatives to p, n, Ep, Et, or 0
+  PetscScalar MobNode(const PetscScalar * c, const PetscScalar * f, PetscScalar B, PetscScalar D,
+                      PetscScalar beta, PetscScalar * d) const
+  {
+    PetscScalar mu0 = c[MU0], ln_r = c[LNR0];     // ln_r = ln(2*mu0/vsat)
+    PetscScalar ds_np = 0.0, ds_Et = 0.0;         // derivatives of the surface term of 1/mu0
+    if(c[SF] > 0.0 && f[SET] != 0.0)
+    {
+      const PetscScalar b = B * f[IET], ac = c[SAC] * f[ICB];
+      const PetscScalar inv_mu_ac = 1.0 / (b + ac);
+      const PetscScalar sr = c[SW] != 0.0 ? c[SW] * std::exp(c[SR] * f[LNET]) / D : 0.0;
+      mu0 = 1.0 / (c[PH] + c[SF] * (inv_mu_ac + sr) + c[CO]);
+      ln_r = std::log(2.0 * mu0 / c[VSAT]);
+      if(d)
+      {
+        ds_np = c[SF] * sr * f[LNET] * c[SR_NP];
+        ds_Et = c[SF] * f[SET] * f[IET] * (inv_mu_ac * inv_mu_ac * (b + (1.0/3.0) * ac) + sr * c[SR]);
+      }
+    }
+
+    PetscScalar mu = mu0, dmu_dmu0 = 1.0, dmu_dEp = 0.0;
+    if(f[AEP] != 0.0)
+    {
+      // Caughey-Thomas: mu = 2*mu0/(1+g), g = (1+u^beta)^(1/beta), u = 2*mu0*|Ep|/vsat
+      PetscScalar g, u_dg_du;
+      if(beta == 1.0)
+      {
+        u_dg_du = 2.0 * mu0 * f[AEP] / c[VSAT];
+        g = 1.0 + u_dg_du;
+      }
+      else if(beta == 2.0)
+      {
+        const PetscScalar u = 2.0 * mu0 * f[AEP] / c[VSAT];
+        g = std::sqrt(1.0 + u * u);
+        u_dg_du = u * u / g;
+      }
+      else
+      {
+        const PetscScalar ub = std::exp(beta * (ln_r + f[LNEP]));
+        g = std::exp(std::log1p(ub) / beta);
+        u_dg_du = g * ub / (1.0 + ub);
+      }
+      const PetscScalar inv_1pg = 1.0 / (1.0 + g);
+      mu = 2.0 * mu0 * inv_1pg;
+      if(d)
+      {
+        const PetscScalar w = u_dg_du * inv_1pg;  // -d(ln mu)/d(ln u)
+        dmu_dmu0 = 2.0 * inv_1pg * (1.0 - w);
+        dmu_dEp  = -mu * w / f[AEP] * f[SEP];
+      }
+    }
+    if(!d) return mu;
+    const PetscScalar k = -mu0 * mu0 * dmu_dmu0;
+    d[0] = k * (c[PH_P] + ds_np + c[CO_P]);
+    d[1] = k * (c[PH_N] + ds_np + c[CO_N]);
+    d[2] = dmu_dEp;
+    d[3] = k * ds_Et;
+    return mu;
+  }
+
+  PetscScalar ElecMobNode(const PetscScalar * c, const PetscScalar * f, PetscScalar * d) const
+  { return MobNode(c, f, BN_LUC, DN_LUC, BETAN, d); }
+
+  PetscScalar HoleMobNode(const PetscScalar * c, const PetscScalar * f, PetscScalar * d) const
+  { return MobNode(c + NODE_BLOCK, f, BP_LUC, DP_LUC, BETAP, d); }
+
+
   GSS_Si_Mob_IALM(const PMIS_Environment &env):PMIS_Mobility(env)
   {
     PMI_Info = "Inversion and Accumulation Layer Mobility (IALM) model for Silicon";

@@ -181,6 +181,7 @@ void DataHook::post_solve()
   {
     const SimulationRegion * region = system.region ( _region[r] );
     genius_assert(region);
+    const_cast<SimulationRegion *>(region)->prepare_output();   // e.g. the mobility at the nodes, calculated only when read
     if ( !Genius::processor_id() )
       _out << "# Region: " << region->name() << std::endl;
 

@@ -306,6 +306,15 @@ public:
 
 
   /**
+   * counts the maps of the degrees of freedom: tables made from the offsets below are valid for one count and
+   * one solver index
+   */
+  static unsigned int dof_map_generation()  { return _dof_map_generation; }
+
+  static void new_dof_map()  { ++_dof_map_generation; }
+
+
+  /**
    * @return the offset of nodal solution data in global petsc vector
    */
   unsigned int global_offset () const    { return _global_offset[_solver_index]; }
@@ -572,6 +581,8 @@ private:
    * each has their own _global_offset/_local_offset pair
    */
   static unsigned int _solver_index;
+
+  static unsigned int _dof_map_generation;
 
   /**
    * the offset of nodal solution data in global petsc vector

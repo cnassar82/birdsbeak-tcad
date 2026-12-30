@@ -833,6 +833,20 @@ public:
     return Rshr+Rdir+Raug;
   }
 
+  // nie, the lifetimes and the band gap narrowing do not depend on the carrier densities in this model
+  bool GetNodeConstants(const PetscScalar &Tl, NodeConstants &c)
+  {
+    c.narrow_c = EgNarrowToEc(0.0, 0.0, Tl);
+    c.narrow_v = EgNarrowToEv(0.0, 0.0, Tl);
+    c.nie  = nie(0.0, 0.0, Tl);
+    c.taun = TAUN(Tl);
+    c.taup = TAUP(Tl);
+    c.direct = C_DIRECT;
+    c.augn = AUGN;
+    c.augp = AUGP;
+    return true;
+  }
+
   // End of Recombination
 
 private:

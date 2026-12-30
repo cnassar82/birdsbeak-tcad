@@ -101,6 +101,16 @@ public:
   virtual void snes_solve();
 
   /**
+   * a Jacobian (with its factorization) may serve several Newton iterations of one bias point: true when the step
+   * just taken with it reduced the residual by JACOBIAN_KEEP or better, so that another step is cheaper than a new
+   * Jacobian. The solution still has to meet the same convergence criteria.
+   */
+  bool keep_jacobian();
+
+  /// see keep_jacobian. valid: built in this snes_solve; good: the last step contracted; fnorm: residual at the last call
+  struct JacobianState { bool valid, good; PetscReal fnorm; JacobianState() : valid(false), good(false), fnorm(-1.0) {} } _jacobian_state;
+
+  /**
    * load previous state into solution vector, empty here
    */
   virtual int diverged_recovery()=0;

@@ -34,8 +34,19 @@ using PhysicalUnit::cm;
 #define DEBUG
 
 
+void SemiconductorSimulationRegion::update_node_mobility()
+{
+  if(!_node_mobility_due) return;
+  const SolverSpecify::SolutionType type = SolverSpecify::Type;
+  SolverSpecify::Type = static_cast<SolverSpecify::SolutionType>(_node_mobility_type);
+  Mob_Evaluation();
+  SolverSpecify::Type = type;
+}
+
+
 void SemiconductorSimulationRegion::Mob_Evaluation()
 {
+  _node_mobility_due = false;
 
   const double Imin  = 1*V/cm * 1*std::pow(cm, -3); // 1V/cm * 1 carrier per cm-3
 

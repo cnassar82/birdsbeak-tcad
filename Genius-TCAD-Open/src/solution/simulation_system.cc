@@ -1526,10 +1526,19 @@ size_t SimulationSystem::memory_size() const
 
 }
 
+/// node data that is calculated only when it is read (SimulationRegion::prepare_output)
+void SimulationSystem::prepare_output() const
+{
+  for(unsigned int r=0; r<_simulation_regions.size(); ++r)
+    _simulation_regions[r]->prepare_output();
+}
+
+
 
 
 void SimulationSystem::export_vtk(const std::string& filename, bool ascii) const
 {
+  prepare_output();
   if(!ascii)
   {
 #if defined(HAVE_VTK) || defined(GENIUS_NATIVE_VTU)
@@ -1590,6 +1599,7 @@ void SimulationSystem::export_vtk(const std::string& filename, bool ascii) const
 
 void SimulationSystem::export_vtk2(const std::string& filename, const std::vector<std::string> & variables) const
 {
+  prepare_output();
 #if defined(HAVE_VTK) || defined(GENIUS_NATIVE_VTU)
     std::string file_name = filename;
     // preprocess vtk file extension to make sure it has a ".vtu" format
@@ -1628,6 +1638,7 @@ void SimulationSystem::export_node_location(const std::string& filename, const P
 
 void SimulationSystem::export_cgns(const std::string& filename) const
 {
+  prepare_output();
   MESSAGE<<"Write System to CGNS file "<< filename << "...\n" << std::endl; RECORD();
 
   CGNSIO(*this).write (filename);
@@ -1636,6 +1647,7 @@ void SimulationSystem::export_cgns(const std::string& filename) const
 
 void SimulationSystem::export_ise(const std::string& filename) const
 {
+  prepare_output();
   MESSAGE<<"Write System to DF-ISE file "<< filename << "...\n"; RECORD();
 
   DFISEIO(*this).write (filename);
@@ -1644,6 +1656,7 @@ void SimulationSystem::export_ise(const std::string& filename) const
 
 void SimulationSystem::export_tif(const std::string& filename) const
 {
+  prepare_output();
   MESSAGE<<"Write System to TIF file "<< filename << "...\n"; RECORD();
 
   STIFIO(*this, "medici").write (filename);

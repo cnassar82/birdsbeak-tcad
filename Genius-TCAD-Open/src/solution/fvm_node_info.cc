@@ -33,6 +33,7 @@
 
 
 unsigned int FVM_Node::_solver_index=0;
+unsigned int FVM_Node::_dof_map_generation=0;
 
 
 FVM_Node::FVM_Node(const Node *n)

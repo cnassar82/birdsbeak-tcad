@@ -584,6 +584,21 @@ public:
   virtual ~PMIS_BandStructure() {}
 
   /**
+   * Optional: what the bands and the recombination need of a node when it depends on the doping and the lattice
+   * temperature only, not on the carrier densities: EgNarrowToEc and EgNarrowToEv, and
+   * Recomb = d/(taup*(n+nie)+taun*(p+nie)) + (direct + augn*n + augp*p)*d  with  d = p*n - nie*nie
+   */
+  struct NodeConstants
+  {
+    PetscScalar narrow_c, narrow_v, nie, taun, taup, direct, augn, augp;
+  };
+
+  /**
+   * @return true when the model has this form and c is set; false (the default): the functions below are called
+   */
+  virtual bool GetNodeConstants(const PetscScalar &Tl, NodeConstants &c) { return false; }
+
+  /**
    * @return band gap of semiconductor
    */
   virtual PetscScalar Eg             (const PetscScalar &Tl) =0;
@@ -1091,6 +1106,29 @@ public:
    */
   virtual AutoDScalar HoleMob (const AutoDScalar &p,  const AutoDScalar &n,  const AutoDScalar &Tl,
                                const AutoDScalar &Ep, const AutoDScalar &Et, const AutoDScalar &Tp) const=0;
+
+  /**
+   * Optional: the mobility in parts. c[0..NodePartSize()-1] belongs to a node: NodeStatic computes once per solve
+   * what depends on the doping, the distance to the surface and the temperature, NodePart after it whatever also
+   * depends on the carrier densities. EdgePart computes what depends only on the fields Ep and Et into
+   * f[0..EDGE_PART-1], once per edge; ElecMobNode and HoleMobNode then
+   * give the mobility at one end of the edge, with its derivatives d to p, n, Ep and Et unless d is 0. The result
+   * must equal ElecMob and HoleMob at constant lattice temperature and without piezoresistance. A model that keeps
+   * NodePartSize() = 0 is called through ElecMob and HoleMob.
+   */
+  enum { EDGE_PART = 8 };
+
+  virtual unsigned int NodePartSize() const { return 0; }
+
+  virtual void NodeStatic(const PetscScalar &Tl, PetscScalar * c) const {}
+
+  virtual void NodePart(const PetscScalar &p, const PetscScalar &n, const PetscScalar &Tl, PetscScalar * c) const {}
+
+  virtual void EdgePart(PetscScalar Ep, PetscScalar Et, PetscScalar * f) const {}
+
+  virtual PetscScalar ElecMobNode(const PetscScalar * c, const PetscScalar * f, PetscScalar * d) const { return 0.0; }
+
+  virtual PetscScalar HoleMobNode(const PetscScalar * c, const PetscScalar * f, PetscScalar * d) const { return 0.0; }
 
 };
 
