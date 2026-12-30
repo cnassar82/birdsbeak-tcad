@@ -2,7 +2,7 @@ cff-version: 1.2.0
 title: "Bird's Beak TCAD: Modernized SUPREM-IV, Genius, and Wafer Fab Browser GUI"
 message: "If you use Bird's Beak TCAD in your research or teaching, please cite it using this metadata."
 type: software
-version: "0.5.0"
+version: "0.5.1"
 date-released: "2026-12-30"
 repository-code: "https://github.com/cnassar82/birdsbeak-tcad"
 license: GPL-3.0

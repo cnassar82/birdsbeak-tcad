@@ -2,6 +2,13 @@
 
 All notable changes in Bird's Beak TCAD (Open TCAD up to v0.46) relative to upstream **SUPREM-IV.GS (9433)** and **Genius Open-Source Edition (1.7.4)**.
 
+## [0.5.1] — 2026-12-30
+
+Packaging and documentation patch release on top of v0.5.0 (no simulator changes; `./install.sh --update` is sufficient from v0.5.0).
+
+- **Docker build & CI:** Excluded host-compiled binaries (`suprem4/src/keyread/keyread`, `suprem4/src/suprem4`, `suprem4/bin/`, `Genius-TCAD-Open/bin/genius.LINUX`, `*.o`, `*.a`, `*.so`) and development-only trees (`suprem4/experiments/`, `suprem4/srim_data/`, `Genius-TCAD-Open/home/`) from `.dockerignore` (fixing local `docker build` failures on trees with host 32-bit `keyread` and cutting ~3.5 GB from the build context), and retired the legacy `open_tcad` GHCR alias in `.github/workflows/ci.yml` so CI publishes only `ghcr.io/cnassar82/birdsbeak-tcad`.
+- **v0.5 documentation & metadata:** Documented the v0.5 Genius DDML1 speedup, `GENIUS_ASSEMBLY=legacy|check`, SUPREM-IV `epitaxy`, and RIT Sub-CMOS website benchmark across `CHANGELOG.md`, `docs/whats-new.md`, `docs/reference/settings.md`, `docs/reference/licenses.md`, `README.md`, `pages/index.html`, and `CITATION.cff`.
+
 ## [0.5.0] — 2026-12-30
 
 Major Genius DDML1 solver speedup (4–6× faster 2D sweeps), native SUPREM-IV `epitaxy`, and full manual, website, and benchmark alignment with the v0.48–v0.5 simulator updates.
@@ -22,7 +29,6 @@ Major Genius DDML1 solver speedup (4–6× faster 2D sweeps), native SUPREM-IV `
   - Reorganized `docs/examples.md` into Supported (4) and Unsupported / Experimental (9) tiers with all 13 flows documented (adding the previously missing `ucbcmos161_3d` entry), updated `docs/getting-started.md` to open a Supported example, refreshed `docs/reference/settings.md` (`BIRDSBEAK_` variables and SUPREM-IV / Genius solver comparison switches) and `docs/reference/licenses.md`, and cleaned up `docs/validation.md`.
 - **Refreshed UCB CMOS161 & CMOS180 runs through the Wafer Fab GUI:** Extended `decks/ucbcmos161{,_1d}/genius/nmos_cap.inp` gate $C$–$V$ sweep from `3 V` to `4 V` to cover Berkeley's full Fig. 10 range, re-ran `ucbcmos161` (9 wafers, 137/137 nodes) and `ucbcmos180` (2 wafers, 19/19 nodes) end-to-end through `tcad-fab` on the v0.49/v0.5 block-LU binary (0 errors), and rebuilt `docs/examples/ucbcmos161.html` and `docs/examples/ucbcmos180.html`.
 - **Website plots & prose (`pages/`):** Added `pages/tools/make_website_plots.py` to generate all 2D website and README calibration figures with a unified visual theme (fixing the mismatched styling and zero-doping surface drop on `ucb161_nmos_sd_srp.png`, extending `ucb161_nmos_cv.png` to `4 V`, and adding the RIT Sub-CMOS 2014 `L = 2 µm` NMOS benchmark figures `subcmos_nmos_l2_*.png`), recaptured `pages/img/layout_editor.png` (showing full device links) and `pages/img/tcad_fab_wafer_flow.png` from the v0.5 run, corrected the FinFET caption discrepancy, and rewrote `pages/index.html` into one consistent, natural human voice.
-- **Docker:** Starting with v0.5, CI publishes only `ghcr.io/cnassar82/birdsbeak-tcad` (retiring the legacy `open_tcad` image alias after v0.49) and `.dockerignore` excludes development-only scratch trees (`suprem4/experiments/`, `suprem4/srim_data/`, `Genius-TCAD-Open/home/`).
 
 ## [0.49.0] — 2026-12-28
 

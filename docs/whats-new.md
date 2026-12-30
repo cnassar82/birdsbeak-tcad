@@ -4,7 +4,7 @@ This page records notable changes in each release of Bird's Beak TCAD, including
 
 ## Bird's Beak TCAD v0.5
 
-Released on 30 December 2026.
+Released on 30 December 2026 (`v0.5.0` and `v0.5.1` Docker/docs patch).
 
 !!! warning "Upgrade with a full installation"
     Run `./install.sh`, not `./install.sh --update`. Both SUPREM-IV (`epitaxy`) and Genius (fast DDML1 assembly) changed in v0.5, while `--update` keeps the previously compiled simulators. Your projects and settings remain intact. With Docker, pulling the new image is sufficient.
