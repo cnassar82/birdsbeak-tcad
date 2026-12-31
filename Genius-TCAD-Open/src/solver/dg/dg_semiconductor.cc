@@ -512,8 +512,18 @@ void SemiconductorSimulationRegion::DG_Function(PetscScalar * x, Vec f, InsertMo
         PetscScalar eps = 0.5*(n1_data->eps()+n2_data->eps()); // eps at mid point of the edge
 
         // S-G current along the edge
-        PetscScalar Jn =  mun*In(Vt,(Ec2-Ec1)/e,n1,n2,length);
-        PetscScalar Jp =  mup*Ip(Vt,(Ev2-Ev1)/e,p1,p2,length);
+        // With Fermi statistics the band edges of the fluxes carry the degeneracy factor, as in DDML1: without it the carriers
+        // drifted at high density and the quasi-Fermi levels were not flat in equilibrium (2026-12-31)
+        PetscScalar Ec1_f = Ec1, Ec2_f = Ec2, Ev1_f = Ev1, Ev2_f = Ev2;
+        if(get_advanced_model()->Fermi)
+        {
+          Ec1_f = Ec1 - kb*T*log(gamma_f(fabs(n1)/n1_data->Nc()));
+          Ec2_f = Ec2 - kb*T*log(gamma_f(fabs(n2)/n2_data->Nc()));
+          Ev1_f = Ev1 + kb*T*log(gamma_f(fabs(p1)/n1_data->Nv()));
+          Ev2_f = Ev2 + kb*T*log(gamma_f(fabs(p2)/n2_data->Nv()));
+        }
+        PetscScalar Jn =  mun*In(Vt,(Ec2_f-Ec1_f)/e,n1,n2,length);
+        PetscScalar Jp =  mup*Ip(Vt,(Ev2_f-Ev1_f)/e,p1,p2,length);
 
         Jn_edge.push_back(Jn);
         Jp_edge.push_back(Jp);
@@ -681,8 +691,8 @@ void SemiconductorSimulationRegion::DG_Function(PetscScalar * x, Vec f, InsertMo
               IIp = mt->gen->HoleGenRate(T,E.size(),Eg);
               break;
             case ModelSpecify::ESide:
-              IIn = mt->gen->ElecGenRate(T,fabs(Ec2-Ec1)/e/length,Eg);
-              IIp = mt->gen->HoleGenRate(T,fabs(Ev2-Ev1)/e/length,Eg);
+              IIn = mt->gen->ElecGenRate(T,fabs(Ec2_f-Ec1_f)/e/length,Eg);
+              IIp = mt->gen->HoleGenRate(T,fabs(Ev2_f-Ev1_f)/e/length,Eg);
               break;
             case ModelSpecify::GradQf:
               IIn = mt->gen->ElecGenRate(T,Jnv.size(),Eg);
@@ -1224,8 +1234,18 @@ void SemiconductorSimulationRegion::DG_Jacobian(PetscScalar * x, SparseMatrix<Pe
         PetscScalar eps = 0.5*(n1_data->eps()+n2_data->eps()); // eps at mid point of the edge
 
         // S-G current along the edge
-        AutoDScalar Jn =  mun*In(Vt,(Ec2-Ec1)/e,n1,n2,length);
-        AutoDScalar Jp =  mup*Ip(Vt,(Ev2-Ev1)/e,p1,p2,length);
+        // With Fermi statistics the band edges of the fluxes carry the degeneracy factor, as in DDML1: without it the carriers
+        // drifted at high density and the quasi-Fermi levels were not flat in equilibrium (2026-12-31)
+        AutoDScalar Ec1_f = Ec1, Ec2_f = Ec2, Ev1_f = Ev1, Ev2_f = Ev2;
+        if(get_advanced_model()->Fermi)
+        {
+          Ec1_f = Ec1 - kb*T*log(gamma_f(fabs(n1)/n1_data->Nc()));
+          Ec2_f = Ec2 - kb*T*log(gamma_f(fabs(n2)/n2_data->Nc()));
+          Ev1_f = Ev1 + kb*T*log(gamma_f(fabs(p1)/n1_data->Nv()));
+          Ev2_f = Ev2 + kb*T*log(gamma_f(fabs(p2)/n2_data->Nv()));
+        }
+        AutoDScalar Jn =  mun*In(Vt,(Ec2_f-Ec1_f)/e,n1,n2,length);
+        AutoDScalar Jp =  mup*Ip(Vt,(Ev2_f-Ev1_f)/e,p1,p2,length);
 
 
 #if defined(HAVE_FENV_H) && defined(DEBUG)
@@ -1385,8 +1405,8 @@ void SemiconductorSimulationRegion::DG_Jacobian(PetscScalar * x, SparseMatrix<Pe
             IIp = mt->gen->HoleGenRate(T,E.size(),Eg);
             break;
           case ModelSpecify::ESide:
-            IIn = mt->gen->ElecGenRate(T,fabs(Ec2-Ec1)/e/length,Eg);
-            IIp = mt->gen->HoleGenRate(T,fabs(Ev2-Ev1)/e/length,Eg);
+            IIn = mt->gen->ElecGenRate(T,fabs(Ec2_f-Ec1_f)/e/length,Eg);
+            IIp = mt->gen->HoleGenRate(T,fabs(Ev2_f-Ev1_f)/e/length,Eg);
             break;
           case ModelSpecify::GradQf:
             IIn = mt->gen->ElecGenRate(T,Jnv.size(),Eg);

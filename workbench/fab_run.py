@@ -784,7 +784,8 @@ class FabRun:
             if genius is None:
                 raise ValueError(f"Device {full.get('device')} has no Genius file any more. Reload the deck.")
             genius_text = genius.read_text(encoding="utf-8")
-            if fab_electrical.node_key(segment.parent, fab_electrical.rendered_text(genius, full)) != key:
+            rendered_genius = fab_electrical.rendered_text(genius, full)
+            if fab_electrical.node_key(segment.parent, rendered_genius) != key:
                 raise ValueError(f"{genius.name} or the Genius build changed since the wafer flow was drawn. "
                                  "Reload the deck and run again.")
 
@@ -796,7 +797,7 @@ class FabRun:
                 if not deck_points.complete_structure(parent_checkpoint):
                     raise ValueError(f"The final process structure is missing: {parent_checkpoint}")
                 shutil.copy2(parent_checkpoint, case_dir / fab_electrical.PARENT_FILE)
-                return fab_electrical.handoff_deck(rendered, row, MARK)
+                return fab_electrical.handoff_deck(rendered, row, MARK, rendered_genius)
 
             folder.parent.mkdir(parents=True, exist_ok=True)
             inputs = runner.local_suprem_inputs(self.deck, deck)
@@ -870,7 +871,7 @@ class FabRun:
 
     # the 2.5D assembly (fab_25d): a handoff per member cut, then the export and the extrusion
 
-    def _handoff(self, folder: Path, member: str, key: str, values: dict, variants: dict, row: int):
+    def _handoff(self, folder: Path, member: str, key: str, values: dict, variants: dict, row: int, genius_text=None):
         """A SUPREM-IV handoff (regrid device) of one cut's last process node, as the electrical step
         does: (batch folder, batch)."""
         deck = fab_flow.assemble(self.flow, variants)
@@ -885,7 +886,7 @@ class FabRun:
             if not deck_points.complete_structure(checkpoint):
                 raise ValueError(f"The final process structure of {member} is missing: {checkpoint}")
             shutil.copy2(checkpoint, case_dir / fab_electrical.PARENT_FILE)
-            return fab_electrical.handoff_deck(rendered, row, MARK)
+            return fab_electrical.handoff_deck(rendered, row, MARK, genius_text)
 
         inputs = runner.local_suprem_inputs(self.deck, deck)
         return runner.prepare_batch(self.deck, deck, "SUPREM4", [full], inputs, destination=folder,
@@ -911,7 +912,7 @@ class FabRun:
             handoffs, where = [], {}
             row = segment.rows[0] - 1
             for member, key in members.items():
-                batch_folder, batch = self._handoff(folder / member, member, key, values, variants, row)
+                batch_folder, batch = self._handoff(folder / member, member, key, values, variants, row, genius_text)
                 member_dir = batch_folder / batch["cases"][0]["name"]
                 handoffs.append((member, runner.Job(batch_folder, batch), member_dir))
                 where[member] = os.path.relpath(member_dir, case_dir)

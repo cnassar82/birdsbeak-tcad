@@ -309,8 +309,18 @@ void SemiconductorSimulationRegion::Mob_Evaluation()
         }
         mt->mob->set_direction(VectorValue<PetscScalar>());
 
-        PetscScalar In = std::max(Imin, highfield_mob ? std::abs(In_dd(kb*T1/e,(V1-V2),n1,n2,length)) : 1.0);
-        PetscScalar Ip = std::max(Imin, highfield_mob ? std::abs(Ip_dd(kb*T2/e,(V1-V2),p1,p2,length)) : 1.0);
+        // The weight is the edge's current. The band edges that drive it hold the quantum shift, band-gap narrowing and
+        // Fermi statistics as well as psi, and the quasi Fermi levels hold them all: with psi alone (up to v0.6.0) the
+        // edges across a quantum inversion layer seemed to carry current, and their field gave a mobility 2 to 17 times too low.
+        PetscScalar Vn = 0, Vp = 0;
+        if(highfield_mob)
+        {
+          const PetscScalar tiny = 1e-30*std::pow(cm, -3);
+          Vn = (kb*T1*log((std::abs(n1)+tiny)/(std::abs(n2)+tiny)) - (n1_data->qFn() - n2_data->qFn()))/e;
+          Vp = (kb*T1*log((std::abs(p2)+tiny)/(std::abs(p1)+tiny)) - (n1_data->qFp() - n2_data->qFp()))/e;
+        }
+        PetscScalar In = std::max(Imin, highfield_mob ? std::abs(In_dd(kb*T1/e,Vn,n1,n2,length)) : 1.0);
+        PetscScalar Ip = std::max(Imin, highfield_mob ? std::abs(Ip_dd(kb*T2/e,Vp,p1,p2,length)) : 1.0);
 
 
         n1_data->mun() += mun1*truncated_partial_area*In;

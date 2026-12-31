@@ -1153,7 +1153,8 @@ extern "C" int suprem_core_device_mesh(const char *in_path, const char *out_path
             o.film_metal_gates = true;
             o.film_threshold = env("SUPREM4_DEVICE_GATE_OXIDE_MAX_UM", 0.1);
         }
-        o.surface_first = first_um > 0 ? std::max(first_um, 2 * kResolutionUm) : 0;
+        // rows below the process resolution (kResolutionUm) are fine here: this mesh sees no process step
+        o.surface_first = first_um > 0 ? std::max(first_um, 1e-4) : 0;
         if (depth_um > 0) o.surface_depth = depth_um;
         o.float_cm_grid = true;
         RemeshReport rep;

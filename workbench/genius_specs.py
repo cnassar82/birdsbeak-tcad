@@ -339,7 +339,7 @@ def physics_form(current: dict | None = None) -> list[dict]:
              "hot_carrier": "Channel carriers that the drain field lifts over the oxide barrier, as gate current. Not compared with measurements.",
              "nint": "Interface charge that scatters the channel carriers (cm⁻², IALM only). A property of the process: "
                      "use one value for its NMOS and PMOS. Empty: Genius's default; 0: none.",
-             "quantum": "Density gradient in silicon (thin fins and films): on for electrons (NMOS), holes for a PMOS; replaces van Dort.",
+             "quantum": "Density gradient in silicon (thin oxides, fins and films): on for electrons (NMOS), holes for a PMOS, both; replaces van Dort.",
              "bbt": "Gate-induced drain leakage and heavily doped junctions. local: the field alone; hurkx: with the carrier factor.",
              "fermi": "Fermi-Dirac statistics.", "poly_depletion": "Poly gate as a doped semiconductor.",
              "poly_active_max": "Cap on the active poly doping (cm⁻³; 0 = none).", "damping": "Potential damping.",

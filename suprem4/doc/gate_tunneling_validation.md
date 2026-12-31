@@ -88,8 +88,6 @@ current does not: with 8 nm oxide at VDS = 3 V it rises until VGS = 4.5 V, becau
 
 - **Rounding floor:** the current of a poly gate is a sum over an ohmic contact and carries about 1e-15 to 6e-15 A/um of rounding, a resistive gate about
   1e-13. Smaller gate currents, and their slopes, mean nothing. An ideal gate has no such floor.
-- **`quantum=on` with a poly gate** has 6e-14 to 1.3e-13 A/um at 0 V (1.2e-11 at 1 V): the ohmic contact of the density-gradient solver leaves out
-  band-gap narrowing. An ideal gate has zero.
 - **Range:** the gate has to be within 30 nm of the silicon through a single insulator. An oxide/HfO2 stack gives no gate current; Genius warns.
 - **Energy balance with electron temperature** (`EB.Level=Te`) does not solve this transistor, with or without tunneling.
 

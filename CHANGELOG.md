@@ -4,7 +4,7 @@ All notable changes in Bird's Beak TCAD (Open TCAD up to v0.46) relative to upst
 
 ## [Unreleased]
 
-Genius changed, so updating needs the full `./install.sh`.
+SUPREM-IV and Genius changed, so updating needs the full `./install.sh`.
 
 - **Leakage and breakdown runs in Genius are 2.4 to 4.7 times as fast**, with the same currents: `tat=on`, `bbt=`, `impact=local` and the mobility forces `EJ`/`EQF` now use the fast DDML1 assembly. A small 2D transistor with `tat=on` takes 34 s in place of 130 s. Report: `suprem4/doc/genius_fast_leakage_20261231.md`; test: `suprem4/tests/test_genius_assembly.py`.
 - **Corrected in Genius:** a small false field on quadrilateral elements (up to 2.5e-13 V per element), and the mobility with `II.Force=EdotJ` together with `Mob.Force=EJ` or `EQF`.
@@ -14,6 +14,9 @@ Genius changed, so updating needs the full `./install.sh`.
 - **Gate current in Genius is solved together with the device** (`gate_tunneling=`, `hot_carrier=on`): it works with ideal, polysilicon, line and resistive silicide gates in 2D and 3D, the contact currents add up to zero, and `test ac` includes it. Wafer Fab no longer refuses these combinations. Report: `suprem4/doc/gate_tunneling_validation.md`; test: `suprem4/tests/test_genius_gate_current.py`.
 - **Gate currents change:** the direct tunneling model is new and compared with published oxides of 1.46 to 5.26 nm (v0.6.0: 18 to 47 times too high at 1.46 to 2.0 nm), and `gate_tunneling=fn` has the constants of a published 7.5 nm oxide (7 to 22 times less current).
 - **Corrected in Genius:** the abort of `impact=local` with IALM mobility at large voltage steps (an overflow in the hole mobility), and of `hot_carrier=on` above 3 V on 2 nm oxide.
+- **Density gradient (`quantum=on|holes`, new: `both`) in 2D transistors**, compared with a Schrödinger-Poisson solution: threshold shift within 7 mV from 1e17 to 2e18 cm⁻³ and 1.5 to 8 nm oxide. Wafer Fab gives such a device 0.25 nm surface rows. Report: `suprem4/doc/density_gradient_2d_20261231.md`; test: `suprem4/tests/test_genius_quantum_mos.py`.
+- **Corrected in Genius:** the density gradient with `fermi=on` (threshold 57 to 59 mV too high) and at ohmic contacts of narrowed silicon or polysilicon; `fermi=on` in 3D test decks, which was ignored; the exported mobility with `quantum=` or `vandort=on` (2 to 17 times too low in the inversion layer; currents unchanged).
+- **`regrid device surf.first=`** accepts rows down to 0.1 nm. Values below 1 nm were silently raised to 1 nm.
 - **DC results that change in Genius:** van Dort together with `impact=local` (the quasi-Fermi levels left out the van Dort shift; with a fine surface mesh this did not converge), and sweeps whose stop and step voltage have opposite signs, such as 2 V to 1 V, now reach their last point. No shipped deck has such a sweep.
 - **A bias point that is already solved to rounding** is accepted. On very fine oxide meshes Genius could reject it after the full number of iterations.
 

@@ -5,11 +5,13 @@ This page records notable changes in each release of Bird's Beak TCAD, including
 ## Unreleased
 
 !!! warning "Upgrade with a full installation"
-    Run `./install.sh`, not `./install.sh --update`: Genius changed.
+    Run `./install.sh`, not `./install.sh --update`: SUPREM-IV and Genius changed.
 
 - **AC and RF tests:** `test ac` computes Y- and S-parameters (with a Touchstone file), gate capacitances, $f_T$ and $f_{\max}$ of a transistor; `test cv` takes a frequency, such as `freq=1e6`, and plots that $C$–$V$ next to the quasi-static one ([Electrical Tests](device-simulation.md#electrical-tests)).
 - **Genius's AC solver corrected for transistors:** its low-frequency conductances agree with the slope of the DC currents within 0.06 %, and all terminal currents add up to zero. Earlier versions were off by 0.2 to 68 % with the models Wafer Fab uses, or stopped.
 - **Gate current solved with the device:** `gate_tunneling=` and `hot_carrier=on` now work with polysilicon, line, and resistive silicide gates in 2D and 3D, and all contact currents add up to zero. Direct tunneling has a new model, compared with published oxides: within about a factor of 2 for NMOS inversion at 1.46–2.0 nm, where v0.6.0 was 18 to 47 times too high ([Gate Tunneling](validation.md#12-gate-tunneling)). `gate_tunneling=fn` gives 7 to 22 times less current than before.
+- **Density gradient in 2D:** `quantum=on|holes`, and new `both`, now work in 2D transistors. In MOS capacitors the threshold shift is within 7 mV of a Schrödinger–Poisson solution, where `vandort=on` is up to 76 mV too high ([Density Gradient](validation.md#13-density-gradient)). Devices with `quantum=` get a finer surface mesh.
+- **Fixed:** `quantum=` together with `fermi=on` gave a threshold 57 to 59 mV too high; `fermi=on` was ignored in 3D tests; the mobility shown by the viewer in quantum inversion layers was 2 to 17 times too low; `regrid device surf.first=` below 1 nm had no effect.
 - **Fixed aborts in Genius:** `impact=local` with IALM mobility on a processed transistor, and `hot_carrier=on` above 3 V on thin oxide.
 - **Leakage and breakdown sweeps 2.4 to 4.7 times as fast** (`tat=on`, `bbt=`, `impact=local`), with the same currents.
 - **Changed DC results:** breakdown and substrate current with both `vandort=on` and `impact=local`. The quasi-Fermi levels left out the van Dort shift.

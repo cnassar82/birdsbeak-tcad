@@ -870,6 +870,15 @@ def test_3d_electrical_parts():
         assert all(flag in joined for flag in ("--no-follow", "--active-mask FIN", "--field-depth 0.06", "--half-z",
                                                "--h-surface 0.0005", "--quantum", "--bbt local"))
         assert genius_specs.physics_card({"bbt": "hurkx", "quantum": "on"}) == "physics quantum=on bbt=hurkx"
+        both = device_deck.parse("physics quantum=both\n").models
+        assert "--quantum both" in " ".join(fab_3d.mesh_argv(Path("s.p3d.npz"), deck, layout, "w", kept, both))
+        # the density gradient's device mesh starts with a 0.25 nm row; every other device keeps the default
+        import fab_electrical
+        for card, regrid in (("quantum=on", " surf.first=0.00025"), ("quantum=both", " surf.first=0.00025"),
+                             ("quantum=off", ""), ("vandort=on", "")):
+            handoff = fab_electrical.handoff_deck("line x loc=0\n", 0, "mark", f"physics {card}\n")
+            assert f"\nregrid device{regrid}\n" in handoff, card
+        assert "\nregrid device\n" in fab_electrical.handoff_deck("line x loc=0\n", 0, "mark")
         genius_specs.save_mesh3d(layout, "w", {"elements": "hybrid"})
         # the decks: the mesh header, then each test's sweeps
         case = Path(tmp) / "case"

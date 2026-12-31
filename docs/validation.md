@@ -167,3 +167,17 @@ Without tunneling, SRH alone is 10 to over 100 times too low on the 295 K diode.
 | Holes, 1–1.5 V, not used in the fit | 1.23 nm | **3.1–5.2: too high** |
 
 v0.6.0 was 18 to 47 times too high on the first data set, and gave no current for polysilicon gates. Hot-carrier gate current, $\text{HfO}_2$, and nitride have not been compared with measurements.
+
+## 13. Density Gradient
+
+`physics quantum=on` in 2D MOS capacitors against a Schrödinger–Poisson solution, nothing fitted: the gate voltage needed beyond the classical solution at the same electron density. Details: `suprem4/doc/density_gradient_2d_20261231.md`; test: `suprem4/tests/test_genius_quantum_mos.py`.
+
+| Channel doping, oxide | Electrons (cm⁻²) | Schrödinger–Poisson | `quantum=on` | `vandort=on` |
+|---|---|---|---|---|
+| $10^{17}$, 1.5 nm | $10^{12}$ / $10^{13}$ | 43 / 131 mV | 44 / 135 mV | 51 / 157 mV |
+| $5\times10^{17}$, 3 nm | $10^{12}$ / $10^{13}$ | 75 / 148 mV | 73 / 151 mV | 88 / 189 mV |
+| $2\times10^{18}$, 3 nm | $10^{12}$ / $10^{13}$ | 138 / 188 mV | 137 / 191 mV | 152 / 264 mV |
+
+- These are values on 0.1 nm rows. On the 1 nm first row of the standard device mesh, the van Dort shift is smaller (92 instead of 189 mV at $10^{13}\,\text{cm}^{-2}$ in the second case), so devices with `quantum=` get 0.25 nm rows.
+- Processed 0.4 µm (UCB CMOS 161) and 0.13 µm (RIT 100 nm) transistors, NMOS and PMOS, solve without step cuts. On 0.25 nm rows their currents are within 1 % of those on 0.1 nm rows. Classical and van Dort currents on the 0.13 µm NMOS still fall by 5 to 8 % with that last refinement.
+- **Not verified:** the voltage shift of holes, and transistor currents against measurements. The shipped decks were calibrated with `vandort=on` or classical models; with `quantum=on` the 0.13 µm NMOS carries 0.4 times its calibrated classical saturation current.

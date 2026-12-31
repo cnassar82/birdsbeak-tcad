@@ -293,7 +293,7 @@ def mesh_argv(state: Path, deck: Path, layout: Path, device: str, options: dict,
         if not models.vandort:
             argv.append("--no-vandort")
         if models.density_gradient:
-            argv += ["--quantum"] + (["holes"] if models.quantum == "holes" else [])
+            argv += ["--quantum"] + ([models.quantum] if models.quantum != "on" else [])
         if models.bbt != "off":
             argv += ["--bbt", models.bbt]
         width = width_um(layout, device)
@@ -331,6 +331,8 @@ def test_decks(case_dir: Path, genius_text: str, genius_name: str) -> list[tuple
             if words[:1] in (["p"], ["t"]):
                 break
     head = add_leakage(head, silicon, spec.models)
+    if spec.models.fermi:                # process3d writes Boltzmann statistics; before 2026-12-31 fermi=on had no effect in 3D
+        head = re.sub(rf"^(MODEL\s+Region={re.escape(silicon)}\s+Fermi=)false\b", r"\1true", head, flags=re.M | re.I)
     if spec.method_card:
         head = re.sub(r"^METHOD\b.*$", lambda _: spec.method_card, head, count=1, flags=re.M)
     # a metal gate region takes the work function of its CONTACT card, so one mesh serves every value

@@ -60,7 +60,7 @@ def conductor_regions(triangles, regions, conductors=CONDUCTORS):
 BBT_MODELS = ("off", "local", "hurkx")
 GATE_TUNNELING = ("off", "direct", "fn")
 SRH_OFF = 1e30       # lifetime (s) that turns Shockley-Read-Hall off
-QUANTUM_MODELS = ("off", "on", "holes")
+QUANTUM_MODELS = ("off", "on", "holes", "both")
 MOBILITY_MODELS = ("Genius default", "IALM", "Lucent", "Philips", "Lombardi", "HP", "Constant")
 # A deck line "# @env NAME=VALUE" sets NAME in that Genius job's environment (runner.deck_environment);
 # Genius reads some model switches, such as the van Dort quantum correction, from its environment.
@@ -97,8 +97,8 @@ class DeviceModels:
     # belongs to the process: set the same value on the NMOS and the PMOS of one process. It changes only the
     # mobility, not the electrostatics (that is qf and dit). None = Genius' default; 0 = no such scattering.
     nint: float | None = None
-    # off; on = density-gradient electrons, holes = holes, in silicon (Genius Type=QDDM; replaces the van
-    # Dort correction). The carrier of the channel is the one that needs it. Thin
+    # off; on = density-gradient electrons, holes = holes, both = both, in silicon (Genius Type=QDDM; replaces the van
+    # Dort correction). The carrier of the channel is the one that needs it; both also covers accumulation. Thin
     # fins and films, where both surfaces confine the carriers (2026-12-22, 6-14 nm slabs against
     # Schroedinger-Poisson).
     quantum: str = "off"
@@ -140,7 +140,7 @@ class DeviceModels:
     @property
     def density_gradient(self) -> str:
         """The MODEL parameter of the density-gradient carrier, or an empty string."""
-        return {"on": "DG.Elec=true", "holes": "DG.Hole=true"}.get(self.quantum, "")
+        return {"on": "DG.Elec=true", "holes": "DG.Hole=true", "both": "DG.Elec=true DG.Hole=true"}.get(self.quantum, "")
 
     @property
     def schottky_options(self) -> str:

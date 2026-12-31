@@ -49,7 +49,7 @@ def ac(contact, prefix, start=1.0, stop=1e10, factor=1e3):
             f"F.Multiple={factor:g} F.Stop={stop:g} out.prefix={prefix}\n{DDML1}")
 
 
-def genius(folder, name, deck, env=None, ranks=1, timeout=100):
+def genius(folder, name, deck, env=None, ranks=1, timeout=300):
     exe, home = find_genius()
     work = folder / (name if name == "." else re.sub(r"\W+", "_", name))
     work.mkdir(exist_ok=True)

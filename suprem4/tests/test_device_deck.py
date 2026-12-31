@@ -171,9 +171,9 @@ def leakage():
         (mesh_dir / fab_3d.MESH).write_text('r 1 Silicon silicon\np 0 0 0\n', encoding='utf-8')
         (mesh_dir / 'device.inp').write_text('BOUNDARY Type=OhmicContact ID=gate\nMODEL Region=silicon Fermi=false\n'
                                              'METHOD Type=DDML1\nSOLVE Type=EQUILIBRIUM\nEND\n', encoding='utf-8')
-        runs = fab_3d.test_decks(case, 'physics gate_tunneling=direct poly_depletion=on\nCONTACT Type=GateContact ID=gate WorkFunction=4.17\n'
+        runs = fab_3d.test_decks(case, 'physics gate_tunneling=direct poly_depletion=on fermi=on\nCONTACT Type=GateContact ID=gate WorkFunction=4.17\n'
                                        'test transfer vds=0.05 vgs.stop=1\n', 'd.genius')
-        assert len(runs) == 1 and 'Dir.Tunneling=true Tunneling.SelfConsistent=true' in runs[0][2], runs[0][2]
+        assert len(runs) == 1 and 'Fermi=true Dir.Tunneling=true Tunneling.SelfConsistent=true' in runs[0][2], runs[0][2]
     expect_error('physics tat=on srh=off', 'needs srh=on')
     expect_error('physics gate_tunneling=yes', 'gate_tunneling= is one of')
     expect_error('physics srh_tau=0', 'SRH lifetime')

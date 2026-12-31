@@ -255,8 +255,11 @@ void IF_Metal_OhmicBC::DG_Function ( PetscScalar * x, Vec f, InsertMode &add_val
     //governing equation for Ohmic contact boundary
     if(semiconductor_region->get_advanced_model()->Fermi) //Fermi
     {
-      PetscScalar Ec =  -(e*V_semiconductor + semiconductor_node_data->affinity());
-      PetscScalar Ev =  -(e*V_semiconductor + semiconductor_node_data->affinity()+ Eg);
+      // band edges with the band-gap narrowing, as in the other solvers (2026-12-31)
+      const PetscScalar dEc = semiconductor_region->material()->band->EgNarrowToEc ( p, n, T );
+      const PetscScalar dEv = semiconductor_region->material()->band->EgNarrowToEv ( p, n, T );
+      PetscScalar Ec =  -(e*V_semiconductor + semiconductor_node_data->affinity() + dEc);
+      PetscScalar Ev =  -(e*V_semiconductor + semiconductor_node_data->affinity() + Eg - dEv);
 
       // the quasi-fermi potential equals to electrode Vapp
       PetscScalar phin = V_resistance - dV + resistance_node_data->affinity()/e;
@@ -559,8 +562,11 @@ void IF_Metal_OhmicBC::DG_Jacobian ( PetscScalar * x, SparseMatrix<PetscScalar> 
     //governing equation for Ohmic contact boundary
     if(semiconductor_region->get_advanced_model()->Fermi) //Fermi
     {
-      AsmtDScalar Ec =  -(e*V_semiconductor + semiconductor_node_data->affinity());
-      AsmtDScalar Ev =  -(e*V_semiconductor + semiconductor_node_data->affinity() + Eg);
+      // band edges with the band-gap narrowing, as in the other solvers (2026-12-31)
+      const PetscScalar dEc = semiconductor_region->material()->band->EgNarrowToEc ( p.getValue(), n.getValue(), T );
+      const PetscScalar dEv = semiconductor_region->material()->band->EgNarrowToEv ( p.getValue(), n.getValue(), T );
+      AsmtDScalar Ec =  -(e*V_semiconductor + semiconductor_node_data->affinity() + dEc);
+      AsmtDScalar Ev =  -(e*V_semiconductor + semiconductor_node_data->affinity() + Eg - dEv);
 
       // the quasi-fermi potential equals to electrode Vapp
       AsmtDScalar phin = V_resistance - dV + resistance_node_data->affinity()/e;

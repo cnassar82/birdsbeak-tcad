@@ -138,7 +138,16 @@ def add_nodes(result: dict, deck: Path, layout: Path | None, computed: list, val
 
 # ---- the handoff deck
 
-def handoff_deck(rendered: str, row: int, mark: str) -> str:
+def mesh_card(genius_text: str | None) -> str:
+    """The regrid card for a device's (rendered) Genius file. The density gradient needs a finer first silicon row than
+    the default 1 nm, which holds the whole inversion layer at 4e18 cm^-3 (17 % less current on a 100 nm NMOS). At
+    0.25 nm the current is within 1 % of that on 0.1 nm rows (suprem4/doc/density_gradient_2d_20261231.md)."""
+    if genius_text and device_deck.parse(genius_text).models.density_gradient:
+        return "regrid device surf.first=0.00025"
+    return "regrid device"
+
+
+def handoff_deck(rendered: str, row: int, mark: str, genius_text: str | None = None) -> str:
     """The SUPREM-IV run that turns the last process structure into the device mesh Genius solves:
     the setup cards replayed (a structure file does not hold them), then regrid device."""
     lines, _ = unmark(rendered)
@@ -151,7 +160,7 @@ def handoff_deck(rendered: str, row: int, mark: str) -> str:
         *replay,
         f"structure infile={PARENT_FILE}",
         f"structure outfile={OUTPUT}",
-        "regrid device",
+        mesh_card(genius_text),
         f"structure outfile={DEVICE_MESH}",
         f"printf {mark} {row + 1}",
         "",

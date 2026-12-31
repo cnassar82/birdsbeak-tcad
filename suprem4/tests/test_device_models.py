@@ -31,6 +31,7 @@ def main():
     assert DeviceModels().quantum == 'off' and DeviceModels().bbt == 'off'      # off unless asked for
     assert DeviceModels.from_dict({'quantum': True}).quantum == 'on'            # saved before holes were an option
     assert DeviceModels.from_dict({'quantum': False}).quantum == 'off'
+    assert DeviceModels(quantum='both').density_gradient == 'DG.Elec=true DG.Hole=true'
     expect_error(lambda: DeviceModels.from_dict({'mobilty': 'IALM'}), 'Unknown device model')
     expect_error(lambda: DeviceModels.from_dict({'mobility': 'Nope'}), 'Unknown mobility')
     expect_error(lambda: DeviceModels.from_dict({'bbt': 'on'}), 'bbt= is one of')
