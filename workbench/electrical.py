@@ -6,15 +6,24 @@ from pathlib import Path
 import re
 
 from curves import read_table
+import thermal
+import time_tests
 
 MEASUREMENTS = ("ID–VDS family", "ID–VGS transfer", "BVDSS", "C–V (quasi-static)", "Gummel (IC, IB–VBE)",
-                "IC–VCE family", "Diode I–V", "AC / RF (Y, S, fT, fmax)")
+                "IC–VCE family", "Diode I–V", "AC / RF (Y, S, fT, fmax)", *time_tests.KINDS)
 CV = MEASUREMENTS[3]
 GUMMEL, FAMILY = MEASUREMENTS[4], MEASUREMENTS[5]
 DIODE = MEASUREMENTS[6]
 AC = MEASUREMENTS[7]
 BIPOLAR = (GUMMEL, FAMILY)
 VT_300K = 0.025852   # kT/q at 300 K (V)
+
+
+def thermal_voltage(measurement):
+    """kT/q at the temperature of the test (V)."""
+    return VT_300K * measurement.get("temperature_K", 300.0) / 300.0
+
+
 MARKER = "# workbench-measurement "
 IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_.:-]*")
 PREFIX = re.compile(r"[A-Za-z_][A-Za-z0-9_-]{0,63}")
@@ -50,8 +59,12 @@ def classical_start(deck: str) -> str:
     if not first or not re.search(r"\bType=EQUILIBRIUM\b", first[0], flags=re.I):
         return deck
     methods = re.findall(r"^METHOD\b.*$", deck[:first.start()], flags=re.M | re.I)
-    if not methods or not re.search(r"\bType=DDML1\b", methods[-1], flags=re.I):
+    solver = re.search(r"\bType=(DDML1|DDML2|EBML3)\b", methods[-1], flags=re.I) if methods else None
+    if not solver:
         return deck
+    if solver[1].upper() != "DDML1":      # the temperature equations start from the isothermal solution
+        isothermal = re.sub(r"\bType=\w+", "Type=DDML1", methods[-1], count=1, flags=re.I)
+        return classical_start(f"{deck[:first.start()]}{isothermal}\nSOLVE Type=EQUILIBRIUM\n{methods[-1]}\n{deck[first.start():]}")
     solver = " ".join(re.findall(r"\b(?:LS|PC)=\S+", methods[-1], flags=re.I))
     return (deck[:first.start()] + f"METHOD Type=Poisson NS=Basic {solver}".rstrip() + " MaxIteration=100\n"
             + f"SOLVE Type=EQUILIBRIUM\n{methods[-1]}\n" + deck[first.start():])
@@ -88,12 +101,15 @@ def quantum_start(deck: str) -> str:
 
 def keep_models(head: str, test: str) -> str:
     """A MODEL card resets the settings it does not name, so the test's own MODEL cards (impact
-    ionization) repeat the header's for their region. DC_METHOD becomes the header's METHOD card."""
-    if DC_METHOD in test:
+    ionization) repeat the header's for their region. DC_METHOD becomes the header's METHOD card, and
+    time_tests.TRANSIENT_METHOD that card without damping: a time step starts close to its solution, and the
+    damped Newton steps take 1.6 times as long."""
+    if DC_METHOD in test or time_tests.TRANSIENT_METHOD in test:
         methods = re.findall(r"^METHOD\b.*$", head, flags=re.M | re.I)
         if not methods:
-            raise ValueError("The deck has no METHOD card to return to after an AC solve.")
+            raise ValueError("The deck has no METHOD card for the test to return to.")
         test = test.replace(DC_METHOD, methods[-1])
+        test = test.replace(time_tests.TRANSIENT_METHOD, re.sub(r"\s+Damping=\S+", "", methods[-1], flags=re.I) + " Damping=No")
     base = {}
     for card in re.findall(r"^MODEL\s+(.*)$", head, flags=re.M | re.I):
         words = dict(word.split("=", 1) for word in card.split() if "=" in word)
@@ -145,6 +161,8 @@ def measurement_cards(kind, values):
         return diode_cards(values, number, magnitude, fmt)
     if kind == AC:
         return ac_cards(values, number, magnitude, fmt)
+    if kind in time_tests.KINDS:
+        return time_tests.CARDS[kind](values, number, magnitude, fmt)
     drain, gate, source = (values[name] for name in ("drain", "gate", "source"))
     if any(not IDENTIFIER.fullmatch(name) for name in (drain, gate, source)):
         raise ValueError("Enter the existing Genius drain, gate, and source electrode labels.")
@@ -372,7 +390,7 @@ def gummel_result(directory, measurement):
         if len(points) >= 3:
             slope, intercept = _fit_line(*zip(*points))
             if slope > 0:
-                result[name] = 1 / (VT_300K * slope)
+                result[name] = 1 / (thermal_voltage(measurement) * slope)
                 result["IS_A" if name == "NF" else "ISE_A"] = math.exp(intercept)
                 result[f"{name}_fit_A"] = [low, high]   # the current range of the fit
     if "beta_max" not in result:
@@ -527,7 +545,7 @@ def diode_result(directory, measurement):
                 try:
                     slope, intercept = _fit_line(*zip(*fit_pts))
                     if slope > 0:
-                        result["n_ideality"] = 1.0 / (VT_300K * slope)
+                        result["n_ideality"] = 1.0 / (thermal_voltage(measurement) * slope)
                         result["IS_A"] = math.exp(intercept)
                 except ValueError:
                     pass
@@ -713,13 +731,13 @@ def ac_result(directory, measurement):
         names, data = read_table(path)
         columns[k] = names, np.array(data, dtype=float).T
 
-    def current(k, contact):       # admittance dI(contact)/dV(driven contact)
-        names, data = columns[k]
-        found = {part: next((i for i, name in enumerate(names) if re.fullmatch(
-            rf"{part}\([^,()]+,{re.escape(contact)}(?:\[[^\]]*\])?\) \[[SF]\]", name, re.I)), None) for part in "GC"}
-        if None in found.values():
+    def current(k, contact):       # admittance dI(contact)/dV(driven contact), over all boundaries of the contact:
+        names, data = columns[k]   # a metal gate has one with every insulator it touches
+        found = {part: [i for i, name in enumerate(names) if re.fullmatch(
+            rf"{part}\([^,()]+,{re.escape(contact)}(?:\[[^\]]*\])?\) \[[SF]\]", name, re.I)] for part in "GC"}
+        if not all(found.values()):
             raise ValueError(f"{prefix}_port{k + 1}.dat has no AC current of {contact}.")
-        return data[:, found["G"]] + 2j * pi * data[:, 0] * data[:, found["C"]]
+        return data[:, found["G"]].sum(axis=1) + 2j * pi * data[:, 0] * data[:, found["C"]].sum(axis=1)
 
     count = min(len(data) for _, data in columns.values())
     if count < 2:
@@ -727,7 +745,8 @@ def ac_result(directory, measurement):
     f = columns[0][1][:count, 0]
     w = 2 * pi * f
     y = np.array([[current(k, contact)[:count] for k in range(3)] for contact in ports])    # y[contact, driven]
-    everyone = [m[1] for name in columns[0][0] if (m := re.fullmatch(r"G\([^,()]+,([^\[\]()]+)(?:\[[^\]]*\])?\) \[S\]", name))]
+    everyone = dict.fromkeys(m[1] for name in columns[0][0]
+                             if (m := re.fullmatch(r"G\([^,()]+,([^\[\]()]+)(?:\[[^\]]*\])?\) \[S\]", name)))
     total = np.abs([sum(current(k, contact)[:count] for contact in everyone) for k in range(3)])
     largest = np.array([np.max([np.abs(current(k, contact)[:count]) for contact in everyone], axis=0) for k in range(3)])
     y11, y12, y21, y22 = y[0, 0], y[0, 1], y[1, 0], y[1, 1]
@@ -1175,8 +1194,37 @@ def curve_names(directory):
         return {}
 
 
+def specification(test):
+    """What a test measures: its MARKER line, {} without one."""
+    line = test.partition("\n")[0]
+    return json.loads(line[len(MARKER):]) if line.startswith(MARKER) else {}
+
+
+def tagged(test, **extra):
+    """A test's cards with more entries in its specification."""
+    meta = specification(test)
+    if not meta:
+        return test
+    return MARKER + json.dumps({**meta, **extra}, separators=(",", ":")) + "\n" + test.partition("\n")[2]
+
+
+def peak_temperature(directory, curves):
+    """The highest lattice temperature in the tables of a test (K); None for an isothermal solver."""
+    peak = None
+    for name in dict.fromkeys(curve["file"] for curve in curves):
+        try:
+            found = table_column(*read_table(directory / name), "Tmax [K]")
+        except (OSError, ValueError, KeyError):
+            continue
+        found = [value for value in found if isfinite(value)]
+        if found:
+            peak = max([peak or 0.0, *found])
+    return peak
+
+
 def collect_measurements(directory, deck, simulation_status):
     warnings = []
+    ambient = thermal.ambient_of(deck.read_text(encoding="utf-8", errors="replace"))
     with deck.open(encoding="utf-8", errors="replace") as stream:
         for line in stream:
             if not line.startswith(MARKER):
@@ -1186,6 +1234,8 @@ def collect_measurements(directory, deck, simulation_status):
                 prefix = measurement["prefix"]
                 if not PREFIX.fullmatch(prefix) or measurement["kind"] not in MEASUREMENTS:
                     raise ValueError("Invalid measurement specification.")
+                if ambient != thermal.AMBIENT:
+                    measurement["temperature_K"] = ambient
                 if measurement["kind"] in (CV, AC):   # the table is computed from the output files first
                     try:
                         measurement["result"] = (cv_result if measurement["kind"] == CV else ac_result)(directory, measurement)
@@ -1206,6 +1256,12 @@ def collect_measurements(directory, deck, simulation_status):
                                                  else {"status": "no_curve"})
                     except (OSError, ValueError, KeyError) as error:
                         measurement["result"] = {"status": "unavailable", "detail": str(error)}
+                elif measurement["kind"] in time_tests.KINDS:
+                    try:
+                        measurement["result"] = (time_tests.RESULTS[measurement["kind"]](directory, measurement) if curves
+                                                 else {"status": "no_curve"})
+                    except (OSError, ValueError, KeyError, IndexError) as error:
+                        measurement["result"] = {"status": "unavailable", "detail": str(error)}
                 elif measurement["kind"] == DIODE:
                     try:
                         measurement["result"] = (diode_result(directory, {**measurement, "curves": curves})
@@ -1221,6 +1277,10 @@ def collect_measurements(directory, deck, simulation_status):
                             measurement["result"] = {"status": "unavailable", "detail": str(error)}
                     else:
                         measurement["result"] = {"status": "no_curve"}
+                peak = peak_temperature(directory, curves)
+                if peak is not None:
+                    measurement.setdefault("result", {"status": "curves_ready"}).update(
+                        Tmax_K=peak, DeltaT_K=peak - ambient)
                 (directory / f"{prefix}.measurement.json").write_text(
                     json.dumps(measurement, indent=2) + "\n", encoding="utf-8",
                 )

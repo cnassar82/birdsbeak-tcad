@@ -157,6 +157,11 @@ private:
   bool _applied_to_system;
 
   /**
+   * the semiconductors hold the generation of a source: the last solve was with light or particles
+   */
+  bool _generation;
+
+  /**
    * all the particle sources
    */
   std::vector<Particle_Source *> _particle_sources;

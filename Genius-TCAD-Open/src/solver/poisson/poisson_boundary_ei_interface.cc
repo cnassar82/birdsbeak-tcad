@@ -170,10 +170,8 @@ void ElectrodeInsulatorInterfaceBC::Poissin_Function(PetscScalar * x, Vec f, Ins
             // record the source row
             src_row.push_back(fvm_node->global_offset());
 
-            // find the position of ghost node
-            // since we know only one ghost node exit, there is ghost_node_begin()
-            FVM_Node::fvm_ghost_node_iterator gn_it = fvm_node->ghost_node_begin();
-            const FVM_Node * ghost_fvm_node = (*gn_it).first;
+            // the node of the metal; other insulators may meet here too
+            const FVM_Node * ghost_fvm_node = conductor_fvm_node(*node_it);
 
             genius_assert(fvm_node->root_node()->processor_id() == ghost_fvm_node->root_node()->processor_id() );
 
@@ -199,9 +197,6 @@ void ElectrodeInsulatorInterfaceBC::Poissin_Function(PetscScalar * x, Vec f, Ins
           case MetalRegion:
           case ElectrodeRegion:
           {
-            // a node on the Interface of Electrode-Insulator should only have one ghost node.
-            genius_assert(fvm_node->n_ghost_node()==1);
-
             // do nothing
             break;
           }
@@ -313,10 +308,8 @@ for(node_it = nodes_begin(); node_it!=end_it; ++node_it )
         // Insulator-Semiconductor interface at Insulator side, we should add the rows to semiconductor region
         case InsulatorRegion:
         {
-          // find the position of ghost node
-          // since we know only one ghost node exit, there is ghost_node_begin()
-          FVM_Node::fvm_ghost_node_iterator gn_it = fvm_node->ghost_node_begin();
-          const FVM_Node * ghost_fvm_node = (*gn_it).first;
+          // the node of the metal; other insulators may meet here too
+          const FVM_Node * ghost_fvm_node = conductor_fvm_node(*node_it);
 
           genius_assert(fvm_node->root_node()->processor_id() == ghost_fvm_node->root_node()->processor_id() );
 

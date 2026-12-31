@@ -85,7 +85,7 @@ void NeumannBC::EBM3_Function(PetscScalar * x, Vec f, InsertMode &add_value_flag
           PetscScalar T = x[fvm_node->local_offset()+node_Tl_offset];  // lattice temperature
 
           // add heat flux out of Neumann boundary to lattice temperature equatiuon
-          PetscScalar S  = fvm_node->outside_boundary_surface_area();
+          PetscScalar S  = cooled_area(fvm_node);
           PetscScalar fT = Heat_Transfer*(T_external()-T)*S;
 
           VecSetValue(f, fvm_node->global_offset()+node_Tl_offset, fT, ADD_VALUES);
@@ -149,7 +149,7 @@ void NeumannBC::EBM3_Jacobian(PetscScalar * x, SparseMatrix<PetscScalar> *jac, I
           AutoDScalar T = x[fvm_node->local_offset()+node_Tl_offset];  T.setADValue(0, 1.0); // lattice temperature
 
           // add heat flux out of Neumann boundary to lattice temperature equatiuon
-          PetscScalar S  = fvm_node->outside_boundary_surface_area();
+          PetscScalar S  = cooled_area(fvm_node);
           AutoDScalar fT = Heat_Transfer*(T_external()-T)*S;
 
           jac->add( fvm_node->global_offset()+node_Tl_offset,  fvm_node->global_offset()+node_Tl_offset,  fT.getADValue(0) );

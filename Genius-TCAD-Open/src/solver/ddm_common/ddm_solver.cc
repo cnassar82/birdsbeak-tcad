@@ -127,24 +127,39 @@ void DDMSolverBase::hook_ksp_post_solve()
 
 int DDMSolverBase::create_solver()
 {
-  // the Hurkx factor and trap-assisted tunneling are in the DDML1 and density-gradient equations only: do not solve without them
-  const SolverSpecify::SolverType type = this->solver_type();
-  if( type != SolverSpecify::DDML1 && type != SolverSpecify::DENSITY_GRADIENT &&
-      type != SolverSpecify::DDML1MIX && type != SolverSpecify::DDML1MIXA )
+  // solvers with the Hurkx factor and trap-assisted tunneling in their equations: do not solve without them
+  bool tunneling = false;
+  switch( this->solver_type() )
+  {
+    case SolverSpecify::DDML1    : case SolverSpecify::DDML1MIX : case SolverSpecify::DDML1MIXA :
+    case SolverSpecify::DDML2    : case SolverSpecify::DDML2MIX : case SolverSpecify::DDML2MIXA :
+    case SolverSpecify::EBML3    : case SolverSpecify::EBML3MIX : case SolverSpecify::EBML3MIXA :
+    case SolverSpecify::DENSITY_GRADIENT : tunneling = true; break;
+    default : break;
+  }
+  if( !tunneling )
     for(unsigned int n=0; n<_system.n_regions(); n++)
     {
       const SimulationRegion * region = _system.region(n);
-      if( region->type() == SemiconductorRegion && region->get_advanced_model()->BandBandHurkx )
-      {
-        MESSAGE<<"ERROR: Region "<<region->name()<<": BBT=hurkx works with METHOD Type=DDML1 and QDDM only. Use BBT=local with this solver."<<std::endl; RECORD();
-        genius_error();
-      }
-      if( region->type() == SemiconductorRegion && region->get_advanced_model()->TrapAssistedTunneling )
-      {
-        MESSAGE<<"ERROR: Region "<<region->name()<<": TAT=hurkx works with METHOD Type=DDML1 and QDDM only."<<std::endl; RECORD();
-        genius_error();
-      }
+      if( region->type() != SemiconductorRegion ) continue;
+      const char * model = region->get_advanced_model()->BandBandHurkx ? "BBT=hurkx" :
+                           region->get_advanced_model()->TrapAssistedTunneling ? "TAT=hurkx" : 0;
+      if( !model ) continue;
+      MESSAGE<<"ERROR: Region "<<region->name()<<": "<<model<<" works with METHOD Type=DDML1, DDML2, EBML3 and QDDM only."<<std::endl; RECORD();
+      genius_error();
     }
+
+  // the contact inside a 1D base, which leaves the minority carriers alone
+  if( this->solver_type() != SolverSpecify::DDML1 && this->solver_type() != SolverSpecify::POISSON )
+    for(unsigned int n=0; n<_system.get_bcs()->n_bcs(); n++)
+    {
+      const BoundaryCondition * bc = _system.get_bcs()->get_bc(n);
+      if( !bc->has_flag("majority.only") || !bc->flag("majority.only") ) continue;
+      MESSAGE<<"ERROR: Contact "<<bc->label()<<": Majority.Only=true works with METHOD Type=DDML1 only."<<std::endl; RECORD();
+      genius_error();
+    }
+
+  set_thermal_resistance();
 
   set_nonlinear_solver_type ( SolverSpecify::NS );
   set_linear_solver_type    ( SolverSpecify::LS );
@@ -300,6 +315,32 @@ int DDMSolverBase::destroy_solver()
   return FVM_FlexNonlinearSolver::destroy_solver();
 }
 
+
+
+void DDMSolverBase::set_thermal_resistance()
+{
+  BoundaryConditionCollector * bcs = _system.get_bcs();
+  std::vector<BoundaryCondition *> sinks;
+  for(unsigned int n=0; n<bcs->n_bcs(); ++n)
+    if( bcs->get_bc(n)->has_scalar("thermal.res") ) sinks.push_back(bcs->get_bc(n));
+  if( sinks.empty() ) return;
+
+  for(unsigned int n=0; n<bcs->n_bcs(); ++n)
+    if( bcs->get_bc(n)->has_scalar("heat.transfer") ) bcs->get_bc(n)->scalar("heat.transfer") = 0.0;
+
+  for(size_t i=0; i<sinks.size(); ++i)
+  {
+    // spread over the boundary, so that the mean temperature of the boundary is that of the environment + power * resistance
+    BoundaryCondition * bc = sinks[i];
+    PetscScalar area = 0.0;
+    for(BoundaryCondition::const_node_iterator it = bc->nodes_begin(); it != bc->nodes_end(); ++it)
+      if( (*it)->processor_id() == Genius::processor_id() ) area += bc->cooled_area((*bc->region_node_begin(*it)).second.second)*bc->z_width();
+    Parallel::sum(area);
+    bc->scalar("heat.transfer") = 1.0/(bc->scalar("thermal.res")*area);
+    MESSAGE<<"Heat leaves through "<<bc->label()<<" ("<<bc->scalar("thermal.res")/(PhysicalUnit::K/PhysicalUnit::W)
+           <<" K/W); the other boundaries are adiabatic."<<std::endl; RECORD();
+  }
+}
 
 
 bool DDMSolverBase::heat_sink() const
@@ -1858,6 +1899,9 @@ int DDMSolverBase::solve_iv_trace()
   const PetscScalar Iref = 1e-5*PhysicalUnit::A;
   const PetscScalar Ifloor = 1e-18*PhysicalUnit::A;
   const PetscScalar Inoise = 1e-9*PhysicalUnit::A;    // below it a negative dI/dV on a flat curve is leakage noise
+  // below it no load: V/I would be 1e14 Ohm and more, and turn the current's rounding error into volts (Newton jumped
+  // between two states with a lattice temperature). The growth limit of a step is enough on a curve that only rises.
+  const PetscScalar Iload = 1e-13*PhysicalUnit::A;
 
   // slope of the curve (dimensionless) at the last accepted point and at the new one, and as angles
   PetscScalar g=0;
@@ -2018,6 +2062,7 @@ int DDMSolverBase::solve_iv_trace()
         conductance = std::max(0.0, conductance - (Potential != 0.0 ? std::abs(I/Potential) : conductance));
       if (std::abs(I) < Inoise && conductance < 0.0 && std::abs(slope) < 60*degree)
         conductance = 0.0;
+      if (std::abs(I) < Iload) conductance = std::min(0.0, conductance);
       g_new = Vref/Iunit*conductance;
       Rload_new = Vref/Iunit*g_new;
       slope_new = atan(g_new);

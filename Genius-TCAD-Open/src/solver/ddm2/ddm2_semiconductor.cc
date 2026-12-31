@@ -25,6 +25,7 @@
 #include "solver_specify.h"
 
 #include "log.h"
+#include "tunneling_generation.h"
 #include "jflux2.h"
 
 
@@ -473,29 +474,32 @@ void SemiconductorSimulationRegion::DDM2_Function(PetscScalar * x, Vec f, Insert
           y.push_back ( kap*(T1 - T2)/length*partial_area + H*truncated_partial_area);
         }
 
-        if (get_advanced_model()->BandBandTunneling && SolverSpecify::Type!=SolverSpecify::EQUILIBRIUM)
+        if ((get_advanced_model()->BandBandTunneling || get_advanced_model()->TrapAssistedTunneling) && SolverSpecify::Type!=SolverSpecify::EQUILIBRIUM && E.size_sq() > 0.0)
         {
-          PetscScalar GBTBT1 = mt->band->BB_Tunneling(T1, E.size());
-          PetscScalar GBTBT2 = mt->band->BB_Tunneling(T2, E.size());
+          const PetscScalar F = E.size();
+          const PetscScalar G1 = 0.5*truncated_partial_volume*tunneling_pair_generation<PetscScalar>(get_advanced_model(), mt, fvm_n1, n1_data, n1, p1, T1, F);
+          const PetscScalar G2 = 0.5*truncated_partial_volume*tunneling_pair_generation<PetscScalar>(get_advanced_model(), mt, fvm_n2, n2_data, n2, p2, T2, F);
 
           if( fvm_n1->root_node()->processor_id()==Genius::processor_id() )
           {
-            // continuity equation
-            iy.push_back( fvm_n1->global_offset() + 1);
-            y.push_back ( 0.5*GBTBT1*truncated_partial_volume );
-
-            iy.push_back( fvm_n1->global_offset() + 2);
-            y.push_back ( 0.5*GBTBT1*truncated_partial_volume );
+            // a pair costs the gap and the thermal energy of both carriers, as it gives them back when it recombines
+            iy.push_back( fvm_n1->global_offset() + 1 );
+            y.push_back ( G1 );
+            iy.push_back( fvm_n1->global_offset() + 2 );
+            y.push_back ( G1 );
+            iy.push_back( fvm_n1->global_offset() + 3 );
+            y.push_back ( -G1*(Eg1+3*kb*T1) );
           }
 
           if( fvm_n2->root_node()->processor_id()==Genius::processor_id() )
           {
-            // continuity equation
-            iy.push_back( fvm_n2->global_offset() + 1);
-            y.push_back ( 0.5*GBTBT2*truncated_partial_volume );
-
-            iy.push_back( fvm_n2->global_offset() + 2);
-            y.push_back ( 0.5*GBTBT2*truncated_partial_volume );
+            // a pair costs the gap and the thermal energy of both carriers, as it gives them back when it recombines
+            iy.push_back( fvm_n2->global_offset() + 1 );
+            y.push_back ( G2 );
+            iy.push_back( fvm_n2->global_offset() + 2 );
+            y.push_back ( G2 );
+            iy.push_back( fvm_n2->global_offset() + 3 );
+            y.push_back ( -G2*(Eg2+3*kb*T2) );
           }
         }
 
@@ -556,6 +560,9 @@ void SemiconductorSimulationRegion::DDM2_Function(PetscScalar * x, Vec f, Insert
             y.push_back ( (riin1*GIIn+riip1*GIIp)*ii_volume );
 
             n1_data->ImpactIonization() += (riin1*GIIn+riip1*GIIp)*ii_volume/fvm_n1->volume();
+            // energy of the pair, taken from the lattice
+            iy.push_back( fvm_n1->global_offset() + 3 );
+            y.push_back ( -(Eg+3*kb*T)*(riin1*GIIn+riip1*GIIp)*ii_volume );
           }
 
           if( fvm_n2->root_node()->processor_id()==Genius::processor_id() )
@@ -568,6 +575,9 @@ void SemiconductorSimulationRegion::DDM2_Function(PetscScalar * x, Vec f, Insert
             y.push_back ( (riin2*GIIn+riip2*GIIp)*ii_volume );
 
             n2_data->ImpactIonization() += (riin2*GIIn+riip2*GIIp)*ii_volume/fvm_n2->volume();
+            // energy of the pair, taken from the lattice
+            iy.push_back( fvm_n2->global_offset() + 3 );
+            y.push_back ( -(Eg+3*kb*T)*(riin2*GIIn+riip2*GIIp)*ii_volume );
           }
         }
 
@@ -606,7 +616,7 @@ void SemiconductorSimulationRegion::DDM2_Function(PetscScalar * x, Vec f, Insert
     mt->mapping(fvm_node->root_node(), node_data, SolverSpecify::clock);      // map this node and its data to material database
     PetscScalar R   = mt->band->Recomb(p, n, T)*fvm_node->volume();         // the recombination term
     PetscScalar rho = e*(node_data->Net_doping() + p - n)*fvm_node->volume(); // the charge density
-    PetscScalar HR  = R*(node_data->Eg()+3*kb*T);                             // heat due to carrier recombination
+    PetscScalar HR  = R*(mt->band->Eg(T)+3*kb*T);                           // heat due to carrier recombination
 
     // consider carrier generation
     PetscScalar Field_G = node_data->Field_G()*fvm_node->volume();
@@ -807,7 +817,11 @@ void SemiconductorSimulationRegion::DDM2_Jacobian(PetscScalar * x, SparseMatrix<
         mt->set_ad_num(adtl::AutoDScalar::numdir);
         for(unsigned int c=0; c<3; ++c)
           for(unsigned int k=old_numdir; k<adtl::AutoDScalar::numdir; ++k)
+          {
             E(c).setADValue(k, 0.0);
+            Jnv(c).setADValue(k, 0.0);
+            Jpv(c).setADValue(k, 0.0);
+          }
 
         VectorValue<AutoDScalar> E_insul(0.0,0.0,0.0);
         const Elem * elem_insul;
@@ -1086,25 +1100,26 @@ void SemiconductorSimulationRegion::DDM2_Jacobian(PetscScalar * x, SparseMatrix<
           jac->add_row(  row[7],  cell_col.size(),  &cell_col[0],  ff4.getADValue() );
         }
 
-        if (get_advanced_model()->BandBandTunneling && SolverSpecify::Type!=SolverSpecify::EQUILIBRIUM)
+        if ((get_advanced_model()->BandBandTunneling || get_advanced_model()->TrapAssistedTunneling) && SolverSpecify::Type!=SolverSpecify::EQUILIBRIUM && E.size_sq().getValue() > 0.0)
         {
-          AutoDScalar GBTBT1 = mt->band->BB_Tunneling(T1, E.size());
-          AutoDScalar GBTBT2 = mt->band->BB_Tunneling(T2, E.size());
+          const AutoDScalar F = E.size();
+          const AutoDScalar G1 = 0.5*truncated_partial_volume*tunneling_pair_generation<AutoDScalar>(get_advanced_model(), mt, fvm_n1, n1_data, n1, p1, T1, F);
+          const AutoDScalar G2 = 0.5*truncated_partial_volume*tunneling_pair_generation<AutoDScalar>(get_advanced_model(), mt, fvm_n2, n2_data, n2, p2, T2, F);
 
           if( fvm_n1->root_node()->processor_id()==Genius::processor_id() )
           {
-            // continuity equation
-            AutoDScalar continuity = 0.5*GBTBT1*truncated_partial_volume;
-            jac->add_row(  row[1],  cell_col.size(),  &cell_col[0],  continuity.getADValue() );
-            jac->add_row(  row[2],  cell_col.size(),  &cell_col[0],  continuity.getADValue() );
+            // a pair costs the gap and the thermal energy of both carriers, as it gives them back when it recombines
+            jac->add_row(  row[1],  cell_col.size(),  &cell_col[0],  (G1).getADValue() );
+            jac->add_row(  row[2],  cell_col.size(),  &cell_col[0],  (G1).getADValue() );
+            jac->add_row(  row[3],  cell_col.size(),  &cell_col[0],  (-G1*(Eg1+3*kb*T1)).getADValue() );
           }
 
           if( fvm_n2->root_node()->processor_id()==Genius::processor_id() )
           {
-            // continuity equation
-            AutoDScalar continuity = 0.5*GBTBT2*truncated_partial_volume;
-            jac->add_row(  row[5],  cell_col.size(),  &cell_col[0],  continuity.getADValue() );
-            jac->add_row(  row[6],  cell_col.size(),  &cell_col[0],  continuity.getADValue() );
+            // a pair costs the gap and the thermal energy of both carriers, as it gives them back when it recombines
+            jac->add_row(  row[5],  cell_col.size(),  &cell_col[0],  (G2).getADValue() );
+            jac->add_row(  row[6],  cell_col.size(),  &cell_col[0],  (G2).getADValue() );
+            jac->add_row(  row[7],  cell_col.size(),  &cell_col[0],  (-G2*(Eg2+3*kb*T2)).getADValue() );
           }
         }
 
@@ -1165,6 +1180,8 @@ void SemiconductorSimulationRegion::DDM2_Jacobian(PetscScalar * x, SparseMatrix<
             AutoDScalar hole_continuity     = (riin1*GIIn+riip1*GIIp)*ii_volume ;
             jac->add_row(  row[1],  cell_col.size(),  &cell_col[0],  electron_continuity.getADValue() );
             jac->add_row(  row[2],  cell_col.size(),  &cell_col[0],  hole_continuity.getADValue() );
+            // energy of the pair, taken from the lattice
+            jac->add_row(  row[3],  cell_col.size(),  &cell_col[0],  (-(Eg+3*kb*T)*(riin1*GIIn+riip1*GIIp)*ii_volume).getADValue() );
           }
 
           if( fvm_n2->root_node()->processor_id()==Genius::processor_id() )
@@ -1174,6 +1191,8 @@ void SemiconductorSimulationRegion::DDM2_Jacobian(PetscScalar * x, SparseMatrix<
             AutoDScalar hole_continuity     = (riin2*GIIn+riip2*GIIp)*ii_volume ;
             jac->add_row(  row[5],  cell_col.size(),  &cell_col[0],  electron_continuity.getADValue() );
             jac->add_row(  row[6],  cell_col.size(),  &cell_col[0],  hole_continuity.getADValue() );
+            // energy of the pair, taken from the lattice
+            jac->add_row(  row[7],  cell_col.size(),  &cell_col[0],  (-(Eg+3*kb*T)*(riin2*GIIn+riip2*GIIp)*ii_volume).getADValue() );
           }
         }
 
@@ -1213,7 +1232,7 @@ void SemiconductorSimulationRegion::DDM2_Jacobian(PetscScalar * x, SparseMatrix<
     mt->mapping(fvm_node->root_node(), node_data, SolverSpecify::clock);                   // map this node and its data to material database
     AutoDScalar R   = mt->band->Recomb(p, n, T)*fvm_node->volume();                      // the recombination term
     AutoDScalar rho = e*(node_data->Net_doping() + p - n)*fvm_node->volume();              // the charge density
-    AutoDScalar HR  = R*(node_data->Eg()+3*kb*T);                                          // heat due to carrier recombination
+    AutoDScalar HR  = R*(mt->band->Eg(T)+3*kb*T);                                        // heat due to carrier recombination
 
     // ADD to Jacobian matrix,
     jac->add_row(  index[0],  4,  &index[0],  rho.getADValue() );

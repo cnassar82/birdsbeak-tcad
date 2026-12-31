@@ -124,6 +124,9 @@
     <parameter name="thickness" type="num" default="1e-08">
       <description></description>
     </parameter>
+    <parameter name="thermal.res" type="num" default="0">
+      <description>All heat of the device leaves through this boundary, by this thermal resistance (K/W); the other boundaries are adiabatic</description>
+    </parameter>
     <parameter name="type" type="enum" default="ohmiccontact">
       <description></description>
       <enum>absorbingboundary</enum>
@@ -2314,6 +2317,9 @@
     <description></description>
     <parameter name="e" type="num[]" element="3" default="0 0 1">
       <description></description>
+    </parameter>
+    <parameter name="envelop" type="string" default="">
+      <description>The ENVELOP card with the light's course in time</description>
     </parameter>
     <parameter name="e.phi" type="num" default="90">
       <description></description>

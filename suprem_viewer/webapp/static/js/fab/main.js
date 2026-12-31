@@ -1174,6 +1174,11 @@ function testResult(test, n) {
     actions.push(button(isCv ? "C–V" : "Curves", () => dock.openItems([{ path: test.report_path, label: lbl }], lbl, { replace: false, overlayCurves: true }),
       { small: true, title: "Open or overlay on the active I-V / C-V plot: " + test.report_path }));
   }
+  for (const report of test.reports || []) {       // a second plot of the test: the switching of an inverter, values against T
+    const lbl = `${tag ? `${tag} · ` : ""}${test.prefix} ${report.label}`;
+    actions.push(button(report.label, () => dock.openItems([{ path: report.path, label: lbl }], lbl, { replace: false, overlayCurves: true }),
+      { small: true, title: "Open or overlay on the active plot: " + report.path }));
+  }
   if (test.carriers_report_path) {
     const lbl = tag ? `${tag} · ${test.prefix} carriers` : `${test.prefix} carriers vs VG`;
     actions.push(button("n, p vs VG", () => dock.openItems([{ path: test.carriers_report_path, label: lbl }], lbl, { replace: false, overlayCurves: true }),

@@ -223,6 +223,16 @@ public:
 protected:
 
   /**
+   * transient: add the displacement current that ohmic and Schottky contacts take up through the insulators beside their
+   * metal, to the contacts' currents and equations (f), or to the Jacobian matrix when it is given
+   */
+  void insulator_displacement(const PetscScalar * lxx, Vec f, SparseMatrix<PetscScalar> * jac=NULL);
+
+  /// boundaries with Thermal.Res= take all the heat of the device; the others become adiabatic
+  void set_thermal_resistance();
+
+
+  /**
    * van Dort QM band-gap widening state of this solver: built at the first snes_solve, released (band
    * offsets restored, node pointers dropped) in destroy_solver / the destructor, so nothing outlives the
    * solver or a mesh change (2026-12-02, audit G1)

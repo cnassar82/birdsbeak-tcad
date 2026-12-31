@@ -93,6 +93,11 @@ private:
  void  _write_gnuplot_head();
 
  /**
+  * the solver has a lattice temperature: the table gets a column with its highest value
+  */
+ bool            _lattice_temperature();
+
+ /**
   * if we are in ddm solver
   */
  bool            _ddm;

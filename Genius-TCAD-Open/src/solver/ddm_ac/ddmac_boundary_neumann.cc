@@ -74,7 +74,7 @@ void NeumannBC::DDMAC_Fill_Matrix_Vector( Mat A, Vec b, const Mat J, const Petsc
       AutoDScalar T = fvm_node->node_data()->T();  T.setADValue(0, 1.0); // lattice temperature
 
       // add heat flux out of Neumann boundary to lattice temperature equatiuon
-      PetscScalar S  = fvm_node->outside_boundary_surface_area();
+      PetscScalar S  = cooled_area(fvm_node);
       AutoDScalar fT = Heat_Transfer*(T_external()-T)*S;
       PetscInt real_row = fvm_node->global_offset() + region->ebm_variable_offset(TEMPERATURE);
       PetscInt imag_row = fvm_node->global_offset() + region->ebm_n_variables() + region->ebm_variable_offset(TEMPERATURE) ;

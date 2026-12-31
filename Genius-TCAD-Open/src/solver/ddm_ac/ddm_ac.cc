@@ -24,6 +24,8 @@
 #include "parallel.h"
 #include "van_dort.h"
 #include "ddm_ac/ddm_ac.h"
+#include "ddm_ac/ddmac_utils.h"
+#include "insulator_displacement.h"
 #include "parallel.h"
 #include "mathfunc.h"  // for PI
 
@@ -91,18 +93,6 @@ int DDMACSolver::create_solver()
     if( !region->get_advanced_model()->QNEnabled && !region->get_advanced_model()->QPEnabled ) continue;
     MESSAGE<<"ERROR: Region "<<region->name()<<": the AC solver does not work with the density gradient (DG.Elec, DG.Hole). "
            <<"The van Dort correction (GENIUS_VANDORT=1) works."<<std::endl; RECORD();
-    genius_error();
-  }
-
-  // without temperature equations the Jacobian is that of DDML1; EBM3_Jacobian does not have TAT=hurkx or BBT=hurkx
-  for(unsigned int n=0; n<_system.n_regions() && !isothermal(); n++)
-  {
-    const SimulationRegion * region = _system.region(n);
-    if( region->type() != SemiconductorRegion ) continue;
-    const char * model = region->get_advanced_model()->BandBandHurkx ? "BBT=hurkx" :
-                         region->get_advanced_model()->TrapAssistedTunneling ? "TAT=hurkx" : 0;
-    if( !model ) continue;
-    MESSAGE<<"ERROR: Region "<<region->name()<<": "<<model<<" does not work with the temperature equations (EBM3)."<<std::endl; RECORD();
     genius_error();
   }
 
@@ -621,6 +611,23 @@ int DDMACSolver::post_solve_process()
 
   VecRestoreArray ( lx, &lxx );
 
+  // the field that ends on the other faces of a contact's metal (its own nodes are in its boundary condition)
+  VecGetArray ( lx, &lxx );
+  std::vector<ContactInsulator> contacts;
+  contact_insulators ( _system.get_bcs(), contacts );
+  for ( size_t n=0; n<contacts.size(); ++n )
+  {
+    std::complex<PetscScalar> I ( 0.0, 0.0 );
+    for ( size_t i=0; i<contacts[n].faces.size(); ++i )
+    {
+      const FVM_Node * node = contacts[n].faces[i];
+      I += DDMAC::electric_flux ( lxx, _system.region ( node->subdomain_id() ), node );
+    }
+    Parallel::sum ( I );
+    contacts[n].bc->ext_circuit()->current_ac() += I*std::complex<PetscScalar> ( 0.0, omega*_system.z_width() );
+  }
+  VecRestoreArray ( lx, &lxx );
+
   add_gate_current();
 
   return FVM_LinearSolver::post_solve_process();
@@ -753,12 +760,25 @@ void DDMACSolver::build_ddm_ac ( PetscScalar omega )
     bc->DDMAC_Fill_Matrix_Vector ( A_, b_, J_, omega, add_value_flag );
   }
 
-  // the gate currents follow the DC solution without delay
+  // the field that ends on the other faces of a contact's metal (its own nodes are in its boundary condition)
+  std::vector<ContactInsulator> contacts;
+  contact_insulators ( _system.get_bcs(), contacts );
   if( add_value_flag != ADD_VALUES && add_value_flag != NOT_SET_VALUES )
   {
     MatAssemblyBegin ( A_, MAT_FLUSH_ASSEMBLY );
     MatAssemblyEnd ( A_, MAT_FLUSH_ASSEMBLY );
   }
+  for ( size_t n=0; n<contacts.size(); ++n )
+  {
+    BoundaryCondition * bc = contacts[n].bc;
+    const std::complex<PetscScalar> c = bc->ext_circuit()->mna_ac_scaling ( omega ) *std::complex<PetscScalar> ( 0.0, omega*_system.z_width() );
+    for ( size_t i=0; i<contacts[n].faces.size(); ++i )
+    {
+      const FVM_Node * node = contacts[n].faces[i];
+      DDMAC::add_electric_flux ( A_, bc->global_offset(), bc->global_offset() +1, _system.region ( node->subdomain_id() ), node, c );
+    }
+  }
+  // the gate currents follow the DC solution without delay
   for(size_t i=0; i<gate_terms.size(); ++i)
   {
     const InsulatorSemiconductorInterfaceBC::GateFlow::AcTerm & t = gate_terms[i];

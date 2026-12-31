@@ -984,7 +984,11 @@ void SemiconductorSimulationRegion::DG_Jacobian(PetscScalar * x, SparseMatrix<Pe
         mt->set_ad_num(adtl::AutoDScalar::numdir);
         for(unsigned int c=0; c<3; ++c)
           for(unsigned int k=old_numdir; k<adtl::AutoDScalar::numdir; ++k)
+          {
             E(c).setADValue(k, 0.0);
+            Jnv(c).setADValue(k, 0.0);
+            Jpv(c).setADValue(k, 0.0);
+          }
 
         VectorValue<AutoDScalar> E_insul(0.0,0.0,0.0);
         const Elem * elem_insul;

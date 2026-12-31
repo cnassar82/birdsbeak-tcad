@@ -57,6 +57,9 @@ The `physics` card generates the Genius `BOUNDARY`, `PMI`, and `MODEL` cards for
 | `contact_res=` | `0` | Lumped series resistance on each ohmic region contact, in Ω·µm (range $0$ to $10^6$). |
 | `silicide_resistive=` | `off` | `on` exports `TiSi2`, `CoSi`, `CoSi2`, `NiSi`, and `NiSi2` as Genius `Resistance` regions with temperature-dependent bulk resistivity and sets `GLOBAL ResistiveMetal=true` instead of collapsing silicides into ideal `Elec` electrodes. See [Schottky Contacts and Resistive Silicides](#schottky-contacts-and-resistive-silicides). |
 | `schottky_tunneling=` | `on` | Unified WKB tunneling and image-force lowering on `SchottkyContact` and `MetalSchottkyInterface` cards. `off` leaves thermionic emission with image-force lowering only. |
+| `temp=` | `300` | Ambient temperature of every test, in K (range 77 to 800). A test's own `temps=` replaces it. |
+| `self_heating=` | `off` | `lattice`: the device heats itself (Genius `DDML2`). `energy`: also electron and hole temperatures (`EBML3`), slow. See [Temperature and self-heating](#temperature-and-self-heating). |
+| `rth=` | `0` | Thermal resistance from the simulated backside to the ambient, in K·µm/W: the value for 1 µm of device width. Needs `self_heating=`. `0` holds the backside at `temp`. |
 | `schottky_mn=`, `schottky_mp=` | `0.19`, `0.16` | Electron and hole tunneling masses through Schottky barriers, in units of $m_0$ (range `0.01` to `5`). |
 
 ### Leakage models
@@ -71,7 +74,7 @@ Change the mass with `PMI Region=<silicon> Type=Band Model=Default real<M.TAT>=0
 
 Limits:
 
-- **Solvers:** drift-diffusion (`DDML1`) and density gradient (`quantum=on`). Genius stops with an error for the others.
+- **Solvers:** drift-diffusion, density gradient (`quantum=on`), and self-heating.
 - **Mesh:** in junctions doped above about $10^{18}\,\text{cm}^{-3}$ the current needs 0.5–1 nm rows through the depletion region (up to 60 % too high at 2 nm, forward bias at $3.5\times10^{18}\,\text{cm}^{-3}$).
 - **Temperature and current:** the generation stops where $pn$ reaches $n_{ie}^2$, so the current density saturates at the order of $q v_{sat} n_{ie}$ (0.06–0.09 A/cm² in a $3.5\times10^{18}\,\text{cm}^{-3}$ junction at 300 K). Below about 250 K, strongly tunneling junctions come out far too low.
 - **Run time:** an off-state and on-state sweep of a small 2D transistor takes 34 s with TAT, 22 s with `bbt`, 31 s with `impact`, and 21 s without any of them. In v0.6.0 and earlier these models used a slower assembly (93–130 s).
@@ -83,6 +86,24 @@ Limits:
 - **Smallest current:** a polysilicon gate carries about $10^{-15}$–$6\times10^{-15}$ A/µm of rounding, a resistive silicide gate about $10^{-13}$. Smaller values mean nothing.
 - **Range:** the gate must lie within 30 nm of the silicon through a single insulator. An oxide/$\text{HfO}_2$ stack gives no gate current, and Genius warns.
 - **Not checked against measurements:** `hot_carrier=on`, and tunneling through $\text{HfO}_2$ and nitride.
+
+### Temperature and self-heating
+
+`physics temp=350` sets the ambient temperature of all tests. To see how a transistor or diode changes with temperature, put `temps=250,300,350,400` (2 to 8 values) on `test transfer` or `test diode` instead: the test runs once per temperature, and an extra result gives the threshold or forward voltage and the leakage against $T$, with the leakage's activation energy.
+
+`physics self_heating=lattice rth=2e4` solves the heat equation together with the device. All heat leaves through the wafer backside, so the backside warms by
+
+$$\Delta T = P \cdot \frac{r_{th}}{W}$$
+
+and the hot spot in the device by a little more. The results then include `Tmax_K` and `DeltaT_K`.
+
+- **`rth` decides the answer.** It stands for the wafer, the package, and the heat spreading below the simulated part, none of which Wafer Fab knows. Take it from a measurement or a thermal model of your device. With `rth=2e4`, the 0.4 µm NMOS of UCB CMOS 161 warms by 32.5 K at its highest bias.
+- **The other boundaries are adiabatic:** no heat leaves sideways or through the wiring.
+- **It needs a contact at the wafer backside** (`Label=backside`), and does not work with `quantum=` or a contact inside the silicon (`Label=internal`).
+- **`self_heating=energy` is slow:** 4 to 6.5 minutes for a small transistor's drain sweep in 0.1 V steps. It can stall near avalanche breakdown, and some PMOS sweeps do not finish. Use it only if you need carrier temperatures.
+- **Left out:** Peltier and Thomson heat, and the heat of carriers crossing Schottky and resistive silicide contacts.
+
+No simulated temperature has been compared with a measurement. The [validation page](validation.md#14-self-heating-and-tests-in-time) lists what was checked.
 
 ### Schottky Contacts and Resistive Silicides
 
@@ -201,20 +222,27 @@ Each `test` card launches one self-contained Genius run and writes a `<prefix>.m
 
 | Test card | Sweep | Main options (required in **bold**) |
 |---|---|---|
-| `test transfer` | $I_D$–$V_{GS}$ at linear `vds`, optional high `vds.high` (DIBL, $I_{\text{on}}$, $I_{\text{off}}$), and optional body biases (`vbs`) for $\gamma$ | **`vds`**, **`vgs.stop`**, `vgs.start` (`0`), `vgs.step` (`0.05`), `vds.high`, `body`, `vbs`, `criterion`, `phi_b`, `ramp` (`0.1`) |
+| `test transfer` | $I_D$–$V_{GS}$ at linear `vds`, optional high `vds.high` (DIBL, $I_{\text{on}}$, $I_{\text{off}}$), and optional body biases (`vbs`) for $\gamma$ | **`vds`**, **`vgs.stop`**, `vgs.start` (`0`), `vgs.step` (`0.05`), `vds.high`, `body`, `vbs`, `criterion`, `phi_b`, `ramp` (`0.1`), `temps` (run at each of these temperatures, in K) |
 | `test output` | $I_D$–$V_{DS}$ family over a comma-separated list of gate biases | **`vgs`**, **`vds.stop`**, `vds.step` (`0.1`), `ramp` (`0.1`) |
 | `test bvdss` | Off-state drain curve tracer (`SOLVE Type=TRACE`) through the breakdown knee, optionally enabling Valdinoci impact ionization (`GradQf`) | **`vds.stop`**, `vds.step` (`0.1`), `criterion` (`2.5e-4`), `impact` (`existing`, `local`), `region` (`Silicon`) |
 | `test cv` | Quasi-static gate $C$–$V$ and surface carrier densities vs. $V_G$ (swept through 0 V, `vg.start < 0 < vg.stop`); with `freq=` also the $C$–$V$ at that frequency | **`vg.start`**, **`vg.stop`**, `vg.step` (`0.1`), `freq` (Hz, e.g. `1e6`; default quasi-static only), `x_center`, `half_width` (`0.2` µm) |
 | `test ac` | Small-signal two-port at one bias (gate = port 1, drain = port 2, the other contacts AC ground): Y- and S-parameters vs. frequency, capacitances, $f_T$, $f_{\max}$ | **`vgs`**, **`vds`**, `f.start` (`1e6`), `f.stop` (`1e12`), `f.decade` (`5` points per decade), `z0` (`50` Ω), `width` (`100`: how many simulated devices in parallel for the S-parameters, i.e. µm of width in 2D), `ramp` (`0.1`) |
-| `test diode` | Forward and/or reverse P–N diode $I$–$V$ (set either voltage to `0` to skip that leg; optional reverse impact ionization with curve tracer) | `v.forward` (`1.2`), `v.reverse` (`-5`), `v.step` (`0.05`), `reverse.step` (`0.2`), `criterion` (`1e-5`), `rev.criterion` (`2.5e-4`), `impact` (`existing`, `local`), `region` (`Silicon`) |
+| `test diode` | Forward and/or reverse P–N diode $I$–$V$ (set either voltage to `0` to skip that leg; optional reverse impact ionization with curve tracer) | `v.forward` (`1.2`), `v.reverse` (`-5`), `v.step` (`0.05`), `reverse.step` (`0.2`), `criterion` (`1e-5`), `rev.criterion` (`2.5e-4`), `impact` (`existing`, `local`), `region` (`Silicon`), `temps` |
 | `test gummel` | Bipolar $I_C$ and $I_B$ vs. $V_{BE}$ at fixed $V_{CE}$ | **`vce`**, **`vbe.stop`**, `vbe.start` (`0`), `vbe.step` (`0.02`), `ramp` (`0.1`) |
 | `test icvce` | Bipolar $I_C$–$V_{CE}$ family at fixed base currents (current-driven base `IScan`) | **`ib`**, **`vce.stop`**, `vce.step` (`0.1`) |
+| `test transient` | Voltage pulse on one contact (`contact`) and the current of another (`sense`), which is held at `bias` | **`v.high`**, `v.low` (`0`), `bias`, `t.rise` and `t.fall` (`2e-11` s), `t.hold` (`2e-10`), `t.delay`, `t.stop`, `dt.max`, `ramp` (`0.1`) |
+| `test inverter` | Transistor with a load resistor to the supply: $V_{out}$–$V_{in}$, then a pulse on the gate | **`vdd`**, **`load`** (Ω), `cap` (F at the output), `vin.step` (`0.05`), `t.edge` (`2e-11` s), `t.hold`, `dt.max` |
+| `test see` | Particle strike (single event) with the contact held at a bias | **`bias`**, **`let`** (MeV·cm²/mg), `vgs`, `x`, `y`, `z`, `angle` (from the vertical), `radius` (`0.05` µm), `t.char` (`2e-12` s), `t.peak`, `t.stop` (`1e-9`), `dt.max`, `ramp` (`0.1`) |
+| `test optical` | Light from above: steady photocurrent, then a light pulse. 2D only | **`bias`**, `wavelength` (`0.633` µm, 0.2–1.2), `intensity` (`1` W/cm²), `t.on` (`1e-9` s), `t.edge`, `t.stop`, `dt.max`, `ramp` (`0.1`) |
 | `test custom` | Runs your own Genius `SOLVE` / `EXPORT` / `HOOK` cards that follow it (no automatic extraction) | **`prefix`** |
 
-Every test accepts `prefix=` (unique per device, defaults `transfer`, `output`, `bvdss`, `cv`, `ac`, `diode`, `gummel`, `icvce`) and terminal overrides matching your `CONTACT ID=` names:
+Every test accepts `prefix=` (unique per device, defaults `transfer`, `output`, `bvdss`, `cv`, `ac`, `diode`, `gummel`, `icvce`, `transient`, `inverter`, `see`, `optical`) and terminal overrides matching your `CONTACT ID=` names:
 
 - `transfer`: `drain`, `gate`, `source` (defaults match those names) and `body` (empty by default; required when `vbs=` is set)
-- `output`, `bvdss`, `ac`: `drain`, `gate`, `source`
+- `output`, `bvdss`, `ac`, `inverter`: `drain`, `gate`, `source`
+- `transient`: `contact` (default `gate`), `sense` (`drain`)
+- `see`: `contact` (`drain`), `gate`
+- `optical`: `contact` (`cathode`)
 - `cv`: `gate`, `body`
 - `diode`: `anode`, `cathode`
 - `gummel`, `icvce`: `emitter`, `base`, `collector`
@@ -233,6 +261,14 @@ With `freq=`, every bias also gets a small-signal AC solve, and the capacitance 
 - `quantum=on` (density gradient) is refused; use `vandort=on`.
 - A capacitor's inversion layer that is fed by generation alone is not accurate below about 1 Hz (rounding), so `freq=` starts at 1 Hz.
 - Doping must reach the wafer backside. An undoped mesh row there charges slowly through the substrate and adds a false step to $C_{dg}$ and the output conductance near 1 MHz.
+
+Notes on the tests in time (`transient`, `inverter`, `see`, `optical`):
+
+- **Reverse recovery:** in `test transient`, name the same contact twice (`contact=anode sense=anode`), with `v.high` forward and `v.low` reverse.
+- **Inverter:** the load is a resistor, not a PMOS. A circuit with several devices would need Cogenda's SPICE library, which open-source Genius does not include.
+- **Strike position:** without `x`, the track goes through the middle of the struck contact. In 2D the charge is spread evenly over 1 µm of width; only a 3D device has a real track. An LET of 1 MeV·cm²/mg creates 10.3 fC per µm of track.
+- **Charge collection takes time.** If the current has not decayed at `t.stop`, the result says that `Q_coll_C` is a lower limit. Raise `t.stop`.
+- **Light** is traced as rays with each material's refractive index, without thin-film interference. A contact over the whole surface keeps it out, and the result says so.
 
 ## Extracted Parameters
 
@@ -260,6 +296,22 @@ Each completed test writes `<prefix>.measurement.json` containing its curve refe
 | `diode` | `n_ideality`, `IS_A` | Ideality factor and saturation current fitted to the exponential forward-bias region. |
 | | `Vf_V`, `If_max_A`, `Ron_ohm_um` | Forward turn-on voltage at `criterion`, peak forward current, and differential on-resistance at the end of the forward sweep. |
 | | `Ir_A`, `Vbr_V`, `Vbr_near_V` | Reverse current at the end of the reverse sweep, reverse breakdown voltage at `rev.criterion`, and pre-collapse voltage if breakdown current was lost. |
+| `transfer`, `diode` with `temps=` | `dVT_dT_mV_K`, `dVT_lin_dT_mV_K`, `dVf_dT_mV_K` | Slope of `VT_V`, `VT_lin_V` or `Vf_V` against temperature. These and the next row belong to the extra result `<prefix>_temps`. |
+| | `Ea_eV`, `Ea_at_V` | Activation energy of the off or reverse current, and the voltage it was read at. Currents below $10^{-16}$ A are left out. |
+| `transient` | `I_on_A`, `I_off_A`, `I_peak_A` | Current of `sense` at the end of the pulse, before it, and at its highest. |
+| | `t_on_s`, `t_off_s`, `t_rise_s`, `t_fall_s` | Delay of the current between the 50 % points, and its 10–90 % times. |
+| | `Q_drive_C`, `E_J` | Charge delivered to the pulsed contact while the pulse is on, and the energy taken from all sources. |
+| | `I_rr_A`, `Q_rr_C`, `t_rr_s` | Reverse recovery: peak current, charge, and the time from zero current to 10 % of the peak. |
+| `inverter` | `VOH_V`, `VOL_V`, `VM_V`, `gain_max` | Output levels, the voltage where output and input are equal, and the largest gain. |
+| | `VIL_V`, `VIH_V`, `NML_V`, `NMH_V` | Input voltages where the gain is 1, and the noise margins. |
+| | `tpHL_s`, `tpLH_s`, `tpd_s`, `P_static_W`, `E_supply_J` | Delays between the 50 % points and their mean, power with the transistor on, and supply energy of the pulse. |
+| `see` | `Q_coll_C`, `Q_created_C`, `collected` | Charge collected by the struck contact, charge created by the track, and their ratio. |
+| | `I_peak_A`, `t_peak_s`, `FWHM_s`, `I_dark_A` | Height, time, and width at half height of the current spike, and the current before it. |
+| `optical` | `I_photo_A`, `I_dark_A`, `responsivity_A_W` | Photocurrent (light minus dark), dark current, and photocurrent per watt of incident light. |
+| | `QE`, `absorbed` | Electrons in the contact per incident photon, and the absorbed part of the light. |
+| | `t_rise_s`, `t_fall_s` | 10–90 % times of the photocurrent. |
+| `transient`, `see` | `kcl_error` | Largest sum of all terminal currents over the largest current; a solver check, normally below 1e-6. |
+| all, with `self_heating=` | `Tmax_K`, `DeltaT_K` | Highest temperature in the device during the test, and its rise above the ambient. |
 | `gummel` | `beta_max`, `beta_max_IC_A`, `beta_max_VBE_V` | Peak DC current gain $I_C/I_B$ and the collector current and $V_{BE}$ where it occurs. |
 | | `NF`, `NE`, `IS_A`, `ISE_A` | Collector and base ideality factors and saturation currents, fitted in the exponential window above $100\times$ the $V_{BE} = 0$ leakage floor (`IC_leak_A`, `IB_leak_A`). |
 | `icvce` | `beta`, `IC_A`, `VA_V` | Current gain and collector current at the highest `ib` level, and median Early voltage across curves ($V_{CE}$-axis intercept of the 40 to 90 % forward-active linear fit, negative for an NPN). |

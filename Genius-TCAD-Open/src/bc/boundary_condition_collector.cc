@@ -264,6 +264,7 @@ int  BoundaryConditionCollector::bc_setup()
           genius_error();
         }
       }
+      if( c.is_parameter_exist("thermal.res") && Set_Thermal_Resistance(c) ) return 1;
     }
 
     if ( c.key() == "CONTACT" )  //  contact card
@@ -478,7 +479,13 @@ int  BoundaryConditionCollector::bc_setup()
     short int boundary_id = this->get_bd_id_by_bc_index ( i );
     if( boundary_id == BoundaryInfo::invalid_id ) continue;
 
-    order.insert ( std::make_pair ( boundary_id, static_cast<unsigned int> ( _bcs[i]->bc_type() ) ) );
+    // (Open_TCAD, 2026-12-31) where metal and two insulators meet, the node belongs to the metal's boundary, which holds its
+    // potential. The enum ranks the insulator-insulator interface above gates and other electrodes, and that left the lower
+    // corner of a metal gate between gate oxide and spacer floating, up to 0.5 V from the gate.
+    BCType type = _bcs[i]->bc_type();
+    unsigned int rank = 2*static_cast<unsigned int> ( type );
+    if( type == IF_Insulator_Insulator ) rank = 2*static_cast<unsigned int> ( IF_Electrode_Insulator ) - 1;
+    order.insert ( std::make_pair ( boundary_id, rank ) );
   }
   _mesh.boundary_info->build_node_ids_from_priority_order ( order );
 
@@ -663,6 +670,25 @@ int BoundaryConditionCollector::Set_BC_NeumannBoundary ( const Parser::Card &c )
   return 0;
 }
 
+
+
+int BoundaryConditionCollector::Set_Thermal_Resistance ( const Parser::Card &c )
+{
+  std::string Identifier;
+  BoundaryCondition * bc = _bcs[get_bc_from_card ( c, Identifier )];
+  const double R = c.get_real ( "thermal.res", 0.0 );
+  if( R > 0.0 && bc->boundary_type() == BOUNDARY && (bc->bc_type() == NeumannBoundary || bc->bc_type() == OhmicContact) )
+  {
+    bc->scalar("thermal.res") = R*K/(J/s);
+    return 0;
+  }
+  MESSAGE<<"ERROR at " <<c.get_fileline() << " Boundary ID="<< Identifier
+         << ": Thermal.Res= is a positive number (K/W) for an ohmic contact or Neumann boundary on the outside of the device."
+         <<std::endl;
+  RECORD();
+  genius_error();
+  return 1;
+}
 
 
 int BoundaryConditionCollector::Set_BC_OhmicContact ( const Parser::Card &c )

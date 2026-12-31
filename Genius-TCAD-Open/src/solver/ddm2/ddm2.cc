@@ -953,6 +953,7 @@ void DDM2Solver::build_petsc_sens_residual(Vec x, Vec r)
     BoundaryCondition * bc = _system.get_bcs()->get_bc(b);
     bc->DDM2_Function(lxx, r, add_value_flag);
   }
+  insulator_displacement(lxx, r);
 
 
 #if defined(HAVE_FENV_H) && defined(DEBUG)
@@ -1051,6 +1052,7 @@ void DDM2Solver::build_petsc_sens_jacobian(Vec x, Mat *, Mat *)
     BoundaryCondition * bc = _system.get_bcs()->get_bc(b);
     bc->DDM2_Jacobian(lxx, Jac, add_value_flag);
   }
+  insulator_displacement(lxx, NULL, Jac);
 
 
 #if defined(HAVE_FENV_H) && defined(DEBUG)

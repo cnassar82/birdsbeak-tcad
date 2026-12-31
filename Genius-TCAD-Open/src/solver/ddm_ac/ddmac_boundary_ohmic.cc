@@ -143,7 +143,8 @@ void OhmicContactBC::DDMAC_Fill_Matrix_Vector( Mat A, Vec b, const Mat J, const 
 
             // the electrode potential in current iteration
             genius_assert( local_offset()!=invalid_uint );
-            AutoDScalar Ve = this->ext_circuit()->Vac();             Ve.setADValue(n_node_var, 1.0);
+            // the matrix is the derivative at the DC solution
+            AutoDScalar Ve = this->ext_circuit()->potential();           Ve.setADValue(n_node_var, 1.0);
 
             // the insert position
             std::vector<PetscInt> row_re, col_re;
@@ -170,17 +171,15 @@ void OhmicContactBC::DDMAC_Fill_Matrix_Vector( Mat A, Vec b, const Mat J, const 
             AutoDScalar ff1,ff2,ff3;
             if(semi_region->get_advanced_model()->Fermi) //Fermi
             {
-              AutoDScalar Ec =  -(e*V + node_data->affinity() );
-              AutoDScalar Ev =  -(e*V + node_data->affinity() + Eg);
+              // same equations as in the DC solver
+              AutoDScalar Ec =  -(e*V + node_data->affinity() + semi_region->material()->band->EgNarrowToEc(p, n, T));
+              AutoDScalar Ev =  -(e*V + node_data->affinity() + Eg - semi_region->material()->band->EgNarrowToEv(p, n, T));
 
-              // the quasi-fermi potential equals to electrode Vapp
-              AutoDScalar phin = Ve;
-              AutoDScalar phip = Ve;
+              AutoDScalar gap  = (Ec-Ev)/kb/T;
+              AutoDScalar etan = neutral_fermi_level(node_data->Net_doping(), Nc, Nv, gap);
+              AutoDScalar etap = -etan-gap;
 
-              AutoDScalar etan = (-e*phin-Ec)/kb/T;
-              AutoDScalar etap = (Ev+e*phip)/kb/T;
-
-              ff1 =  Nc*fermi_half(etan) - Nv*fermi_half(etap) -node_data->Net_doping();
+              ff1 =  -1.0*(Ec+kb*T*etan)/e - Ve;
               ff2 =  n - Nc*fermi_half(etan);
               ff3 =  p - Nv*fermi_half(etap);
             }
@@ -223,13 +222,31 @@ void OhmicContactBC::DDMAC_Fill_Matrix_Vector( Mat A, Vec b, const Mat J, const 
 
 
             //governing equation of T
-            if(regions[i]->get_advanced_model()->enable_Tl() && (node_on_boundary(*node_it) || has_associated_region(*node_it, VacuumRegion)) )
+            if(regions[i]->get_advanced_model()->enable_Tl())
             {
               // fill A with J
               regions[i]->DDMAC_Fill_Nodal_Matrix_Vector(fvm_nodes[0], TEMPERATURE, A, b, J, omega, add_value_flag);
 
-              // if this ohmic bc is external boundary, set heat flux here
-              PetscScalar S  = fvm_nodes[i]->outside_boundary_surface_area();
+              // heat of the carriers that arrive at the contact
+              const OhmicContactHeat::Layout l = OhmicContactHeat::Layout::ebm3(regions[i]);
+              PetscScalar dEg_dT;
+              const OhmicContactHeat::Energy energy = contact_energy(fvm_nodes[i], regions[i], l, V.getValue(), Ve.getValue(), T.getValue(), dEg_dT);
+              DDMAC::add_row(J, row_re[l.n], row_im[l.n], A, row_re[l.Tl], row_im[l.Tl], energy.n);
+              DDMAC::add_row(J, row_re[l.p], row_im[l.p], A, row_re[l.Tl], row_im[l.Tl], energy.p);
+              if( l.Tn >= 0 ) DDMAC::add_row(J, row_re[l.Tn], row_im[l.Tn], A, row_re[l.Tl], row_im[l.Tl], 1.0);
+              if( l.Tp >= 0 ) DDMAC::add_row(J, row_re[l.Tp], row_im[l.Tp], A, row_re[l.Tl], row_im[l.Tl], 1.0);
+              const OhmicContactHeat::Flow in = _contact_heat.flow(fvm_nodes[i]);
+              adtl::AutoDScalar::numdir = n_node_var + 1;
+              semi_region->material()->set_ad_num(adtl::AutoDScalar::numdir);
+              const AutoDScalar fQ = e*(in.n - in.p)*(Ve - V) + OhmicContactHeat::temperature_slope(l, in, dEg_dT)*T;
+              MatSetValues(A, 1, &row_re[node_Tl_offset], col_re.size(), &col_re[0], fQ.getADValue(),  ADD_VALUES);
+              MatSetValues(A, 1, &row_im[node_Tl_offset], col_im.size(), &col_im[0], fQ.getADValue(),  ADD_VALUES);
+            }
+
+            // if this ohmic bc is external boundary, set heat flux here
+            if(regions[i]->get_advanced_model()->enable_Tl() && (node_on_boundary(*node_it) || has_associated_region(*node_it, VacuumRegion)) )
+            {
+              PetscScalar S  = cooled_area(fvm_nodes[i]);
               AutoDScalar fT = Heat_Transfer*(T_external()-T)*S;
               MatSetValues(A, 1, &row_re[node_Tl_offset], col_re.size(), &col_re[0], fT.getADValue(),  ADD_VALUES);
               MatSetValues(A, 1, &row_im[node_Tl_offset], col_im.size(), &col_im[0], fT.getADValue(),  ADD_VALUES);

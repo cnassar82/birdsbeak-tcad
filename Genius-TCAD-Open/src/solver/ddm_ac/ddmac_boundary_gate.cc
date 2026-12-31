@@ -110,21 +110,26 @@ void GateContactBC::DDMAC_Fill_Matrix_Vector( Mat A, Vec b, const Mat J, const P
           }
 
           // process the Jacobian of equation of T
+          if( regions[i]->get_advanced_model()->enable_Tl() )
+          {
+            // the insulator's own heat equation; a second insulator adds it to the first one's and has its temperature
+            regions[i]->DDMAC_Fill_Nodal_Matrix_Vector(fvm_nodes[i], TEMPERATURE, A, b, J, omega, add_value_flag, regions[0], fvm_nodes[0]);
+            if( i > 0 )
+              regions[i]->DDMAC_Force_equal(fvm_nodes[i], TEMPERATURE, A, add_value_flag, regions[0], fvm_nodes[0]);
+          }
           // if this gate bc is external boundary, set heat flux here
           if( regions[i]->get_advanced_model()->enable_Tl() && (node_on_boundary(*node_it) || has_associated_region(*node_it, VacuumRegion)) )
           {
-            regions[i]->DDMAC_Fill_Nodal_Matrix_Vector(fvm_nodes[i], TEMPERATURE, A, b, J, omega, add_value_flag);
-
             AutoDScalar T = node_data->T();         T.setADValue(0, 1.0); // T of this node
             PetscScalar S  = fvm_nodes[i]->outside_boundary_surface_area();
             AutoDScalar fT = Heat_Transfer*(T_external()-T)*S;
 
-            PetscInt index_re = fvm_nodes[i]->global_offset() + node_Tl_offset;
-            PetscInt col_re   = index_re;
+            PetscInt index_re = fvm_nodes[0]->global_offset() + node_Tl_offset;
+            PetscInt col_re   = fvm_nodes[i]->global_offset() + node_Tl_offset;
             MatSetValue(A, index_re, col_re, fT.getADValue(0), ADD_VALUES);
 
-            PetscInt index_im = fvm_nodes[i]->global_offset() + n_variables + node_Tl_offset;
-            PetscInt col_im   = index_im;
+            PetscInt index_im = fvm_nodes[0]->global_offset() + n_variables + node_Tl_offset;
+            PetscInt col_im   = fvm_nodes[i]->global_offset() + n_variables + node_Tl_offset;
             MatSetValue(A, index_im, col_im, fT.getADValue(0), ADD_VALUES);
           }
 

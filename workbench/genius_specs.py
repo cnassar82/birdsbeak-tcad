@@ -23,6 +23,7 @@ import re
 from contact_export import BBT_MODELS, GATE_TUNNELING, QUANTUM_MODELS, MOBILITY_MODELS, DeviceModels
 import device_deck
 import device_specs
+from thermal import SELF_HEATING
 
 SHORT = {short: kind for short, kind in device_deck.KINDS.items()}
 TITLES = {"transfer": "ID–VGS transfer (VT, gm, SS, DIBL, Idlin, Idsat, Ioff)",
@@ -30,6 +31,10 @@ TITLES = {"transfer": "ID–VGS transfer (VT, gm, SS, DIBL, Idlin, Idsat, Ioff)"
           "cv": "C–V & carriers vs VGB (MOS CAP)",
           "diode": "Diode I–V (forward & reverse)",
           "ac": "AC / RF: Y, S, Cgg, Cgs, Cgd, gm, fT, fmax",
+          "transient": "Voltage pulse: delays, gate charge, reverse recovery",
+          "see": "Particle strike (single event): current spike, collected charge",
+          "optical": "Light: photocurrent, quantum efficiency, pulse response",
+          "inverter": "Inverter with a load resistor: VM, noise margins, delays",
           "gummel": "Gummel plot (IC, IB–VBE)", "icvce": "IC–VCE family (gain, Early voltage)",
           "custom": "Generic solve (Equilibrium / DC sweep → .vtu / .dat)"}
 PMOS_LIKE = {"pmos", "pnp", "pfet"}
@@ -60,6 +65,8 @@ TEST_FORMS = {
         _f("body_biases", "Body biases (V)", "Optional. One curve per VBS, for example 0, -1, -2 (start with 0).", ""),
         _f("phi_b", "2φF for body effect (V)", "Optional. With body biases, gives γ.", ""),
         _f("ramp_step", "Ramp step (V)", "Step of the bias ramps between sweeps.", "0.1"),
+        _f("temperatures", "Temperatures (K)", "Optional. Runs the test at each, for example 250, 300, 350, 400: dVT/dT, Ioff(T) "
+           "and its activation energy.", ""),
     ],
     "output": [
         _f("levels", "Gate biases (V)", "Fixed VGS values, separated by commas.", "1, 2, 3.3"),
@@ -100,6 +107,51 @@ TEST_FORMS = {
         _f("criterion", "Forward Vf current criterion (A/µm)", "Optional. Current at which turn-on voltage Vf is extracted.", "1e-5"),
         _f("rev_criterion", "Reverse breakdown criterion (A/µm)", "Optional. Current at which breakdown Vbr is extracted.", "2.5e-4"),
         _f("impact", "Reverse impact ionization", "Optional. Enables avalanche on the reverse leg only.", "Existing model", ["Existing model", "Local"]),
+        _f("temperatures", "Temperatures (K)", "Optional. Runs the test at each, for example 250, 300, 350, 400: dVf/dT and the "
+           "activation energy of the reverse current.", ""),
+    ],
+    "transient": [
+        _f("v_low", "Low level (V)", "The pulsed contact's voltage before and after the pulse.", "0"),
+        _f("v_high", "High level (V)", "", "3.3"),
+        _f("bias", "Bias of the measured contact (V)", "For example VDS. Leave empty when both contacts are the same (a diode).", "3.3"),
+        _f("t_rise", "Rise time (s)", "", "2e-11"),
+        _f("t_hold", "Time at the high level (s)", "", "2e-10"),
+        _f("t_fall", "Fall time (s)", "", "2e-11"),
+        _f("t_stop", "End (s)", "Optional. Default: the pulse and once more its length.", ""),
+        _f("dt_max", "Longest time step (s)", "Optional. Default: 1/50 of the whole time.", ""),
+        _f("ramp_step", "Ramp step (V)", "", "0.1"),
+    ],
+    "see": [
+        _f("bias", "Bias of the struck contact (V)", "Its current spike is measured, for example VDS with the gate off.", "3.3"),
+        _f("gate_bias", "Gate bias (V)", "Optional. Default 0.", ""),
+        _f("let", "LET (MeV·cm²/mg)", "Energy loss in silicon: 1 creates 10.3 fC per µm of track.", "10"),
+        _f("x", "Track at x (µm)", "Optional. Where the track crosses the depth below. Default: the middle of the struck contact.", ""),
+        _f("y", "at depth y (µm)", "Optional. Default 0, the original wafer surface.", ""),
+        _f("angle", "Angle from vertical (°)", "Optional. Positive: towards larger x with depth.", ""),
+        _f("radius", "Track radius (µm)", "Gaussian. In a 2D device the charge is spread evenly over 1 µm of width.", "0.05"),
+        _f("t_char", "Duration (s)", "Gaussian in time.", "2e-12"),
+        _f("t_stop", "End (s)", "Long enough for the current to decay.", "1e-9"),
+        _f("dt_max", "Longest time step (s)", "Optional. Default: 1/100 of the whole time.", ""),
+        _f("ramp_step", "Ramp step (V)", "", "0.1"),
+    ],
+    "optical": [
+        _f("bias", "Bias of the measured contact (V)", "", "3.3"),
+        _f("wavelength", "Wavelength (µm)", "", "0.633"),
+        _f("intensity", "Intensity (W/cm²)", "Light from above, over the whole simulated device. Metal reflects it.", "1"),
+        _f("t_on", "Light pulse (s)", "Its length after the steady photocurrent was measured.", "1e-9"),
+        _f("t_edge", "Edges of the pulse (s)", "Optional. Default: 1/100 of the pulse.", ""),
+        _f("t_stop", "End (s)", "Optional. Default: the pulse and once more its length.", ""),
+        _f("ramp_step", "Ramp step (V)", "", "0.1"),
+    ],
+    "inverter": [
+        _f("vdd", "Supply VDD (V)", "", "3.3"),
+        _f("load", "Load resistor (Ω)", "From the supply to the drain, for the simulated device: per µm of width in 2D "
+           "(a 10 µm wide device takes a tenth).", "1e5"),
+        _f("cap", "Load capacitance (F)", "Optional. At the output, per µm of width in 2D, for example 1e-14.", ""),
+        _f("sweep_step", "VIN step (V)", "", "0.05"),
+        _f("t_edge", "Edges of the input pulse (s)", "", "2e-11"),
+        _f("t_hold", "Time at each level (s)", "Optional. Default: five time constants of the load.", ""),
+        _f("dt_max", "Longest time step (s)", "Optional. Default: 1/100 of the whole time.", ""),
     ],
     "gummel": [
         _f("collector_bias", "Fixed VCE (V)", "", "2"),
@@ -131,16 +183,23 @@ TEST_FORMS = {
 TERMINALS = {"transfer": ("drain", "gate", "source", "body"), "output": ("drain", "gate", "source"),
              "bvdss": ("drain", "gate", "source"), "cv": ("gate", "body"),
              "diode": ("anode", "cathode"), "ac": ("drain", "gate", "source"),
+             "transient": ("contact", "sense"), "see": ("contact", "gate"), "optical": ("contact",),
+             "inverter": ("drain", "gate", "source"),
              "gummel": ("emitter", "base", "collector"), "icvce": ("emitter", "base", "collector"),
              "custom": ()}
-VOLTAGES = {"gate_bias", "drain_bias", "drain_bias_high", "start", "stop", "levels", "body_biases", "collector_bias", "bias_voltage"}
+VOLTAGES = {"gate_bias", "drain_bias", "drain_bias_high", "start", "stop", "levels", "body_biases", "collector_bias", "bias_voltage",
+            "v_low", "v_high", "bias", "vdd"}
 KINDS_FOR = {
-    "mos": ("transfer", "output", "bvdss", "cv", "ac", "diode", "custom"),
+    "mos": ("transfer", "output", "bvdss", "cv", "ac", "transient", "inverter", "see", "optical", "diode", "custom"),
     "cap": ("cv", "diode", "custom"),
-    "diode": ("diode", "cv", "custom"),
-    "bipolar": ("gummel", "icvce", "diode", "custom"),
-    "generic": ("custom", "cv", "ac", "diode", "gummel", "icvce", "transfer", "output", "bvdss"),
+    "diode": ("diode", "transient", "see", "optical", "cv", "custom"),
+    "bipolar": ("gummel", "icvce", "diode", "transient", "see", "optical", "custom"),
+    "generic": ("custom", "cv", "ac", "diode", "gummel", "icvce", "transfer", "output", "bvdss",
+                "transient", "see", "optical", "inverter"),
 }
+
+# Which contact a form offers for the electrodes of these tests, by the names a device file usually has.
+USUAL = {"contact": ("drain", "cathode", "collector"), "sense": ("drain", "cathode", "collector")}
 
 
 def negate(value: str) -> str:
@@ -162,11 +221,16 @@ def test_form(kind: str, device_type: str = "nmos", contacts: list[str] | None =
     names = [c for c in (contacts or [])]
     out = []
     for name in TERMINALS[kind]:
-        match = next((c for c in names if c.casefold() == name), None) or next(
-            (c for c in names if name in c.casefold()), None)
-        default = "" if name == "body" and kind == "transfer" else (match or name)
-        hint = "Needed only for body biases." if name == "body" and kind == "transfer" else "A CONTACT ID of this file."
-        field = _f(name, f"{name.capitalize()} electrode", hint, default)
+        usual = ("gate", "anode", "base") if (kind, name) == ("transient", "contact") else USUAL.get(name, (name,))
+        match = next((c for want in usual for c in names if c.casefold() == want), None) or next(
+            (c for want in usual for c in names if want in c.casefold()), None)
+        default = "" if name == "body" and kind == "transfer" else (match or usual[0])
+        hint = {("transfer", "body"): "Needed only for body biases.", ("see", "gate"): "Needed only for a gate bias.",
+                ("transient", "contact"): "The voltage pulse is on this contact.",
+                ("transient", "sense"): "Its current is measured. A diode's reverse recovery: the pulsed contact itself.",
+                }.get((kind, name), "A CONTACT ID of this file.")
+        label = {"contact": "Pulsed" if kind == "transient" else "Measured", "sense": "Measured"}.get(name, name.capitalize())
+        field = _f(name, f"{label} electrode", hint, default)
         if names:
             field["choices"] = [{"value": c, "label": c} for c in ([""] if name == "body" else []) + names]
             field["free"] = True
@@ -311,6 +375,7 @@ def contact_card(values: dict) -> str:
     return card
 
 
+THERMAL = {"temp": "Ambient temperature (K)", "self_heating": "Self-heating", "rth": "Thermal resistance (K·µm/W)"}
 # The Physics form's last section: every mechanism that carries leakage current, each with its own switch.
 LEAKAGE = {
     "srh": "SRH generation (thermal)", "srh_tau": "SRH lifetime (s)", "tat": "Trap-assisted tunneling",
@@ -345,11 +410,16 @@ def physics_form(current: dict | None = None) -> list[dict]:
              "poly_active_max": "Cap on the active poly doping (cm⁻³; 0 = none).", "damping": "Potential damping.",
              "silicide_resistive": "Solve silicide regions (TiSi₂, CoSi, CoSi₂, NiSi, NiSi₂) with finite bulk resistivity (Genius ResistiveMetal).",
              "schottky_tunneling": "Schottky contacts: tunneling through the barrier and image-force lowering. off: thermionic emission only.",
+             "temp": "Ambient temperature (K) of every test. A test's own temperatures replace it.",
+             "self_heating": "lattice: the device heats itself (heat equation); energy: with electron and hole temperatures too, "
+                             "slow, drain steps of 0.1 V or less. All heat leaves through the wafer backside.",
+             "rth": "Thermal resistance from the simulated backside to the ambient, for 1 µm of width (K·µm/W); divide by the width "
+                    "for K/W. 0: the backside stays at the ambient temperature. Needs self-heating.",
              "schottky_mn": "Electron tunneling mass of Schottky contacts (m₀).",
              "schottky_mp": "Hole tunneling mass of Schottky contacts (m₀)."}
     out = []
     known = {item.name: item for item in fields(DeviceModels)}
-    for item in [i for i in known.values() if i.name not in LEAKAGE] + [known[name] for name in LEAKAGE]:
+    for item in [i for i in known.values() if i.name not in {**LEAKAGE, **THERMAL}] + [known[n] for n in (*THERMAL, *LEAKAGE)]:
         value = current.get(item.name, getattr(defaults, item.name))
         if item.name == "mobility":
             out.append(_f("mobility", "Mobility", hints["mobility"], value, list(MOBILITY_MODELS)))
@@ -357,6 +427,8 @@ def physics_form(current: dict | None = None) -> list[dict]:
             out.append(_f("bbt", "bbt", hints["bbt"], value, list(BBT_MODELS)))
         elif item.name == "gate_tunneling":
             out.append(_f("gate_tunneling", "", hints["gate_tunneling"], value, list(GATE_TUNNELING)))
+        elif item.name == "self_heating":
+            out.append(_f("self_heating", "", hints["self_heating"], value, list(SELF_HEATING)))
         elif item.name == "quantum":
             out.append(_f("quantum", "quantum", hints["quantum"], value, list(QUANTUM_MODELS)))
         elif isinstance(getattr(defaults, item.name), bool):
@@ -366,8 +438,9 @@ def physics_form(current: dict | None = None) -> list[dict]:
             out.append(_f(item.name, item.name, hints.get(item.name, ""), ""))
         else:
             out.append(_f(item.name, item.name.replace("_", " "), hints.get(item.name, ""), f"{value:g}".replace("e+", "e").replace("e-0", "e-")))
-        if item.name in LEAKAGE:
-            out[-1].update(label=LEAKAGE[item.name], section="Leakage and generation")
+        for names, section in ((THERMAL, "Temperature"), (LEAKAGE, "Leakage and generation")):
+            if item.name in names:
+                out[-1].update(label=names[item.name], section=section)
     return out
 
 
@@ -382,7 +455,7 @@ def physics_card(values: dict) -> str:
         if item.name == "mobility":
             if value != default:
                 words.append(f"mobility={'default' if value == 'Genius default' else value}")
-        elif item.name in ("bbt", "quantum", "gate_tunneling"):
+        elif item.name in ("bbt", "quantum", "gate_tunneling", "self_heating"):
             if value != default:
                 words.append(f"{item.name}={value}")
         elif isinstance(default, bool):

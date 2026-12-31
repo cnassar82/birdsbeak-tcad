@@ -140,7 +140,7 @@ function toolbar(root, problems) {
     : "generic";
   const kinds = device?.dim === 1 && group === "cap"
     ? ["cv", "diode", "gummel", "icvce", "custom"]
-    : (state.info.kinds[group] || state.info.kinds.mos);
+    : (state.info.kinds[group] || state.info.kinds.mos).filter((k) => k !== "optical" || !(device?.dim > 2));   // light: 2D meshes only
   const users = state.info.files[file]?.users || [];
   return h("div", { class: "el-bar" },
     h("span", { class: "muted" }, `genius/${file}` + (users.length ? ` · ${users.join(", ")}` : "")),

@@ -637,7 +637,7 @@ void SemiconductorSimulationRegion::DDMAC_Update_Solution ( PetscScalar *lxx )
     {
       PetscScalar nTn_real = lxx[fvm_node->local_offset() + node_Tn_offset];
       PetscScalar nTn_imag = lxx[fvm_node->local_offset() + this->ebm_n_variables() + node_Tn_offset];
-      node_data->Tn_ac()   = std::complex<PetscScalar> ( nTn_real, nTn_imag ) /node_data->n_ac();
+      node_data->Tn_ac()   = ( std::complex<PetscScalar> ( nTn_real, nTn_imag ) - node_data->Tn()*node_data->n_ac() ) /node_data->n();
     }
 
     // hole temperature if required
@@ -645,7 +645,7 @@ void SemiconductorSimulationRegion::DDMAC_Update_Solution ( PetscScalar *lxx )
     {
       PetscScalar pTp_real = lxx[fvm_node->local_offset() + node_Tp_offset];
       PetscScalar pTp_imag = lxx[fvm_node->local_offset() + this->ebm_n_variables() + node_Tp_offset];
-      node_data->Tp_ac()   = std::complex<PetscScalar> ( pTp_real, pTp_imag ) /node_data->p_ac();
+      node_data->Tp_ac()   = ( std::complex<PetscScalar> ( pTp_real, pTp_imag ) - node_data->Tp()*node_data->p_ac() ) /node_data->p();
     }
   }
 

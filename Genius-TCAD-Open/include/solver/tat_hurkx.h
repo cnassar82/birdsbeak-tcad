@@ -94,15 +94,17 @@ namespace TATHurkx
  *
  * The trap is at midgap, as in Recomb(). A carrier tunnels at energies between the trap and the band edge of its
  * neutral side (Hurkx's Ecn), which the local density gives: dEn = Ec - Efn where n > nie, else half the gap.
+ *
+ * Temp: PetscScalar where the lattice temperature is constant, AutoDScalar where it is an unknown.
  */
-template <typename Scalar>
-inline Scalar tat_hurkx_recombination(PMIS_BandStructure * band, const Scalar & p, const Scalar & n, const Scalar & F, const PetscScalar & Tl)
+template <typename Scalar, typename Temp>
+inline Scalar tat_hurkx_recombination(PMIS_BandStructure * band, const Scalar & p, const Scalar & n, const Scalar & F, const Temp & Tl)
 {
   using PhysicalUnit::kb;
   using PhysicalUnit::e;
-  const PetscScalar kT = kb*Tl;
-  const PetscScalar F0 = std::sqrt(24.0*band->TunnelMassTAT()*PhysicalUnit::me*kT*kT*kT)/(e*PhysicalUnit::hbar);
-  if(!(TATHurkx::value(F) > 1e-6*F0)) return Scalar(0.0);
+  const Temp kT = kb*Tl;
+  const Temp F0 = sqrt(24.0*band->TunnelMassTAT()*PhysicalUnit::me*kT*kT*kT)/(e*PhysicalUnit::hbar);
+  if(!(TATHurkx::value(F) > 1e-6*TATHurkx::value(F0))) return Scalar(0.0);
 
   const Scalar T(Tl);
   const Scalar nie = band->nie(p, n, T);

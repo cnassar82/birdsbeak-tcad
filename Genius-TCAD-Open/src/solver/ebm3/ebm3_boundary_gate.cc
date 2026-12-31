@@ -99,6 +99,12 @@ void GateContactBC::EBM3_Function_Preprocess(PetscScalar *,Vec f, std::vector<Pe
           case InsulatorRegion:
           {
             clear_row.push_back(fvm_nodes[i]->global_offset()+0);
+            if( i > 0 && regions[i]->get_advanced_model()->enable_Tl() )      // a second insulator: its heat goes to the first one's equation
+            {
+              src_row.push_back(fvm_nodes[i]->global_offset()+1);
+              dst_row.push_back(fvm_nodes[0]->global_offset()+1);
+              clear_row.push_back(fvm_nodes[i]->global_offset()+1);
+            }
             break;
           }
           case MetalRegion:
@@ -199,7 +205,12 @@ void GateContactBC::EBM3_Function(PetscScalar * x, Vec f, InsertMode &add_value_
               PetscScalar T = x[fvm_nodes[i]->local_offset() + node_Tl_offset];
               PetscScalar S  = fvm_nodes[i]->outside_boundary_surface_area();
               PetscScalar fT = Heat_Transfer*(T_external()-T)*S;
-              VecSetValue(f, fvm_nodes[i]->global_offset()+node_Tl_offset, fT, ADD_VALUES);
+              VecSetValue(f, fvm_nodes[0]->global_offset()+node_Tl_offset, fT, ADD_VALUES);
+            }
+            if( i > 0 && regions[i]->get_advanced_model()->enable_Tl() ) // a second insulator has the first one's temperature
+            {
+              iy.push_back(fvm_nodes[i]->global_offset()+node_Tl_offset);
+              y.push_back( x[fvm_nodes[i]->local_offset()+node_Tl_offset] - x[fvm_nodes[0]->local_offset()+node_Tl_offset] );
             }
 
             // MOS gate can have displacement current and tunneling current
@@ -403,6 +414,12 @@ void GateContactBC::EBM3_Jacobian_Preprocess(PetscScalar * ,SparseMatrix<PetscSc
           case InsulatorRegion:
           {
             clear_row.push_back(fvm_nodes[i]->global_offset()+0);
+            if( i > 0 && regions[i]->get_advanced_model()->enable_Tl() )      // a second insulator: its heat goes to the first one's equation
+            {
+              src_row.push_back(fvm_nodes[i]->global_offset()+1);
+              dst_row.push_back(fvm_nodes[0]->global_offset()+1);
+              clear_row.push_back(fvm_nodes[i]->global_offset()+1);
+            }
             break;
           }
           case MetalRegion:
@@ -502,8 +519,13 @@ void GateContactBC::EBM3_Jacobian(PetscScalar * x, SparseMatrix<PetscScalar> *ja
               PetscScalar S  = fvm_nodes[i]->outside_boundary_surface_area();
               AutoDScalar fT = Heat_Transfer*(T_external()-T)*S;
 
-              PetscInt row = fvm_nodes[i]->global_offset()+node_Tl_offset;
-              jac->add( row,  row,  fT.getADValue(0) );
+              jac->add( fvm_nodes[0]->global_offset()+node_Tl_offset,  fvm_nodes[i]->global_offset()+node_Tl_offset,  fT.getADValue(0) );
+            }
+            if( i > 0 && regions[i]->get_advanced_model()->enable_Tl() ) // a second insulator has the first one's temperature
+            {
+              const PetscInt row = fvm_nodes[i]->global_offset()+node_Tl_offset;
+              jac->add( row, row, 1.0 );
+              jac->add( row, fvm_nodes[0]->global_offset()+node_Tl_offset, -1.0 );
             }
 
             /*

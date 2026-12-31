@@ -457,6 +457,18 @@ public:
     { return _z_width;}
 
   /**
+   * area of a node of this boundary that gives heat to the environment. At the end of a contact the node also has a part of
+   * the side wall, which is not the contact
+   */
+  PetscScalar cooled_area(const FVM_Node * node) const;
+
+  /**
+   * the FVM node of the electrode or resistive metal region at a node of this boundary, NULL without one. Any number of
+   * insulators may meet the metal in the same node
+   */
+  const FVM_Node * conductor_fvm_node(const Node * node) const;
+
+  /**
    * @return the writable reference to width in z direction
    * for 2D mesh, z_width is the device dimension in Z direction;
    * for 3D mesh, z_width is always 1.0

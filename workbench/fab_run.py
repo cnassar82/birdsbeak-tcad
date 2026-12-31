@@ -1267,6 +1267,10 @@ def node_info(deck: Path, key: str, run: FabRun | None = None, tail: int = 200) 
                         report = json.loads(rpath.read_text(encoding="utf-8"))
                         entry["result"] = {k: v for k, v in (report.get("result") or {}).items()
                                            if isinstance(v, (int, float, str)) and not isinstance(v, bool)}
+                        extra = [{"label": item["label"], "path": str(rpath.parent / item["file"])}
+                                 for item in report.get("reports", []) if (rpath.parent / item["file"]).is_file()]
+                        if extra:
+                            entry["reports"] = extra
                         if report.get("carriers_report"):
                             cpath = rpath.parent / report["carriers_report"]
                             if cpath.is_file():

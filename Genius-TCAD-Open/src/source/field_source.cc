@@ -41,7 +41,7 @@ using  PhysicalUnit::s;
 
 
 FieldSource::FieldSource(SimulationSystem & system, Parser::InputParser & decks)
-  :_system(system), _decks(decks), _applied_to_system(false), current_waveform(0)
+  :_system(system), _decks(decks), _applied_to_system(false), _generation(false), current_waveform(0)
 {
 
   // check if any waveform defined
@@ -267,7 +267,21 @@ FieldSource::~FieldSource()
 void FieldSource::update(double time, bool force_update_source)
 {
   // fast detect if we need to do something
-  if(!SolverSpecify::PatG && !SolverSpecify::OptG) return;
+  if(!SolverSpecify::PatG && !SolverSpecify::OptG)
+  {
+    // the generation of the last solve with a source must not stay in the semiconductors
+    if( _generation )
+      for(unsigned int n=0; n<_system.n_regions(); n++)
+      {
+        SimulationRegion * region = _system.region(n);
+        SimulationRegion::processor_node_iterator it = region->on_processor_nodes_begin();
+        SimulationRegion::processor_node_iterator it_end = region->on_processor_nodes_end();
+        for(; it!=it_end; ++it) (*it)->node_data()->Field_G() = 0.0;
+      }
+    _generation = false;
+    return;
+  }
+  _generation = true;
 
   if( force_update_source )    this->update_source();
 

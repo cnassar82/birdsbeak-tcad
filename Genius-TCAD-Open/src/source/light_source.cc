@@ -78,32 +78,21 @@ void Light_Source::carrier_generation(double t)
 
 double Light_Source::limit_dt(double time, double dt, double dt_min) const
 {
-  if(_global_waveform)
+  Waveform * wave = _global_waveform ? _global_waveform : _waveform;
+  if( !wave ) return dt;
+
+  // follow the curvature, and at most 5% of the full light per step: longer steps on an edge let the photocurrent overshoot
+  while( dt >= dt_min )
   {
-    do
-    {
-      double a1 = _global_waveform->waveform(time);
-      double am = _global_waveform->waveform(time+0.5*dt);
-      double a2 = _global_waveform->waveform(time+dt);
-      if( 0.5*fabs(a1+a2)<1e-3 || fabs(am-0.5*a1-0.5*a2)<0.02*fabs(a1+a2) ) break;
-      if( dt < dt_min ) break;
-    } while( dt*=0.9 );
-    
-    _global_waveform->dt_critial_limit(time, dt, dt_min);
+    const double a1 = wave->waveform(time);
+    const double am = wave->waveform(time+0.5*dt);
+    const double a2 = wave->waveform(time+dt);
+    const bool straight = 0.5*fabs(a1+a2)<1e-3 || fabs(am-0.5*a1-0.5*a2)<0.02*fabs(a1+a2);
+    if( straight && fabs(a2-a1) <= 0.05*std::max(1.0, std::max(fabs(a1), fabs(a2))) ) break;
+    dt *= 0.9;
   }
-  else if(_waveform)
-  {
-    do
-    {
-      double a1 = _waveform->waveform(time);
-      double am = _waveform->waveform(time+0.5*dt);
-      double a2 = _waveform->waveform(time+dt);
-      if( 0.5*fabs(a1+a2)<1e-3 || fabs(am-0.5*a1-0.5*a2)<0.02*fabs(a1+a2) ) break;
-      if( dt < dt_min ) break;
-    } while( dt*=0.9 );
-    
-    _waveform->dt_critial_limit(time, dt, dt_min);
-  }
+
+  wave->dt_critial_limit(time, dt, dt_min);
   return dt;
 }
 

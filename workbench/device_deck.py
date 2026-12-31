@@ -8,6 +8,7 @@ makes, and `test` cards write the standard measurements:
     physics mobility=IALM qf=1e10 vandort=on        BOUNDARY / PMI / MODEL for every interface and region
             dit=1e12 adds interface traps (cm-2 eV-1, uniform over the gap) on every Si/insulator interface
             nint=3e11 sets the interface charge that scatters the channel carriers in IALM (cm-2)
+            temp=350 the ambient temperature; self_heating=lattice rth=2e4 the device heats itself (thermal.py)
     CONTACT Type=GateContact ID=gate WorkFunction=5.29   placed on the conductor under GDS label "gate";
             Label=<label> names another label, Label=backside the wafer backside; Material= picks a conductor;
             Label=a+b wires the conductors under several labels to one electrode (Kelvin force and sense)
@@ -15,6 +16,11 @@ makes, and `test` cards write the standard measurements:
     test transfer vds=0.05 vds.high=3.3 vgs.stop=3.3 criterion=1e-7
     test cv vg.start=-3 vg.stop=3 freq=1e6           quasi-static C-V, with freq= also the curve at that frequency
     test ac vgs=1.5 vds=1.5                          Y- and S-parameters against frequency, capacitances, fT, fmax
+    test transfer ... temps=250,300,350              the test at each temperature, VT(T), Ioff(T), activation energy
+    test transient v.high=1.8 bias=1.8 t.rise=20p    a gate pulse: currents, delays, gate charge (time_tests.py)
+    test see contact=drain bias=1.8 let=10 x=1.2     a particle strike: current spike, collected charge
+    test optical contact=cathode bias=3 wavelength=0.633 intensity=1     photocurrent, quantum efficiency, light pulse
+    test inverter vdd=1.8 load=1e4 cap=1e-14         resistor-loaded inverter: transfer curve, noise margins, delays
     SOLVE Type=DCSWEEP ...                           Genius cards after a test run within that test
 
 The workbench writes IMPORT, the CONTACT cards, equilibrium and END, and GLOBAL and METHOD unless the file
@@ -31,20 +37,23 @@ import re
 
 from contact_export import CONDUCTORS, MOBILITY_MODELS, DeviceModels
 from electrical import MEASUREMENTS
+import thermal
+import time_tests
 
 FOLDER = "genius"
 COMMENT = re.compile(r"""("[^"]*"|'[^']*')|#.*$""")
 TOKEN = re.compile(r"""[^\s=]+\s*=\s*(?:"[^"]*"|'[^']*'|\S+)|\S+""")
 KINDS = {"transfer": MEASUREMENTS[1], "output": MEASUREMENTS[0], "bvdss": MEASUREMENTS[2], "cv": MEASUREMENTS[3],
          "gummel": MEASUREMENTS[4], "icvce": MEASUREMENTS[5], "diode": MEASUREMENTS[6], "ac": MEASUREMENTS[7],
-         "custom": "custom"}
+         "transient": time_tests.TRANSIENT, "see": time_tests.SEE, "optical": time_tests.OPTICAL,
+         "inverter": time_tests.INVERTER, "custom": "custom"}
 CUSTOM = "custom"
 # test card keyword -> measurement_cards field, per test
 KEYS = {
     "transfer": {"drain": "drain", "gate": "gate", "source": "source", "body": "body", "prefix": "prefix",
                  "vds": "drain_bias", "vds.high": "drain_bias_high", "vgs.start": "start", "vgs.stop": "stop",
                  "vgs.step": "sweep_step", "ramp": "ramp_step", "criterion": "criterion", "vbs": "body_biases",
-                 "phi_b": "phi_b"},
+                 "phi_b": "phi_b", "temps": "temperatures"},
     "output": {"drain": "drain", "gate": "gate", "source": "source", "prefix": "prefix", "vgs": "levels",
                "vds.stop": "stop", "vds.step": "sweep_step", "ramp": "ramp_step"},
     "bvdss": {"drain": "drain", "gate": "gate", "source": "source", "prefix": "prefix", "vds.stop": "stop",
@@ -61,13 +70,24 @@ KEYS = {
               "vce.stop": "stop", "vce.step": "sweep_step"},
     "diode": {"anode": "anode", "cathode": "cathode", "prefix": "prefix", "v.forward": "v_forward",
               "v.reverse": "v_reverse", "v.step": "sweep_step", "reverse.step": "reverse_step",
-              "criterion": "criterion", "rev.criterion": "rev_criterion", "impact": "impact", "region": "region"},
+              "criterion": "criterion", "rev.criterion": "rev_criterion", "impact": "impact", "region": "region",
+              "temps": "temperatures"},
+    "transient": {"contact": "contact", "sense": "sense", "prefix": "prefix", "v.low": "v_low", "v.high": "v_high",
+                  "bias": "bias", "t.delay": "t_delay", "t.rise": "t_rise", "t.hold": "t_hold", "t.fall": "t_fall",
+                  "t.stop": "t_stop", "dt.max": "dt_max", "ramp": "ramp_step"},
+    "see": {"contact": "contact", "gate": "gate", "prefix": "prefix", "bias": "bias", "vgs": "gate_bias", "let": "let",
+            "x": "x", "y": "y", "z": "z", "angle": "angle", "radius": "radius", "t.char": "t_char", "t.peak": "t_peak",
+            "t.stop": "t_stop", "dt.max": "dt_max", "ramp": "ramp_step"},
+    "optical": {"contact": "contact", "prefix": "prefix", "bias": "bias", "wavelength": "wavelength", "intensity": "intensity",
+                "t.on": "t_on", "t.edge": "t_edge", "t.stop": "t_stop", "dt.max": "dt_max", "ramp": "ramp_step"},
+    "inverter": {"drain": "drain", "gate": "gate", "source": "source", "prefix": "prefix", "vdd": "vdd", "load": "load",
+                 "cap": "cap", "vin.step": "sweep_step", "t.edge": "t_edge", "t.hold": "t_hold", "dt.max": "dt_max"},
     "custom": {"prefix": "prefix"},
 }
 DEFAULTS = {
     "transfer": {"drain": "drain", "gate": "gate", "source": "source", "body": "", "prefix": "transfer", "start": "0",
                  "sweep_step": "0.05", "ramp_step": "0.1", "criterion": "", "drain_bias_high": "",
-                 "body_biases": "", "phi_b": ""},
+                 "body_biases": "", "phi_b": "", "temperatures": ""},
     "output": {"drain": "drain", "gate": "gate", "source": "source", "prefix": "output", "sweep_step": "0.1",
                "ramp_step": "0.1"},
     "bvdss": {"drain": "drain", "gate": "gate", "source": "source", "prefix": "bvdss", "sweep_step": "0.1",
@@ -81,12 +101,21 @@ DEFAULTS = {
     "icvce": {"emitter": "emitter", "base": "base", "collector": "collector", "prefix": "icvce", "sweep_step": "0.1"},
     "diode": {"anode": "anode", "cathode": "cathode", "prefix": "diode", "v_forward": "1.2", "v_reverse": "-5",
               "sweep_step": "0.05", "reverse_step": "0.2", "criterion": "1e-5", "rev_criterion": "2.5e-4",
-              "impact": "Existing model", "region": "Silicon"},
+              "impact": "Existing model", "region": "Silicon", "temperatures": ""},
+    "transient": {"contact": "gate", "sense": "drain", "prefix": "transient", "v_low": "0", "bias": "", "t_delay": "",
+                  "t_rise": "2e-11", "t_hold": "2e-10", "t_fall": "2e-11", "t_stop": "", "dt_max": "", "ramp_step": "0.1"},
+    "see": {"contact": "drain", "gate": "gate", "prefix": "see", "gate_bias": "", "x": "", "y": "", "z": "", "angle": "",
+            "radius": "0.05", "t_char": "2e-12", "t_peak": "", "t_stop": "1e-9", "dt_max": "", "ramp_step": "0.1"},
+    "optical": {"contact": "cathode", "prefix": "optical", "wavelength": "0.633", "intensity": "1", "t_on": "1e-9",
+                "t_edge": "", "t_stop": "", "dt_max": "", "ramp_step": "0.1"},
+    "inverter": {"drain": "drain", "gate": "gate", "source": "source", "prefix": "inverter", "cap": "", "sweep_step": "0.05",
+                 "t_edge": "2e-11", "t_hold": "", "dt_max": ""},
     "custom": {"prefix": "custom"},
 }
 REQUIRED = {"transfer": ("vds", "vgs.stop"), "output": ("vgs", "vds.stop"), "bvdss": ("vds.stop",),
             "cv": ("vg.start", "vg.stop"), "gummel": ("vce", "vbe.stop"), "icvce": ("ib", "vce.stop"),
-            "diode": (), "ac": ("vgs", "vds"), "custom": ("prefix",)}
+            "diode": (), "ac": ("vgs", "vds"), "transient": ("v.high",), "see": ("bias", "let"), "optical": ("bias",),
+            "inverter": ("vdd", "load"), "custom": ("prefix",)}
 IMPACT = {"local": "Local", "existing": "Existing model"}
 MATERIALS = {"poly": 4, "polysilicon": 4, "aluminum": 6, "aluminium": 6, "al": 6, "titanium": 9, "ti": 9,
              "tisi2": 10, "silicide": 10, "molybdenum": 11, "mo": 11,
@@ -188,7 +217,7 @@ def physics(params: dict[str, str], line: int) -> DeviceModels:
             if not match:
                 raise ValueError(f"Line {line}: mobility= is one of {', '.join(MOBILITY_MODELS)}.")
             values[name] = match[0]
-        elif name in {"bbt", "gate_tunneling"}:
+        elif name in {"bbt", "gate_tunneling", "self_heating"}:
             values[name] = value.casefold()
         elif name == "quantum":
             values[name] = value.casefold() if value.casefold() in ("holes", "both") else "on" if flag(value, name) else "off"
@@ -280,10 +309,10 @@ def contact(params: dict[str, str], line: int) -> dict:
 
 def test(params: dict[str, str], line: int) -> dict:
     if not params:
-        raise ValueError(f"Line {line}: write `test transfer|output|bvdss|cv|gummel|icvce|diode|custom key=value ...`.")
+        raise ValueError(f"Line {line}: write `test {'|'.join(KINDS)} key=value ...`.")
     name = next(iter(params))
     if params[name] != "" or name.casefold() not in KINDS:
-        raise ValueError(f"Line {line}: the test kind is transfer, output, bvdss, cv, ac, gummel, icvce, diode or custom.")
+        raise ValueError(f"Line {line}: the test kind is one of {', '.join(KINDS)}.")
     name = name.casefold()
     keys = KEYS[name]
     given = {key.casefold(): value for key, value in list(params.items())[1:]}
@@ -358,7 +387,12 @@ def parse(text: str, path: str = "") -> DeviceDeck:
                              "a run of your own).")
         else:
             deck.options.append(raw.strip())
-    prefixes = [item["values"]["prefix"] for item in deck.tests]
+    prefixes = []
+    for item in deck.tests:
+        try:
+            prefixes += thermal.prefixes(item["values"])
+        except ValueError as error:
+            raise ValueError(f"Line {item['line']}: {error}") from None
     if len({prefix.casefold() for prefix in prefixes}) != len(prefixes):
         raise ValueError("Give each test its own prefix= (output file names).")
     if len(deck.tests) > 12:

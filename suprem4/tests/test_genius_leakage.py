@@ -5,7 +5,8 @@
    Electronics 34 (1991), fig. 4 (the diode of Hurkx, 1989). The substrate doping (not given in the paper) and the lifetime
    are fitted at 295 K, 0.1-1.9 V; the currents at 338 K and 392 K are predictions with the same values.
 2. No current at zero bias, the same current with the density-gradient solver, and unchanged numbers with TAT=no.
-3. The solvers without the model and the removed word "nonlocal" stop with an error.
+3. With lattice heating (DDML2) the same current, and AC with the temperature equation the same admittance as without. The
+   solver without the model (HALL) and the removed word "nonlocal" stop with an error.
 4. Every leakage switch of the physics card (contact_export.leakage_cards) changes the current it names on a small
    transistor, and only when it is on. The gate currents are zero with every contact at 0 V, for three work functions, with
    the van Dort and the quantum correction; hot carriers give none at VDS = 0.
@@ -63,6 +64,9 @@ END
 # leakage far below the default tolerances; at 1e19 cm-3 rounding stops such a solve
 TIGHT = "elec.continuity.tol=1e-15 hole.continuity.tol=1e-18"
 REVERSE = "SOLVE     Type=DCSWEEP VScan=Cathode VStart=0 VStep=0.1 VStop=1.9 out.prefix=iv"
+AC = """SOLVE     Type=DCSWEEP VScan=Cathode VStart=0 VStep=0.1 VStop=1.0 out.prefix=iv
+METHOD    Type=DDMAC LS=MUMPS
+SOLVE     Type=ACSWEEP ACScan=Cathode VAC=0.001 F.Start=1e3 F.Multiple=10 F.Stop=1e3 out.prefix=ac"""
 MOS = """GLOBAL    T=300 DopingScale=1e18 Z.Width=1.0
 MESH      Type=S_Tri3
 X.MESH    WIDTH=0.35 N.SPACES=8
@@ -118,6 +122,15 @@ def column(path, name):
     return np.array(table_column(head, data, name))
 
 
+def admittance(result):
+    """dI/dV of the anode at the AC solve's one frequency, A/V per um: G + i w C."""
+    work, log, code = result
+    assert code == 0 and "SOLVE failed" not in log, f"AC: exit {code}\n{log[-800:]}"
+    head, data = read_table(work / "ac.dat")
+    g, c = (data[next(i for i, name in enumerate(head) if name.startswith(f"{part}(") and "Anode" in name)][0] for part in "GC")
+    return abs(g) + 2j * np.pi * data[0][0] * abs(c)
+
+
 def cards(**models):
     """The deck cards of a physics card, as Wafer Fab writes them."""
     m = DeviceModels(mobility="IALM", **models)
@@ -136,8 +149,9 @@ def diodes(folder, pool):
     runs |= {(295, plain): dict(T=295, cards=diode_cards(plain)), (295, "TAT=no"): dict(T=295, cards=diode_cards("TAT=no")),
              (295, "QDDM"): dict(T=295, cards=diode_cards(tat, "DG.Elec=true"), solver="QDDM"),
              (295, "DDML2"): dict(T=295, cards=diode_cards(tat), solver="DDML2"),
-             (295, "DDMAC"): dict(T=295, cards=diode_cards(tat, "EB.Level=Tl"),
-                                  solve="METHOD Type=DDMAC LS=MUMPS\nSOLVE Type=ACSWEEP ACScan=Cathode VAC=0.001 F.Start=1e6 F.Multiple=10 F.Stop=1e6 out.prefix=ac"),
+             (295, "HALL"): dict(T=295, cards=diode_cards(tat), solver="HALL"),
+             (295, "AC"): dict(T=295, cards=diode_cards(tat), solve=AC),
+             (295, "AC Tl"): dict(T=295, cards=diode_cards(tat, "EB.Level=Tl"), solve=AC),
              (295, "M.TAT=0.5"): dict(T=295, cards=f"PMI Region=Silicon Type=Band Model=Default real<TAUN0>={TAU} real<TAUP0>={TAU} real<M.TAT>=0.5\nMODEL Region=Silicon {tat}")}
     runs |= {(295, w): dict(T=295, cards=diode_cards(w)) for w in ("II=nonlocal", "BBT=nonlocal")}
     # Auger alone in a forward junction with 1e19 cm-3 on the p side: the electron lifetime is about 0.1 us there. The electrons
@@ -167,7 +181,13 @@ def diodes(folder, pool):
     assert off[-1] < 0.02 * on[-1], "without tunneling the diode must leak far less"
     quantum = current((295, "QDDM"))[1]
     assert np.allclose(quantum[1:], on[1:], rtol=0.02), f"density gradient: {quantum[1:] / on[1:]}"
-    for key, text in (((295, "DDML2"), "TAT=hurkx works with"), ((295, "DDMAC"), "does not work with the temperature equations"),
+    heated = current((295, "DDML2"))[1]
+    assert np.allclose(heated[2:], on[2:], rtol=0.02), f"lattice heating: {heated[1:] / on[1:]}"
+    y = {k: admittance(results[(295, k)]) for k in ("AC", "AC Tl")}
+    slope = (on[11] - on[9]) / 0.2 * 1e-8           # the DC curve at 1.0 V, A/V per um
+    assert abs(y["AC"].real / slope - 1) < 0.03, f"AC conductance {y['AC'].real:.3e}, slope of the DC curve {slope:.3e}"
+    assert abs(y["AC Tl"] / y["AC"] - 1) < 0.02, f"AC with the lattice temperature: {y}"
+    for key, text in (((295, "HALL"), "TAT=hurkx works with"),
                       ((295, "II=nonlocal"), "[ii]"), ((295, "BBT=nonlocal"), "[bbt]")):
         work, log, code = results[key]
         assert code != 0 and text in log and not (work / "iv.dat").is_file(), f"{key} must stop with an error:\n{log[-600:]}"
@@ -176,7 +196,7 @@ def diodes(folder, pool):
     with_auger, without = (current((300, f"auger {a}"))[1][-1] for a in (True, False))
     assert with_auger > 1.005 * without, f"auger=off does not change a forward junction: {with_auger:.4e} {without:.4e}"
     print(f"  forward junction at 0.8 V: {with_auger:.1f} A/cm2 with Auger recombination, {without:.1f} without")
-    print("  no current at 0 V; TAT=no unchanged; density gradient within 2 %; DDML2, AC with temperature and nonlocal stop with an error")
+    print(f"  no current at 0 V; TAT=no unchanged; density gradient and lattice heating within 2 %; AC conductance {y['AC'].real / slope:.3f} of the DC slope; HALL and nonlocal stop with an error")
 
 
 def switches(folder, pool):

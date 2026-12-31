@@ -46,13 +46,56 @@ LABELS = {
     "Cgg_F": ("Cgg", "F/µm"),
     "Cgs_F": ("Cgs", "F/µm"),
     "Cgd_F": ("Cgd", "F/µm"),
+    "Tmax_K": ("Highest lattice temperature", "K"),
+    "DeltaT_K": ("Self-heating (highest temperature over the ambient)", "K"),
+    "dVT_dT_mV_K": ("dVT/dT", "mV/K"),
+    "dVT_lin_dT_mV_K": ("dVT/dT (linear extrapolation)", "mV/K"),
+    "dVf_dT_mV_K": ("dVf/dT", "mV/K"),
+    "Ea_eV": ("Activation energy of the leakage", "eV"),
+    "I_peak_A": ("Peak current", "A"),
+    "I_on_A": ("Current at the end of the pulse", "A/µm"),
+    "I_off_A": ("Current before the pulse", "A/µm"),
+    "Q_drive_C": ("Charge into the pulsed contact (gate charge)", "C/µm"),
+    "E_J": ("Energy from all contacts", "J/µm"),
+    "t_on_s": ("Turn-on delay (50 % to 50 %)", "s"),
+    "t_off_s": ("Turn-off delay (50 % to 50 %)", "s"),
+    "t_rise_s": ("Rise time of the current (10-90 %)", "s"),
+    "t_fall_s": ("Fall time of the current (90-10 %)", "s"),
+    "I_rr_A": ("Peak reverse recovery current", "A/µm"),
+    "Q_rr_C": ("Reverse recovery charge", "C/µm"),
+    "t_rr_s": ("Reverse recovery time (zero to 10 % of the peak)", "s"),
+    "I_dark_A": ("Current before the strike or light", "A"),
+    "t_peak_s": ("Time of the peak", "s"),
+    "FWHM_s": ("Width of the current pulse at half its peak", "s"),
+    "Q_coll_C": ("Collected charge", "C"),
+    "Q_created_C": ("Charge created in the semiconductors", "C"),
+    "collected": ("Collected / created charge", ""),
+    "I_photo_A": ("Photocurrent", "A/µm"),
+    "P_light_W": ("Incident light on the simulated device", "W/µm"),
+    "responsivity_A_W": ("Responsivity", "A/W"),
+    "QE": ("External quantum efficiency", ""),
+    "absorbed": ("Absorbed share of the light", ""),
+    "VOH_V": ("Output high (VOH)", "V"),
+    "VOL_V": ("Output low (VOL)", "V"),
+    "VM_V": ("Switching point (VM)", "V"),
+    "gain_max": ("Largest gain", ""),
+    "VIL_V": ("VIL (gain 1)", "V"),
+    "VIH_V": ("VIH (gain 1)", "V"),
+    "NML_V": ("Noise margin low", "V"),
+    "NMH_V": ("Noise margin high", "V"),
+    "P_static_W": ("Power with the output low", "W/µm"),
+    "tpHL_s": ("Delay, output falling (tpHL)", "s"),
+    "tpLH_s": ("Delay, output rising (tpLH)", "s"),
+    "tpd_s": ("Propagation delay (mean)", "s"),
+    "E_supply_J": ("Energy from the supply, one pulse", "J/µm"),
 }
 GAMMA = re.compile(r"gamma_vbs(\d+(?:\.\d+)?)_V05")
 # Conditions of a result, shown with the value they qualify rather than as rows of their own.
 CONTEXT = {"criterion_A", "last_voltage_V", "last_Vds_V", "max_abs_Id_A", "points", "Vg_min_V", "Vg_max_V",
            "target_V", "Ion_Vgs_V", "Ioff_Vgs_V", "Vds_V", "Vbs_V", "status", "detail", "gamma_V05",
-           "Ion_Vds_V", "Idlin_Vgs_V", "Idlin_Vds_V", "frequency_Hz", "current_sum_error"}
-OK_STATUS = {"criterion_reached", "ok", "OK", "measured", "curves_ready", "Completed"}
+           "Ion_Vds_V", "Idlin_Vgs_V", "Idlin_Vds_V", "frequency_Hz", "current_sum_error", "kcl_error",
+           "T_min_K", "T_max_K", "Ea_at_V"}
+OK_STATUS = {"curve_ready", "criterion_reached", "ok", "OK", "measured", "curves_ready", "Completed"}
 
 
 @dataclass

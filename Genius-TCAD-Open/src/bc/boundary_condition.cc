@@ -1268,3 +1268,22 @@ std::string ElectrodeElectrodeInterfaceBC::boundary_condition_in_string() const
 
   return ss.str();
 }
+
+
+const FVM_Node * BoundaryCondition::conductor_fvm_node(const Node * node) const
+{
+  for(const_region_node_iterator it = region_node_begin(node); it != region_node_end(node); ++it)
+    if( (*it).first == ElectrodeRegion || (*it).first == MetalRegion ) return (*it).second.second;
+  return NULL;
+}
+
+
+PetscScalar BoundaryCondition::cooled_area(const FVM_Node * node) const
+{
+  if( boundary_type() == BOUNDARY )
+  {
+    const PetscScalar area = node->boundary_face_area(this->boundary_id());
+    if( area > 0.0 ) return area;
+  }
+  return node->outside_boundary_surface_area();
+}

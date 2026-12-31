@@ -24,6 +24,7 @@
 #include "ebm3/ebm3.h"
 #include "parallel.h"
 #include "petsc_utils.h"
+#include "ebm3/ebm_temperature_limit.h"
 
 
 using PhysicalUnit::kb;
@@ -148,6 +149,72 @@ int EBM3Solver::solve()
 }
 
 
+
+
+/// scale of the equation n*T = n*T_held: that of the energy relaxation, 1.5 k/(0.1 ps)
+static inline double held_temperature_scale() { return 1.5*PhysicalUnit::kb/(1e-13*PhysicalUnit::s); }
+
+
+template <typename Op>
+void EBM3Solver::for_each_carrier_temperature(Op op)
+{
+  unsigned int k = 0;
+  for(unsigned int n=0; n<_system.n_regions(); n++)
+  {
+    const SimulationRegion * region = _system.region(n);
+    if( region->type() != SemiconductorRegion ) continue;
+    const bool Tn = region->get_advanced_model()->enable_Tn(), Tp = region->get_advanced_model()->enable_Tp();
+
+    SimulationRegion::const_processor_node_iterator it = region->on_processor_nodes_begin();
+    SimulationRegion::const_processor_node_iterator it_end = region->on_processor_nodes_end();
+    for(; it!=it_end; ++it)
+    {
+      if(Tn) op(*it, region->ebm_variable_offset(ELECTRON), region->ebm_variable_offset(E_TEMP), k++);
+      if(Tp) op(*it, region->ebm_variable_offset(HOLE),     region->ebm_variable_offset(H_TEMP), k++);
+    }
+  }
+}
+
+
+/*------------------------------------------------------------------
+ * the Newton solve, first with the carrier temperatures held
+ */
+void EBM3Solver::snes_solve()
+{
+  VecScatterBegin(scatter, x, lx, INSERT_VALUES, SCATTER_FORWARD);
+  VecScatterEnd  (scatter, x, lx, INSERT_VALUES, SCATTER_FORWARD);
+
+  PetscScalar *lxx;
+  VecGetArray(lx, &lxx);
+  _held_temperature.clear();
+  for_each_carrier_temperature([&](const FVM_Node * node, unsigned int in, unsigned int iw, unsigned int)
+                               { _held_temperature.push_back(lxx[node->local_offset()+iw]/lxx[node->local_offset()+in]); });
+  VecRestoreArray(lx, &lxx);
+
+  unsigned int n_held = _held_temperature.size();
+  Parallel::sum(n_held);
+  if(n_held)
+  {
+    Vec x0;
+    VecDuplicate(x, &x0);
+    VecCopy(x, x0);
+
+    MESSAGE<<"------> carrier temperatures held\n"; RECORD();
+    _hold_temperature = true;
+    _jacobian_state = JacobianState();
+    SNESSolve(snes, PETSC_NULL, x);
+    _hold_temperature = false;
+
+    SNESConvergedReason reason;
+    SNESGetConvergedReason(snes, &reason);
+    if(reason <= 0) VecCopy(x0, x);
+    VecDestroy(PetscDestroyObject(x0));
+
+    MESSAGE<<"------> all equations\n"; RECORD();
+  }
+
+  DDMSolverBase::snes_solve();
+}
 
 
 /*------------------------------------------------------------------
@@ -365,6 +432,18 @@ void EBM3Solver::potential_damping(Vec x, Vec y, Vec w, PetscBool *changed_y, Pe
   }
 
 
+  // limit the step of the temperatures
+  for(unsigned int n=0; n<_system.n_regions(); n++)
+  {
+    const SimulationRegion * region = _system.region(n);
+    if( region->type() != SemiconductorRegion ) continue;
+
+    SimulationRegion::const_processor_node_iterator it = region->on_processor_nodes_begin();
+    SimulationRegion::const_processor_node_iterator it_end = region->on_processor_nodes_end();
+    for(; it!=it_end; ++it)
+      ebm_limit_temperature(region, *it, T_external, xx, [xx,yy](unsigned int i) { return xx[i]-yy[i]; }, ww, true);
+  }
+
   *changed_w = PETSC_TRUE;
 
 potential_damping_end:
@@ -415,12 +494,8 @@ void EBM3Solver::check_positive_density(Vec x, Vec y, Vec w, PetscBool *changed_
     const SimulationRegion * region = _system.region(n);
     if( region->type() != SemiconductorRegion ) continue;
 
-    unsigned int node_psi_offset = region->ebm_variable_offset(POTENTIAL);
     unsigned int node_n_offset   = region->ebm_variable_offset(ELECTRON);
     unsigned int node_p_offset   = region->ebm_variable_offset(HOLE);
-    unsigned int node_Tl_offset  = region->ebm_variable_offset(TEMPERATURE);
-    unsigned int node_Tn_offset  = region->ebm_variable_offset(E_TEMP);
-    unsigned int node_Tp_offset  = region->ebm_variable_offset(H_TEMP);
 
     SimulationRegion::const_processor_node_iterator it = region->on_processor_nodes_begin();
     SimulationRegion::const_processor_node_iterator it_end = region->on_processor_nodes_end();
@@ -441,34 +516,7 @@ void EBM3Solver::check_positive_density(Vec x, Vec y, Vec w, PetscBool *changed_
         ww[local_offset + node_p_offset] = onePerCMC;
       }
 
-      // limit lattice temperature to env temperature - 50k
-      if(region->get_advanced_model()->enable_Tl())
-      {
-        if ( ww[local_offset+node_Tl_offset] < T_external - 50*K )
-        { ww[local_offset+node_Tl_offset] = T_external - 50*K;  changed_flag=1;}
-      }
-      // electrode temperature should not below 90% of lattice temperature
-      if(region->get_advanced_model()->enable_Tn())
-      {
-        PetscScalar n0=xx[local_offset+node_n_offset];
-        PetscScalar n1=ww[local_offset+node_n_offset];
-        PetscScalar T0=xx[local_offset+node_Tn_offset]/n0;
-        PetscScalar T1=T0*(1-std::min(n1/n0,2.0)) + ww[local_offset+node_Tn_offset]/n0;
-        if (T1 < 0.9*T_external)
-          T1 = 0.9*T_external;
-        ww[local_offset+node_Tn_offset] = T1*n1;
-      }
-      // hole temperature should not below 90% of lattice temperature
-      if(region->get_advanced_model()->enable_Tp())
-      {
-        PetscScalar p0=xx[local_offset+node_p_offset];
-        PetscScalar p1=ww[local_offset+node_p_offset];
-        PetscScalar T0=xx[local_offset+node_Tp_offset]/p0;
-        PetscScalar T1=T0*(1-std::min(p1/p0,2.0)) + ww[local_offset+node_Tp_offset]/p0;
-        if (T1 < 0.9*T_external)
-          T1 = 0.9*T_external;
-        ww[local_offset+node_Tp_offset] = T1*p1;
-      }
+      ebm_limit_temperature(region, fvm_node, T_external, xx, [xx,yy](unsigned int i) { return xx[i]-yy[i]; }, ww, true);
 
     }
   }
@@ -504,9 +552,6 @@ void EBM3Solver::projection_positive_density_check(Vec x, Vec xo)
 
     unsigned int node_n_offset   = region->ebm_variable_offset(ELECTRON);
     unsigned int node_p_offset   = region->ebm_variable_offset(HOLE);
-    unsigned int node_Tl_offset  = region->ebm_variable_offset(TEMPERATURE);
-    unsigned int node_Tn_offset  = region->ebm_variable_offset(E_TEMP);
-    unsigned int node_Tp_offset  = region->ebm_variable_offset(H_TEMP);
 
     SimulationRegion::const_processor_node_iterator it = region->on_processor_nodes_begin();
     SimulationRegion::const_processor_node_iterator it_end = region->on_processor_nodes_end();
@@ -515,6 +560,8 @@ void EBM3Solver::projection_positive_density_check(Vec x, Vec xo)
       const FVM_Node * fvm_node = *it;
       unsigned int local_offset = fvm_node->local_offset();
 
+      const PetscScalar n_raw = xx[local_offset+node_n_offset], p_raw = xx[local_offset+node_p_offset];
+
       //prevent negative carrier density
       if ( xx[local_offset+node_n_offset] < onePerCMC )
         xx[local_offset+node_n_offset]= onePerCMC;
@@ -522,36 +569,8 @@ void EBM3Solver::projection_positive_density_check(Vec x, Vec xo)
       if ( xx[local_offset+node_p_offset] < onePerCMC )
         xx[local_offset+node_p_offset]= onePerCMC;
 
-      // limit lattice temperature to env temperature - 50k
-      if(region->get_advanced_model()->enable_Tl())
-      {
-        if ( xx[local_offset+node_Tl_offset] < T_external - 50*K )
-          xx[local_offset+node_Tl_offset] = T_external - 50*K;
-      }
-
-      // electrode temperature should not below 90% of lattice temperature
-      if(region->get_advanced_model()->enable_Tn())
-      {
-        PetscScalar n0=oo[local_offset+node_n_offset];
-        PetscScalar n1=xx[local_offset+node_n_offset];
-        PetscScalar T0=oo[local_offset+node_Tn_offset]/n0;
-        PetscScalar T1=T0*(1-std::min(n1/n0,2.0)) + xx[local_offset+node_Tn_offset]/n0;
-        if (T1 < 0.9*T_external)
-          T1 = 0.9*T_external;
-        xx[local_offset+node_Tn_offset] = T1*n1;
-      }
-
-      // hole temperature should not below 90% of lattice temperature
-      if(region->get_advanced_model()->enable_Tp())
-      {
-        PetscScalar p0=oo[local_offset+node_p_offset];
-        PetscScalar p1=xx[local_offset+node_p_offset];
-        PetscScalar T0=oo[local_offset+node_Tp_offset]/p0;
-        PetscScalar T1=T0*(1-std::min(p1/p0,2.0)) + xx[local_offset+node_Tp_offset]/p0;
-        if (T1 < 0.9*T_external)
-          T1 = 0.9*T_external;
-        xx[local_offset+node_Tp_offset] = T1*p1;
-      }
+      ebm_limit_temperature(region, fvm_node, T_external, oo, [&](unsigned int i)
+                            { return i==local_offset+node_n_offset ? n_raw : i==local_offset+node_p_offset ? p_raw : xx[i]; }, xx, false);
     }
   }
 
@@ -1029,17 +1048,28 @@ void EBM3Solver::build_petsc_sens_residual(Vec x, Vec r)
     BoundaryCondition * bc = _system.get_bcs()->get_bc(b);
     bc->EBM3_Function(lxx, r, add_value_flag);
   }
+  insulator_displacement(lxx, r);
 
 #if defined(HAVE_FENV_H) && defined(DEBUG)
   genius_assert( !fetestexcept(FE_INVALID) );
 #endif
 
-  // restore array back to Vec
-  VecRestoreArray(lx, &lxx);
-
   // assembly the function Vec
   VecAssemblyBegin(r);
   VecAssemblyEnd(r);
+
+  // the energy equation of a held temperature is n*T = n*T_held
+  if(_hold_temperature)
+  {
+    for_each_carrier_temperature([&](const FVM_Node * node, unsigned int in, unsigned int iw, unsigned int k)
+                                 { VecSetValue(r, node->global_offset()+iw, held_temperature_scale()*node->volume()*
+                                               (lxx[node->local_offset()+iw] - _held_temperature[k]*lxx[node->local_offset()+in]), INSERT_VALUES); });
+    VecAssemblyBegin(r);
+    VecAssemblyEnd(r);
+  }
+
+  // restore array back to Vec
+  VecRestoreArray(lx, &lxx);
 
   // scale the function vec
   VecPointwiseMult(r, r, L);
@@ -1120,6 +1150,7 @@ void EBM3Solver::build_petsc_sens_jacobian(Vec x, Mat *, Mat *)
     BoundaryCondition * bc = _system.get_bcs()->get_bc(b);
     bc->EBM3_Jacobian(lxx, Jac, add_value_flag);
   }
+  insulator_displacement(lxx, NULL, Jac);
 
 #if defined(HAVE_FENV_H) && defined(DEBUG)
   genius_assert( !fetestexcept(FE_INVALID) );
@@ -1128,6 +1159,20 @@ void EBM3Solver::build_petsc_sens_jacobian(Vec x, Mat *, Mat *)
 
   // restore array back to Vec
   VecRestoreArray(lx, &lxx);
+
+  if(_hold_temperature)
+  {
+    Jac->close(false);
+    std::vector<PetscInt> held_row;
+    for_each_carrier_temperature([&](const FVM_Node * node, unsigned int, unsigned int iw, unsigned int) { held_row.push_back(node->global_offset()+iw); });
+    Jac->clear_row(held_row);
+    for_each_carrier_temperature([&](const FVM_Node * node, unsigned int in, unsigned int iw, unsigned int k)
+                                 {
+                                   const PetscScalar scale = held_temperature_scale()*node->volume();
+                                   Jac->add(node->global_offset()+iw, node->global_offset()+iw, scale);
+                                   Jac->add(node->global_offset()+iw, node->global_offset()+in, -scale*_held_temperature[k]);
+                                 });
+  }
 
   Jac->close(true);
 

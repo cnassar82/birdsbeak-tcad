@@ -181,3 +181,18 @@ v0.6.0 was 18 to 47 times too high on the first data set, and gave no current fo
 - These are values on 0.1 nm rows. On the 1 nm first row of the standard device mesh, the van Dort shift is smaller (92 instead of 189 mV at $10^{13}\,\text{cm}^{-2}$ in the second case), so devices with `quantum=` get 0.25 nm rows.
 - Processed 0.4 µm (UCB CMOS 161) and 0.13 µm (RIT 100 nm) transistors, NMOS and PMOS, solve without step cuts. On 0.25 nm rows their currents are within 1 % of those on 0.1 nm rows. Classical and van Dort currents on the 0.13 µm NMOS still fall by 5 to 8 % with that last refinement.
 - **Not verified:** the voltage shift of holes, and transistor currents against measurements. The shipped decks were calibrated with `vandort=on` or classical models; with `quantum=on` the 0.13 µm NMOS carries 0.4 times its calibrated classical saturation current.
+
+## 14. Self-Heating and Tests in Time
+
+`physics self_heating=`, `test transient`, `test see`, `test optical` and `test inverter` have **not been compared with measurements**. They were checked against conservation laws, analytic values, and other solutions. Details: `suprem4/doc/genius_thermal_transient_20261231.md`; test: `suprem4/tests/test_genius_thermal_transient.py`.
+
+| Check | Expected | Simulated |
+|---|---|---|
+| Backside temperature rise, $P \cdot R_{th}$ | 17.369 K | 17.369 K |
+| Current long after a voltage edge over the DC current | 1 | 1.00000 |
+| Sum of all terminal currents over the largest, during a pulse / a strike | 0 | 5e-11 / 2e-8 |
+| Charge created by a strike over LET · length / 3.6 eV | 1 | 1.0001 |
+| Charge collected, two choices of time step | equal | 0.9708 / 0.9708 |
+| Inverter output against its load line | equal | within 1 µV |
+| The same transistor in 2D and 3D: temperature rise | equal | 29.8 K / 29.4 K |
+| The same transistor in 2D and 3D: gate charge | equal | 5.231 / 5.227 fC/µm |

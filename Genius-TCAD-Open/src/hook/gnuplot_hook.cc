@@ -33,6 +33,9 @@
 
 #include "solver_base.h"
 #include "gnuplot_hook.h"
+#include "parallel.h"
+#include "simulation_region.h"
+#include "simulation_system.h"
 #include "spice_ckt.h"
 #include "mxml.h"
 #include "MXMLUtil.h"
@@ -97,6 +100,21 @@ GnuplotHook::~GnuplotHook()
 }
 
 
+bool GnuplotHook::_lattice_temperature()
+{
+  switch( this->get_solver().solver_type() )
+  {
+    case SolverSpecify::DDML2 : case SolverSpecify::DDML2MIXA : case SolverSpecify::DDML2MIX : return true;
+    case SolverSpecify::EBML3 : case SolverSpecify::EBML3MIXA : case SolverSpecify::EBML3MIX : break;
+    default : return false;
+  }
+  const SimulationSystem & system = this->get_solver().get_system();
+  for(unsigned int n=0; n<system.n_regions(); ++n)
+    if( system.region(n)->get_advanced_model()->enable_Tl() ) return true;
+  return false;
+}
+
+
 /*----------------------------------------------------------------------
  *   This is executed before the initialization of the solver
  */
@@ -118,6 +136,20 @@ void GnuplotHook::pre_solve()
  */
 void GnuplotHook::post_solve()
 {
+
+  // highest lattice temperature, on all processors
+  PetscScalar T_max = 0.0;
+  if( _lattice_temperature() )
+  {
+    const SimulationSystem & system = this->get_solver().get_system();
+    for(unsigned int n=0; n<system.n_regions(); ++n)
+    {
+      const SimulationRegion * region = system.region(n);
+      SimulationRegion::const_processor_node_iterator it = region->on_processor_nodes_begin();
+      for(; it != region->on_processor_nodes_end(); ++it) T_max = std::max(T_max, (*it)->node_data()->T());
+    }
+    Parallel::max(T_max);
+  }
 
   // save electrode IV
   // only root processor do this command
@@ -222,6 +254,7 @@ void GnuplotHook::post_solve()
         
         _out<< std::setw(25) << power/(PhysicalUnit::V*PhysicalUnit::A);
       }
+      if( _lattice_temperature() ) _out << std::setw(25) << T_max/PhysicalUnit::K;
 
     }
 
@@ -447,6 +480,7 @@ void  GnuplotHook::_write_gnuplot_head()
         
         _out << '#' <<'\t' << ++n_var <<'\t' << "Power" << " [W]"<< std::endl;
       }
+      if( _lattice_temperature() ) _out << '#' <<'\t' << ++n_var <<'\t' << "Tmax" << " [K]"<< std::endl;
 
     }
 

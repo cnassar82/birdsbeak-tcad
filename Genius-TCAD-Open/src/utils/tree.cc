@@ -177,10 +177,8 @@ bool Tree<N>::hit_domain(const Point & p, const Point & dir, std::pair<double, d
   const std::pair<Point, Point> & bbox = root.get_bounding_box();
 
   Sphere bounding_sphere((bbox.first + bbox.second)*0.5, (bbox.first - bbox.second).size()*0.5);
-  if( bounding_sphere.below_surface(start) )
-  {
-    start  = p - 2*bounding_sphere.radius()*dir;
-  }
+  // start just outside the mesh: from inside it the near side would be missed, from far away the hits lose digits
+  start = p + ((bounding_sphere.center() - p)*dir - 2*bounding_sphere.radius())*dir;
 
   if( !hit_boundbox(start, dir) ) return false;
 

@@ -169,6 +169,8 @@ echo "  run  suprem4/tests/test_genius_assembly.py (assembly from tables against
 BIRDSBEAK_PREFIX="$PREFIX" "$PY" "$ROOT/suprem4/tests/test_genius_assembly.py"
 echo "  run  suprem4/tests/test_genius_ac_mosfet.py (AC solver against DC slopes and theory)"
 BIRDSBEAK_PREFIX="$PREFIX" "$PY" "$ROOT/suprem4/tests/test_genius_ac_mosfet.py"
+echo "  run  suprem4/tests/test_genius_thermal_transient.py (self-heating, pulses, strikes, light, reverse recovery, inverter)"
+BIRDSBEAK_PREFIX="$PREFIX" "$PY" "$ROOT/suprem4/tests/test_genius_thermal_transient.py"
 echo "  run  suprem4/tests/test_genius_surface_distance.py (distance to the silicon surface)"
 BIRDSBEAK_PREFIX="$PREFIX" "$PY" "$ROOT/suprem4/tests/test_genius_surface_distance.py"
 echo "  run  suprem4/tests/test_genius_stress.py (mechanical stress)"

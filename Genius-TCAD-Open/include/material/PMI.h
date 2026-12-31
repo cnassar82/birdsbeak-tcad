@@ -752,9 +752,35 @@ public:
   virtual PetscScalar TAUN           (const PetscScalar &Tl) =0;
 
   /**
+   * @return electron life time in SHR Recombination with its derivative to the lattice temperature. A model without this
+   * function gets the derivative from a difference.
+   */
+  virtual AutoDScalar TAUN           (const AutoDScalar &Tl)
+  {
+    const PetscScalar T = Tl.getValue(), d = 1e-4*T;
+    AutoDScalar tau = TAUN(T);
+    const PetscScalar slope = (TAUN(T + d) - TAUN(T - d))/(2*d);
+    for(unsigned int i=0; i<AutoDScalar::numdir; ++i) tau.setADValue(i, slope*Tl.getADValue(i));
+    return tau;
+  }
+
+  /**
    * @return hole lift time in SHR Recombination
    */
   virtual PetscScalar TAUP           (const PetscScalar &Tl) =0;
+
+  /**
+   * @return hole life time in SHR Recombination with its derivative to the lattice temperature. A model without this
+   * function gets the derivative from a difference.
+   */
+  virtual AutoDScalar TAUP           (const AutoDScalar &Tl)
+  {
+    const PetscScalar T = Tl.getValue(), d = 1e-4*T;
+    AutoDScalar tau = TAUP(T);
+    const PetscScalar slope = (TAUP(T + d) - TAUP(T - d))/(2*d);
+    for(unsigned int i=0; i<AutoDScalar::numdir; ++i) tau.setADValue(i, slope*Tl.getADValue(i));
+    return tau;
+  }
 
 
   /**

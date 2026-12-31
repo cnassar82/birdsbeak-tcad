@@ -77,12 +77,14 @@ void ElectrodeInsulatorInterfaceBC::DDM2_Function_Preprocess(PetscScalar * ,Vec,
         case MetalRegion:
         case ElectrodeRegion:
         {
-          // record the source row and dst row
-          src_row.push_back(fvm_nodes[0]->global_offset()+0);
-          src_row.push_back(fvm_nodes[0]->global_offset()+1);
-
-          dst_row.push_back(fvm_nodes[i]->global_offset()+0);
-          dst_row.push_back(fvm_nodes[i]->global_offset()+1);
+          // the heat of every insulator here goes to the metal. Not its electric flux, as in DDML1: that ends on the metal's surface
+          // charge, and in the metal's own equation it would make a dielectric of it, with a voltage drop inside
+          for(unsigned int k=0; k<i; ++k)
+          {
+            if( regions[k]->type() != InsulatorRegion ) continue;
+            src_row.push_back(fvm_nodes[k]->global_offset()+1);
+            dst_row.push_back(fvm_nodes[i]->global_offset()+1);
+          }
           break;
         }
         case VacuumRegion:
@@ -144,16 +146,8 @@ void ElectrodeInsulatorInterfaceBC::DDM2_Function(PetscScalar * x, Vec f, Insert
         // Electrode-Insulator interface at Insulator side
       case InsulatorRegion:
         {
-          // Insulator region should be the first region
-          genius_assert(i==0);
-
-          // a node on the Interface of Insulator-Semiconductor should only have one ghost node.
-          genius_assert(fvm_nodes[i]->n_ghost_node()==1);
-
-          // find the position of ghost node
-          // since we know only one ghost node exit, there is ghost_node_begin()
-          FVM_Node::fvm_ghost_node_iterator gn_it = fvm_nodes[i]->ghost_node_begin();
-          const FVM_Node * ghost_fvm_node = (*gn_it).first;
+          // the node of the metal; other insulators may meet here too
+          const FVM_Node * ghost_fvm_node = conductor_fvm_node(*node_it);
 
           genius_assert(fvm_nodes[i]->root_node()->processor_id() == ghost_fvm_node->root_node()->processor_id() );
 
@@ -189,11 +183,6 @@ void ElectrodeInsulatorInterfaceBC::DDM2_Function(PetscScalar * x, Vec f, Insert
       case MetalRegion:
       case ElectrodeRegion:
         {
-          // Conductor region should be the second region
-          genius_assert(i==1);
-          // a node on the Interface of Electrode-Insulator should only have one ghost node.
-          genius_assert(fvm_nodes[i]->n_ghost_node()==1);
-
           break;
         }
       case VacuumRegion:
@@ -254,12 +243,14 @@ void ElectrodeInsulatorInterfaceBC::DDM2_Jacobian_Preprocess(PetscScalar *,Spars
         case MetalRegion:
         case ElectrodeRegion:
         {
-          // record the source row and dst row
-          src_row.push_back(fvm_nodes[0]->global_offset()+0);
-          src_row.push_back(fvm_nodes[0]->global_offset()+1);
-
-          dst_row.push_back(fvm_nodes[i]->global_offset()+0);
-          dst_row.push_back(fvm_nodes[i]->global_offset()+1);
+          // the heat of every insulator here goes to the metal. Not its electric flux, as in DDML1: that ends on the metal's surface
+          // charge, and in the metal's own equation it would make a dielectric of it, with a voltage drop inside
+          for(unsigned int k=0; k<i; ++k)
+          {
+            if( regions[k]->type() != InsulatorRegion ) continue;
+            src_row.push_back(fvm_nodes[k]->global_offset()+1);
+            dst_row.push_back(fvm_nodes[i]->global_offset()+1);
+          }
           break;
         }
         case VacuumRegion:
@@ -307,10 +298,8 @@ void ElectrodeInsulatorInterfaceBC::DDM2_Jacobian(PetscScalar * x, SparseMatrix<
           //the indepedent variable number, we need 2 here.
           adtl::AutoDScalar::numdir=2;
 
-          // find the position of ghost node
-          // since we know only one ghost node exit, there is ghost_node_begin()
-          FVM_Node::fvm_ghost_node_iterator gn_it = fvm_nodes[i]->ghost_node_begin();
-          const FVM_Node * ghost_fvm_node = (*gn_it).first;
+          // the node of the metal; other insulators may meet here too
+          const FVM_Node * ghost_fvm_node = conductor_fvm_node(*node_it);
 
           genius_assert(fvm_nodes[i]->root_node()->processor_id() == ghost_fvm_node->root_node()->processor_id() );
 

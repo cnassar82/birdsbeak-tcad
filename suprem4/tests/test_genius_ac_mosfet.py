@@ -77,11 +77,13 @@ def column(head, data, start):
 
 def admittance(work, contacts, driven=None, prefix="ac"):
     """(frequencies, Y[i, j, frequency] = current into contact i for 1 V on contact j)"""
+    def total(head, data, start):          # over all boundaries of a contact: a metal gate has one with every insulator it touches
+        return data[:, [k for k, h in enumerate(head) if re.match(start + r"[\[)]", h, re.I)]].sum(axis=1)
     Y = []
     for j in driven or contacts:
         head, data = table(work / f"{prefix}_{j}.dat")
         f = data[:, 0]
-        Y.append([column(head, data, rf"G\({j}[^,]*,{i}") + 2j*np.pi*f*column(head, data, rf"C\({j}[^,]*,{i}") for i in contacts])
+        Y.append([total(head, data, rf"G\({j}[^,]*,{i}") + 2j*np.pi*f*total(head, data, rf"C\({j}[^,]*,{i}") for i in contacts])
     return f, np.transpose(np.array(Y), (1, 0, 2))
 
 

@@ -1482,6 +1482,16 @@ def measurement_summary(measurement: dict | None) -> str:
                 parts.append(f"gm = {result['gm_S']:.4g} S")
             if parts:
                 summary = " • " + ", ".join(parts)
+        elif kind == "Temperature sweep":
+            parts = [f"{name} = {result[key]:.4g} {unit}" for name, key, unit in (
+                ("dVT/dT", "dVT_dT_mV_K", "mV/K"), ("dVf/dT", "dVf_dT_mV_K", "mV/K"), ("Ea", "Ea_eV", "eV")) if key in result]
+            summary = " • " + ", ".join(parts) if parts else ""
+        elif kind in _workbench_module("time_tests").KINDS:
+            parts = [f"{name} = {result[key] * scale:.4g} {unit}".rstrip() for name, key, scale, unit in (
+                ("t on", "t_on_s", 1e12, "ps"), ("t off", "t_off_s", 1e12, "ps"), ("t rr", "t_rr_s", 1e12, "ps"),
+                ("Q collected", "Q_coll_C", 1e15, "fC"), ("FWHM", "FWHM_s", 1e12, "ps"), ("QE", "QE", 1.0, ""),
+                ("VM", "VM_V", 1.0, "V"), ("tpHL", "tpHL_s", 1e12, "ps"), ("tpLH", "tpLH_s", 1e12, "ps")) if key in result]
+            summary = " • " + ", ".join(parts) if parts else summary
         elif kind == "MOS carriers vs VG":
             parts = []
             if "V_mg_V" in result:

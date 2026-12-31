@@ -9,6 +9,7 @@ import sys
 import tempfile
 
 from electrical import IDENTIFIER
+import thermal
 from runner import ROOT
 
 VIEWER_DIR = str(ROOT / "suprem_viewer")
@@ -16,9 +17,10 @@ if VIEWER_DIR not in sys.path:
     sys.path.insert(0, VIEWER_DIR)
 
 from make_genius_contacts import (  # noqa: E402
-    SILICIDE_TIF_MATERIALS, SUPREM_MATERIAL_TO_TIF, build_edges, insulator_interfaces, write_deck, write_tif,
+    SILICIDE_TIF_MATERIALS, SUPREM_MATERIAL_TO_TIF, ContactSpec, build_edges, insulator_interfaces, write_deck, write_tif,
 )
 
+HEAT_SINK = "heat sink"            # the kind of a boundary that only takes heat (thermal.add_thermal gives it its resistance)
 TERMINALS = {
     "MOSFET": (("Source", "ohmic"), ("Drain", "ohmic"), ("Gate", "gate"), ("Body", "ohmic")),
     "Diode": (("Anode", "ohmic"), ("Cathode", "ohmic")),
@@ -132,6 +134,12 @@ class DeviceModels:
     # hot_carrier = lucky electrons and holes from the channel. Data: suprem4/doc/gate_tunneling_validation.md
     gate_tunneling: str = "off"
     hot_carrier: bool = False
+    # The ambient temperature (K), and self-heating (thermal.py): off = the whole device stays at temp; lattice = with the
+    # heat equation; energy = with the carrier temperatures too. rth: thermal resistance from the simulated backside to the
+    # ambient, K um/W (for 1 um of width); 0 = the backside stays at temp.
+    temp: float = 300.0
+    self_heating: str = "off"
+    rth: float = 0.0
 
     def __post_init__(self):
         if isinstance(self.quantum, bool):          # projects saved before holes were an option
@@ -176,6 +184,7 @@ class DeviceModels:
             raise ValueError("Enter a surface recombination velocity between 0 (off) and 1e8 cm/s.")
         if self.tat and not self.srh:
             raise ValueError("tat=on shortens the SRH lifetimes: it needs srh=on.")
+        thermal.check(self)
         if self.nint is not None:
             if not isfinite(self.nint) or not 0 <= self.nint <= 1e14:
                 raise ValueError("Enter a scattering charge (nint) between 0 and 1e14 cm^-2.")
@@ -465,6 +474,8 @@ def write_model_deck(deck, tif, triangles, contacts, models, regions=None):
             elif contact.kind == "schottky":
                 lines.append(f"BOUNDARY Type=SchottkyContact ID={contact.name} "
                              f"WorkFunction={contact.work_function:g} Res=0 Cap=0 Ind=0{models.schottky_options}")
+            elif contact.kind == HEAT_SINK:
+                lines.append(f"BOUNDARY Type=Neumann ID={contact.name}")
             elif contact.majority_only:
                 lines.append(f"BOUNDARY Type=OhmicContact ID={contact.name} Majority.Only=true Res=0 Cap=0 Ind=0")
             else:
@@ -493,6 +504,24 @@ def write_model_deck(deck, tif, triangles, contacts, models, regions=None):
     lines += ["", f"METHOD Type={'QDDM' if models.density_gradient else 'DDML1'} NS=Basic LS=MUMPS {method}", "SOLVE Type=EQUILIBRIUM", "",
               f"EXPORT VTKFile={Path(tif).stem}_equilibrium.vtu", "", "END"]
     Path(deck).write_text("\n".join(lines) + "\n")
+
+
+def add_heat_sink(nodes, triangles, contacts):
+    """The contacts with the bottom of the mesh as a heat sink, where no contact lies on it: an SOI or glass substrate."""
+    _, numbers, owners = build_edges(triangles)
+    bottom = max(node.y for node in nodes.values())
+    edges = {}
+    for edge, shared in owners.items():
+        if len(shared) == 1 and all(abs(nodes[node].y - bottom) <= 1e-6 for node in edge):
+            edges.setdefault(next(iter(shared)), []).append(numbers[edge])
+    taken = {number for contact in contacts for number in contact.edges or ()}
+    if any(taken & set(found) for found in edges.values()):
+        return contacts
+    # one boundary belongs to one region: the one with the longest part of the bottom
+    by_number = {number: edge for edge, number in numbers.items()}
+    def length(found):
+        return sum(abs(nodes[by_number[k][0]].x - nodes[by_number[k][1]].x) for k in found)
+    return [*contacts, ContactSpec(thermal.HEAT_SINK, HEAT_SINK, "boundary", edges=sorted(max(edges.values(), key=length)))]
 
 
 def export_device(destination, source, nodes, triangles, regions, codes, rows, contacts, models=None):
@@ -545,6 +574,8 @@ def export_device(destination, source, nodes, triangles, regions, codes, rows, c
             else:
                 converted.append(contact)
         contacts = converted
+    if models is not None and models.self_heating != "off":
+        contacts = add_heat_sink(nodes, triangles, contacts)
     folder = Path(tempfile.mkdtemp(prefix=f"{source.stem}-device-", dir=destination))
     tif = folder / "device.tif"
     deck = folder / "device.inp"

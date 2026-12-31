@@ -122,14 +122,14 @@ def main():
         "DDML1 Fermi": {"model": fermi}, "DDML2 Fermi": {"solver": "DDML2", "model": fermi},
         "GradQf": {"model": "II=Local II.Force=GradQf"},
         "forward": {"contact": "Anode", "step": 0.05, "stop": 1.5},
-        "hurkx": {"solver": "DDML2", "model": "BBT=hurkx"},
+        "hurkx": {"solver": "HALL", "model": "BBT=hurkx"},
     }
     with tempfile.TemporaryDirectory() as tmp:
         with ThreadPoolExecutor(int(os.environ.get("TCAD_GENIUS_JOBS", 2))) as pool:
             runs = {name: pool.submit(trace, Path(tmp), name.replace(" ", "_"), **options) for name, options in cases.items()}
         runs = {name: run.result() for name, run in runs.items()}
     log = runs.pop("hurkx")[0]
-    assert "BBT=hurkx works with METHOD Type=DDML1 and QDDM only" in log, log[-800:]
+    assert "BBT=hurkx works with METHOD Type=DDML1, DDML2, EBML3 and QDDM only" in log, log[-800:]
     _, v, i = runs.pop("forward")
     assert i and i[-1] >= 1e-5 and drops(v, i) == 0
     assert 0.8 < voltage_at(v, i, 1e-5) < 0.88, voltage_at(v, i, 1e-5)

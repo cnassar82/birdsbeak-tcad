@@ -73,11 +73,12 @@ void OhmicContactBC::EBM3_Fill_Value(Vec x, Vec L)
 /*---------------------------------------------------------------------
  * do pre-process to function for EBM solver
  */
-void OhmicContactBC::EBM3_Function_Preprocess(PetscScalar *,Vec f, std::vector<PetscInt> &src_row,
+void OhmicContactBC::EBM3_Function_Preprocess(PetscScalar * x,Vec f, std::vector<PetscInt> &src_row,
     std::vector<PetscInt> &dst_row, std::vector<PetscInt> &clear_row)
 {
 
   this->_current_buffer.clear();
+  _contact_heat.clear_function();
 
   // for 2D mesh, z_width() is the device dimension in Z direction; for 3D mesh, z_width() is 1.0
   const PetscScalar current_scale = this->z_width();
@@ -131,6 +132,7 @@ void OhmicContactBC::EBM3_Function_Preprocess(PetscScalar *,Vec f, std::vector<P
               PetscScalar I[2];
 
               VecGetValues(f, 2, ix, I);
+              read_contact_heat(fvm_nodes[i], regions[i], OhmicContactHeat::Layout::ebm3(regions[i]), x, x[this->local_offset()], f);
 
               // the current = In - Ip;
               this->_current_buffer.push_back((I[0] - I[1]));
@@ -306,7 +308,7 @@ void OhmicContactBC::EBM3_Function(PetscScalar * x, Vec f, InsertMode &add_value
             {
               PetscInt    iT = fvm_nodes[i]->global_offset()+node_Tl_offset;
               // add heat flux out of ohmic boundary to lattice temperature equatiuon
-              PetscScalar S  = fvm_nodes[i]->outside_boundary_surface_area();
+              PetscScalar S  = cooled_area(fvm_nodes[i]);
               y.push_back( Heat_Transfer*(T_external()-T)*S );
               iy.push_back(iT);
             }
@@ -413,6 +415,7 @@ void OhmicContactBC::EBM3_Function(PetscScalar * x, Vec f, InsertMode &add_value
 
 
   // prevent add zero length vector
+  _contact_heat.add_function(iy, y);
   if(iy.size())  VecSetValues(f, iy.size(), &iy[0], &y[0], ADD_VALUES);
 
 
@@ -499,11 +502,12 @@ void OhmicContactBC::EBM3_Function(PetscScalar * x, Vec f, InsertMode &add_value
 /*---------------------------------------------------------------------
  * do pre-process to jacobian matrix for EBM3 solver
  */
-void OhmicContactBC::EBM3_Jacobian_Preprocess(PetscScalar * ,SparseMatrix<PetscScalar> *jac, std::vector<PetscInt> &src_row,  std::vector<PetscInt> &dst_row, std::vector<PetscInt> &clear_row)
+void OhmicContactBC::EBM3_Jacobian_Preprocess(PetscScalar * x,SparseMatrix<PetscScalar> *jac, std::vector<PetscInt> &src_row,  std::vector<PetscInt> &dst_row, std::vector<PetscInt> &clear_row)
 {
 
   _buffer_cols.clear();
   _buffer_jacobian_entries.clear();
+  _contact_heat.clear_jacobian();
 
   // for 2D mesh, z_width() is the device dimension in Z direction; for 3D mesh, z_width() is 1.0
   PetscScalar current_scale = this->z_width();
@@ -528,7 +532,7 @@ void OhmicContactBC::EBM3_Jacobian_Preprocess(PetscScalar * ,SparseMatrix<PetscS
 
       if ( region->type() == SemiconductorRegion)
       {
-        const FVM_NodeData * node_data = fvm_node->node_data();
+        read_contact_heat(fvm_node, region, OhmicContactHeat::Layout::ebm3(region), x, x[this->local_offset()], jac);
 
         unsigned int n_node_var  = region->ebm_n_variables();
         unsigned int node_n_offset = region->ebm_variable_offset(ELECTRON);
@@ -676,6 +680,8 @@ void OhmicContactBC::EBM3_Jacobian(PetscScalar * x, SparseMatrix<PetscScalar> *j
       jac->add_row(  bc_global_offset,  _buffer_cols[n].size(),  &(_buffer_cols[n])[0],  &(bc_current_jacobian)[0] );
     }
   }
+
+  _contact_heat.add_jacobian(jac);
 
   // after that, we set Jacobian entries for ohmic boundary condition
   BoundaryCondition::const_node_iterator node_it;
@@ -826,7 +832,7 @@ void OhmicContactBC::EBM3_Jacobian(PetscScalar * x, SparseMatrix<PetscScalar> *j
             //governing equation of T, if this ohmic bc is external boundary, set heat flux here
             if(regions[i]->get_advanced_model()->enable_Tl() && (node_on_boundary(*node_it) || has_associated_region(*node_it, VacuumRegion)) )
             {
-              PetscScalar S  = fvm_nodes[i]->outside_boundary_surface_area();
+              PetscScalar S  = cooled_area(fvm_nodes[i]);
               AutoDScalar fT = Heat_Transfer*(T_external()-T)*S;
               jac->add_row(  row[node_Tl_offset],  col.size(),  &col[0],  fT.getADValue() );
             }

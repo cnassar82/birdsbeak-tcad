@@ -183,8 +183,164 @@ def leakage():
     print('leakage switches: form, card and Genius cards OK')
 
 
+HEAD = """GLOBAL TExternal=300 DopingScale=1e18
+IMPORT TIFFile="device.tif"
+CONTACT Type=GateContact ID=gate WorkFunction=4.17 Res=0 Cap=0 Ind=0
+CONTACT Type=OhmicContact ID=source Res=40 Cap=0 Ind=0
+CONTACT Type=OhmicContact ID=drain Res=40 Cap=0 Ind=0
+BOUNDARY Type=OhmicContact ID=body Res=0 Cap=0 Ind=0
+MODEL Region=si Fermi=true
+METHOD Type=DDML1 NS=Basic LS=MUMPS Damping=Potential MaxIteration=60
+"""
+MOS = 'CONTACT Type=OhmicContact ID=source\nCONTACT Type=OhmicContact ID=drain\nCONTACT Type=OhmicContact ID=body Label=backside\n'
+
+
+def contents(text, head=HEAD, regions=('si', 'ox', 'gate'), options=''):
+    """{prefix: Genius deck} of the first test of a device file"""
+    from implant_study import test_contents
+    deck = device_deck.parse(MOS + text)
+    item = deck.tests[0]
+    return dict(test_contents(item['kind'], item['values'], [], head, options, deck.models, regions, 'body'))
+
+
+def temperature():
+    """the ambient temperature, self-heating with its heat path, and tests at several temperatures"""
+    import thermal
+    deck, = contents('physics temp=350\ntest transfer vds=0.05 vgs.stop=1').values()
+    assert deck.splitlines()[0] == 'GLOBAL DopingScale=1e18 TExternal=350' and 'Thermal.Res' not in deck and 'DDML2' not in deck
+    assert thermal.ambient_of(deck) == 350 and thermal.ambient_of('GLOBAL T=290 DopingScale=1\n') == 290
+    # T= is Genius's short form of TExternal=: a second one would win or lose by its place in the card
+    deck, = contents('physics temp=350\ntest transfer vds=0.05 vgs.stop=1', HEAD.replace('TExternal', 'T')).values()
+    assert deck.splitlines()[0] == 'GLOBAL DopingScale=1e18 TExternal=350'
+    for level, solver, semi in (('lattice', 'DDML2', 'Tl'), ('energy', 'EBML3', 'ALL')):
+        deck, = contents(f'physics self_heating={level} rth=2e4\ntest transfer vds=0.05 vgs.stop=1', options='MODEL Region=si II=Local').values()
+        lines = deck.splitlines()
+        assert 'BOUNDARY Type=OhmicContact ID=body Res=0 Cap=0 Ind=0 Thermal.Res=20000' in lines, deck
+        # a region without a level stays at the ambient temperature, and a second MODEL card of a region resets the first
+        cards = [line for line in lines if line.startswith('MODEL Region=si')]
+        assert len(cards) == 2 and all(f'EB.Level={semi}' in card and 'Fermi=true' in card for card in cards), cards
+        assert {'MODEL Region=ox EB.Level=Tl', 'MODEL Region=gate EB.Level=Tl'} <= set(lines), deck
+        # the isothermal start (Poisson, DDML1) comes first, then every solve is with temperature
+        kinds = [line.split('Type=')[1].split()[0] for line in lines if line.startswith('METHOD')]
+        assert kinds[-1] == solver and set(kinds) <= {'Poisson', 'DDML1', solver}, kinds
+    found = contents('test transfer vds=0.05 vgs.stop=1 temps=400,300 prefix=id')
+    assert list(found) == ['id_300K', 'id_400K'], list(found)
+    assert 'TExternal=400' in found['id_400K'] and '"temps_of":"id"' in found['id_400K'].replace(' ', '')
+    for text, fragment in (('physics self_heating=on', 'self_heating= is one of'), ('physics rth=100', 'needs self_heating='),
+                           ('physics self_heating=lattice quantum=on', 'does not work with quantum='), ('physics temp=20', 'between 77 and 800'),
+                           (MOS + 'test transfer vds=0.05 vgs.stop=1 temps=300', 'between 2 and 8'),
+                           (MOS + 'test transfer vds=0.05 vgs.stop=1 temps=300,hot', 'numbers separated by commas'),
+                           (MOS + 'test transfer vds=0.05 vgs.stop=1 temps=300,400 prefix=id\ntest diode anode=drain cathode=body prefix=id_400K', 'its own prefix=')):
+        expect_error(text, fragment)
+    for text, head, fragment in (('physics self_heating=lattice\n', HEAD.replace('ID=body', 'ID=bulk'), 'wafer backside'),
+                                 ('physics self_heating=lattice\n', HEAD.replace('ID=source', 'ID=source Majority.Only=true'), 'internal')):
+        try:
+            contents(text + 'test transfer vds=0.05 vgs.stop=1', head)
+        except ValueError as error:
+            assert fragment in str(error), error
+        else:
+            raise AssertionError(fragment)
+    print('temperature, self-heating and temps= OK')
+
+
+def table(path, names, rows):
+    """a Genius .dat table"""
+    path.write_text(''.join(f'#\t{k}\t{name}\n' for k, name in enumerate(names, 1))
+                    + ''.join(' '.join(f'{v:.9e}' for v in row) + '\n' for row in rows), encoding='utf-8')
+
+
+def time_dependent():
+    """cards and results of the tests in time, on curves whose answer is known"""
+    import math
+    import json
+    from electrical import MARKER, ac_result, specification
+    import time_tests
+    deck, = contents('test transient v.high=2 bias=1').values()
+    source, attach = (next(line for line in deck.splitlines() if line.startswith(word)) for word in ('VSOURCE Type=VPULSE', 'ATTACH Electrode=gate'))
+    assert 'Vlo=0 Vhi=2' in source and 'Tr=2e-11' in source and attach.endswith('VApp=V_pulse') and 'ATTACH Electrode=drain VApp=V_drain' in deck
+    assert 'TS=BDF2' in deck and 'Damping=No' in deck.split('TRANSIENT')[0].splitlines()[-2], deck
+    deck, = contents('test see bias=2 let=10 x=1.5 angle=30').values()
+    # the strike's charge must not depend on the time steps: first order in time
+    assert 'Dir.x=0.5' in deck and 'TS=BDF1' in deck and 'particle.gen=true' in deck, deck
+    deck, = contents('test optical contact=drain bias=2').values()
+    assert deck.count('optical.gen=true') == 2 and 'Envelop=L_pulse' in deck
+    deck, = contents('test inverter vdd=2 load=1e5 cap=1e-14').values()
+    assert 'CONTACT Type=OhmicContact ID=drain Res=100040 Cap=1e-14' in deck and 'ID=source Res=40' in deck, deck
+    for text, fragment in (('transient v.high=0', 'must differ'), ('transient v.high=1 t.stop=1e-12', 'after the end of the pulse'),
+                           ('transient contact=drain sense=drain v.high=1 bias=2', 'leave it out'), ('see bias=2 let=0 x=1', 'must be positive'),
+                           ('see bias=2 let=1 x=1 angle=90', 'between -90 and 90'), ('see bias=2 let=1 x=1 t.stop=1e-12', 'after the strike'),
+                           ('optical contact=drain bias=2 wavelength=5', 'between 0.2 and 1.2'), ('inverter vdd=0 load=1e4', 'not zero'),
+                           ('inverter vdd=1 load=1e4 drain=gate', 'distinct')):
+        try:
+            contents('test ' + text)
+        except ValueError as error:
+            assert fragment in str(error), (fragment, error)
+        else:
+            raise AssertionError(fragment)
+    expect_error('test see bias=2', 'let')
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        # a strike without a position goes through the middle of the struck contact: metal or part of the outline, 2D and 3D
+        square = [(0, 0), (1, 0), (1, 2), (0, 2), (3, 0), (3, 2)]
+        lines = ['h TIF V1.2.1 x', *(f'c {k} {x} {y} 0' for k, (x, y) in enumerate(square, 1)), 'e 1 1 2 0', 'e 2 3 4 0', 'e 3 2 5 0',
+                 'e 4 5 6 0', 'r 1 Si si', 'b 1', 'b 2', 'r 2 Elec drain', 'b 3', 'b 4', 'i 3 Vacuum body 0', 'j 2', 't 1 1 1 2 3 0 0 0']
+        (work / 'two.tif').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+        column = [(x, y, z) for z in (0, .5) for x, y in square]
+        lines = ['h TIF3D V1.1', *(f'c {k} {x} {y} {z}' for k, (x, y, z) in enumerate(column, 1)), 'r 1 Silicon si', 'r 2 Elec drain', 'i 1 body 1',
+                 'q 1 3 4 10 9 1', 'p 1 1 1 2 3 7 8 9', 'p 2 2 2 5 3 8 11 9', 'p 3 2 5 6 3 11 12 9']
+        (work / 'three.tif3d').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+        at = lambda mesh, contact, **more: [float(time_tests.aimed(time_tests.SEE, {'contact': contact, **more}, work / mesh)[k]) for k in 'xz']  # noqa: E731
+        assert at('two.tif', 'drain') == [2, 0] and at('two.tif', 'body') == [.5, 0]
+        assert at('three.tif3d', 'drain') == [2, .25] and at('three.tif3d', 'body') == [.5, .25] and at('three.tif3d', 'drain', z='.1') == [2, .1]
+        assert time_tests.aimed(time_tests.SEE, {'contact': 'gone', 'x': '1'}, work / 'two.tif') == {'contact': 'gone', 'x': '1'}
+        # a strike: charge q in an exponential spike on a dark current
+        step, tau, q = 1e-13, 5e-12, 2e-15
+        rows = [(k*step, 1e-12 + (q/tau*math.exp(-(k*step - 1e-12)/tau)*tau/step*(1 - math.exp(-step/tau)) if k > 10 else 0)) for k in range(1, 1200)]
+        table(work / 'see.dat', ['Time [s]', 'I(drain) [A]', 'I(source) [A]'], [(t, i, -i) for t, i in rows])
+        (work / 'run.log').write_text('Particle creates 4e-15 C in the device\n', encoding='utf-8')
+        out = time_tests.see_result(work, {'prefix': 'see', 'y': 'I(drain) [A]'})
+        assert abs(out['Q_coll_C']/(q*math.exp(-step/tau)) - 1) < .03 and abs(out['collected'] - out['Q_coll_C']/4e-15) < 1e-12 and out['kcl_error'] == 0, out
+        # an inverter with a known transfer curve: Vout = VDD - R I
+        vdd, load = 2.0, 1e5
+        vin = [k*.01 for k in range(201)]
+        curve = [vdd/2*(1 - math.tanh(4*(v - 1))) for v in vin]
+        table(work / 'inv.dat', ['Vapp(gate) [V]', 'Vapp(drain) [V]', 'P(drain) [V]', 'I(drain) [A]'], [(v, vdd, o, (vdd - o)/load) for v, o in zip(vin, curve)])
+        out = time_tests.inverter_result(work, {'prefix': 'inv', 'drain': 'drain', 'gate': 'gate', 'vdd_V': vdd, 'load_ohm': load})
+        edge = math.acosh(2)/4       # the gain of the curve is 1 here from its middle
+        assert abs(out['VM_V'] - 1) < 1e-6 and abs(out['gain_max'] - 4) < .01, out
+        assert abs(out['VIL_V'] - (1 - edge)) < 2e-3 and abs(out['VIH_V'] - (1 + edge)) < 2e-3, out
+        # a metal gate has a boundary, and a column, with every insulator it touches: the terminal is their sum
+        f, c = [1.0, 1e6, 1e9], {'gate[gate_to_Oxide]': 3e-15, 'gate[gate_to_Nitride]': 1e-15, 'drain': -2e-15, 'source': -2e-15}
+        for k, port in enumerate(('gate[gate_to_Oxide]', 'drain', 'source'), 1):
+            table(work / f'ac_port{k}.dat', ['Freq [Hz]'] + [f'{part}({port},{name}) [{unit}]' for name in c for part, unit in (('G', 'S'), ('C', 'F'))],
+                  [(hz, *(x for name in c for x in (1e-6 if name == 'drain' else -1e-6 if name == 'source' else 0.0, c[name]))) for hz in f])
+        out = ac_result(work, {'prefix': 'ac', 'gate': 'gate', 'drain': 'drain', 'source': 'source', 'Vgs_V': 1, 'Vds_V': 1, 'z0_ohm': 50, 'width': 10})
+        assert abs(out['Cgg_F'] - 4e-15) < 1e-21 and out['current_sum_error'] < 1e-9, out
+        # the summary over the temperatures
+        import thermal
+        for kelvin, vt, off in ((300, .5, 1e-12), (350, .46, 1e-12*math.exp(1.0/thermal.BOLTZMANN*(1/300 - 1/350)))):
+            case = work / f'electrical/id_{kelvin}K/case-001'
+            case.mkdir(parents=True)
+            table(case / f'id_{kelvin}K.dat', ['Vapp(gate) [V]', 'I(drain) [A]'], [(0, off), (1, 1e-4)])
+            (case / f'id_{kelvin}K.measurement.json').write_text(json.dumps({
+                'kind': MEASUREMENTS[1], 'simulator_status': 'Completed', 'x': 'Vapp(gate) [V]', 'y': 'I(drain) [A]',
+                'curves': [{'name': 'I', 'file': f'id_{kelvin}K.dat'}], 'result': {'VT_V': vt, 'Ioff_A': off, 'Ioff_Vgs_V': 0.0}}), encoding='utf-8')
+        path = thermal.summary(work / 'electrical', 'id', [300, 350])
+        report = json.loads(path.read_text(encoding='utf-8'))
+        result = report['result']
+        plots = [(item['label'], json.loads((path.parent / item['file']).read_text(encoding='utf-8'))) for item in report['reports']]
+        assert [(label, plot['log_y'], [c['y'] for c in plot['curves']]) for label, plot in plots] == [
+            ('V against T', False, ['VT [V]']), ('I against T', True, ['Ioff [A]'])], plots
+        assert abs(result['dVT_dT_mV_K'] + .8) < 1e-9 and abs(result['Ea_eV'] - 1) < 1e-6 and result['Ea_at_V'] == 0, result
+    meta = specification(next(line for line in deck.splitlines() if line.startswith(MARKER)))
+    assert meta['kind'] == time_tests.INVERTER and meta['contact_res_ohm'] == 40, meta
+    print('tests in time: cards, results and the temperature summary OK')
+
+
 if __name__ == '__main__':
     parsing()
+    temperature()
+    time_dependent()
     lookup()
     examples()
     first_solve()
