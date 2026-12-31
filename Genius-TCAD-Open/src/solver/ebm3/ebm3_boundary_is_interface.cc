@@ -309,7 +309,7 @@ void InsulatorSemiconductorInterfaceBC::EBM3_Function(PetscScalar * x, Vec f, In
   add_value_flag = ADD_VALUES;
 
   // gate current
-  _gate_current_function(x, f, add_value_flag);
+  _gate_current_function(x, f, add_value_flag, GateFlow::EBM3);
 }
 
 
@@ -592,6 +592,6 @@ void InsulatorSemiconductorInterfaceBC::EBM3_Jacobian(PetscScalar * x, SparseMat
   add_value_flag = ADD_VALUES;
 
   // gate current
-  _gate_current_jacobian(x, jac, add_value_flag);
+  _gate_current_jacobian(x, jac, add_value_flag, GateFlow::EBM3);
 }
 

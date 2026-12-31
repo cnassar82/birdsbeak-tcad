@@ -710,7 +710,10 @@ DDMVanDortState * VanDort::begin(SimulationSystem & system, Vec x, Vec lx, VecSc
   const char * on = getenv("GENIUS_VANDORT");
   if(!on || atoi(on) == 0) return 0;
   const VanDortWarm & warm = vandort_warm();
-  const bool known = warm.sys == (const void *)&system && warm.n_nodes == count_nodes(system) && !warm.shift.empty();
+  // the same answer on every processor: one of them may own no shifted node
+  unsigned int n_shift = (warm.sys == (const void *)&system && warm.n_nodes == count_nodes(system)) ? warm.shift.size() : 0;
+  Parallel::sum(n_shift);
+  const bool known = n_shift > 0;
   DDMVanDortState * s = vandort_init(system);
   // no DC solution of this run (e.g. an imported one): the shifts follow from its potential
   if(!known) vandort_update(*s, x, lx, scatter, 1.0);

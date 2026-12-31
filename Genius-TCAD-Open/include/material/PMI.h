@@ -1708,52 +1708,17 @@ class PMII_BandStructure : public PMII_Server
   virtual PetscScalar J_FN_Tunneling(const PetscScalar &E_ins, const PetscScalar &alpha) const = 0;
 
   /**
-   * Conduction band electron tunneling
+   * Direct tunneling (include/solver/oxide_tunneling.h): the mass of the two-band dispersion in the insulator
    */
-  virtual PetscScalar J_CBET_Tunneling(const PetscScalar &m, const PetscScalar &Tl,
-                                       const PetscScalar &Efn1, const PetscScalar &Efn2,
-                                       const PetscScalar &Ec1,  const PetscScalar &Ec2,
-                                       const PetscScalar &B1,   const PetscScalar &B2,
-                                       const PetscScalar &t) const = 0;
-
-  virtual AutoDScalar J_CBET_Tunneling(const PetscScalar &m, const AutoDScalar &Tl,
-                                       const AutoDScalar &Efn1, const AutoDScalar &Efn2,
-                                       const AutoDScalar &Ec1,  const AutoDScalar &Ec2,
-                                       const AutoDScalar &B1,   const AutoDScalar &B2,
-                                       const PetscScalar &t) const = 0;
-
+  virtual PetscScalar TunnelingMass(const PetscScalar &Tl) const { return this->EffecElecMass(Tl); }
 
   /**
-   * Valence band hole tunneling
+   * prefactors of the direct tunneling currents: conduction band electrons, valence band holes, valence band electrons.
+   * 0: no data for this insulator, no tunneling current
    */
-  virtual PetscScalar J_VBHT_Tunneling(const PetscScalar &m, const PetscScalar &Tl,
-                                       const PetscScalar &Efn1, const PetscScalar &Efn2,
-                                       const PetscScalar &Ec1,  const PetscScalar &Ec2,
-                                       const PetscScalar &B1,   const PetscScalar &B2,
-                                       const PetscScalar &t) const = 0;
-
-  virtual AutoDScalar J_VBHT_Tunneling(const PetscScalar &m, const AutoDScalar &Tl,
-                                       const AutoDScalar &Efn1, const AutoDScalar &Efn2,
-                                       const AutoDScalar &Ec1,  const AutoDScalar &Ec2,
-                                       const AutoDScalar &B1,   const AutoDScalar &B2,
-                                       const PetscScalar &t) const = 0;
-
-  /**
-   * Valence band electron tunneling
-   */
-  virtual PetscScalar J_VBET_Tunneling(const PetscScalar &m, const PetscScalar &Tl,
-                                       const PetscScalar &Efn1, const PetscScalar &Efn2,
-                                       const PetscScalar &Ec1,  const PetscScalar &Ec2,
-                                       const PetscScalar &Ev1,  const PetscScalar &Ev2,
-                                       const PetscScalar &B1,   const PetscScalar &B2,
-                                       const PetscScalar &t) const = 0;
-
-  virtual AutoDScalar J_VBET_Tunneling(const PetscScalar &m, const AutoDScalar &Tl,
-                                       const AutoDScalar &Efn1, const AutoDScalar &Efn2,
-                                       const AutoDScalar &Ec1,  const AutoDScalar &Ec2,
-                                       const AutoDScalar &Ev1,  const AutoDScalar &Ev2,
-                                       const AutoDScalar &B1,   const AutoDScalar &B2,
-                                       const PetscScalar &t) const = 0;
+  virtual PetscScalar CBET_Alpha() const { return 0.0; }
+  virtual PetscScalar VBHT_Alpha() const { return 0.0; }
+  virtual PetscScalar VBET_Alpha() const { return 0.0; }
 
 };
 

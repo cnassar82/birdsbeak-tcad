@@ -41,6 +41,7 @@ private:
   PetscScalar FN_B;      // Coefficient of the exponential term for the Fowler-Nordheim tunneling model.
 
   PetscScalar ELECMASS;   // The relative effective mass of electron
+  PetscScalar TUNMASS;    // Mass of the two-band (Franz) dispersion for tunneling
   PetscScalar CBET_alpha; // Coefficient of the Conduction band electron tunneling
   PetscScalar VBHT_alpha; // Coefficient of the Valence band hole tunneling
   PetscScalar VBET_alpha; // Coefficient of the Valence band electron tunneling
@@ -73,12 +74,17 @@ private:
     HCI_TUNLP = 3.000000E-05*std::pow(V*cm*cm, 1.0/3.0);
     HCI_MFP   = 3.200000E-07*cm;
 
-    FN_A      = 6.320000E-07*A/(V*V);
-    FN_B      = 2.210000E+08*V/cm;
+    // electrons between silicon and thermal oxide of 7.5 nm, both polarities: barrier 2.9 eV, mass 0.5 (Islamov et al.,
+    // arXiv:1604.03353); also within 2.1x of 5.3 nm oxide. Until v0.6.0 6.32e-7 and 2.21e8, 7 to 22 times more current
+    FN_A      = 5.320000E-07*A/(V*V);
+    FN_B      = 2.385000E+08*V/cm;
 
     ELECMASS   =  0.4*me;
+    // the published value for the oxide between 1.5 and 6 nm; the electron currents then fit without other changes. The hole
+    // current of p+ poly / oxide / n-Si needs 0.46 (fitted to 1.85 and 2.16 nm, |VG| >= 1 V): gate_tunneling_validation.md
+    TUNMASS    = 0.61*me;
     CBET_alpha = 1.0;
-    VBHT_alpha = 1.0;
+    VBHT_alpha = 0.46;
     VBET_alpha = 1.0;
 
     GN_DG      = 5.0;
@@ -103,6 +109,7 @@ private:
     parameter_map.insert(para_item("FN.A",PARA("FN.A", "Coefficient of the pre-exponential term for the Fowler-Nordheim  tunneling model", "A/V^2", A/(V*V), &FN_A)) );
     parameter_map.insert(para_item("FN.B",PARA("FN.B", "Coefficient of the exponential term for the Fowler-Nordheim tunneling model", "V/cm", V/cm, &FN_B)) );
 
+    parameter_map.insert(para_item("TUNMASS",  PARA("TUNMASS", "Mass of the two-band dispersion of the oxide for direct tunneling", "electron mass", me, &TUNMASS)) );
     parameter_map.insert(para_item("CBET.alpha",PARA("CBET.alpha", "Coefficient of the Conduction band electron tunneling", "-", 1.0, &CBET_alpha)) );
     parameter_map.insert(para_item("VBHT.alpha",PARA("VBHT.alpha", "Coefficient of the Valence band hole tunneling", "-", 1.0, &VBHT_alpha)) );
     parameter_map.insert(para_item("VBET.alpha",PARA("VBET.alpha", "Coefficient of the Valence band electron tunneling", "-", 1.0, &VBET_alpha)) );
@@ -212,256 +219,11 @@ public:
 
 public:
 
-  PetscScalar J_CBET_Tunneling(const PetscScalar &m, const PetscScalar &Tl,
-                               const PetscScalar &Efn1, const PetscScalar &Efn2,
-                               const PetscScalar &Ec1,  const PetscScalar &Ec2,
-                               const PetscScalar &B1,   const PetscScalar &B2,
-                               const PetscScalar &t) const
-  {
-    std::vector<PetscScalar> JE;
-    const PetscScalar dE = 0.02*kb*Tl/e;
-    PetscScalar E=std::max(Ec1, Ec2);
-    // direct tunneling
-    for(; E<std::min(B1, B2); E+=dE)
-    {
-       PetscScalar phi1 = B1 - E;
-       PetscScalar phi2 = B2 - E;
-       PetscScalar TE = exp( - 4.0/3.0*sqrt(2*ELECMASS)/hbar*t*(phi1 + sqrt(phi1*phi2)  + phi2 )/(sqrt(phi1) + sqrt(phi2)) );
-       PetscScalar f1E = 1.0/(1.0+exp((E-Efn1)/(kb*Tl)));
-       PetscScalar f2E = 1.0/(1.0+exp((E-Efn2)/(kb*Tl)));
-       PetscScalar g1E = (E >= Ec1 ? 1.0 : 0.0);
-       PetscScalar g2E = (E >= Ec2 ? 1.0 : 0.0);
-       JE.push_back(TE*(f1E-f2E)*g1E*g2E);
-    }
-    // FN tunneling
-    for(; E<std::max(B1, B2); E+=dE)
-    {
-      PetscScalar phi = std::max(B1, B2) - E;
-      PetscScalar tbar = phi/std::abs(B1-B2)*t;
-      PetscScalar TE = exp( - 4.0/3.0*sqrt(2*ELECMASS)/hbar*tbar*(sqrt(phi)) );
-      PetscScalar f1E = 1.0/(1.0+exp((E-Efn1)/(kb*Tl)));
-      PetscScalar f2E = 1.0/(1.0+exp((E-Efn2)/(kb*Tl)));
-      PetscScalar g1E = (E >= Ec1 ? 1.0 : 0.0);
-      PetscScalar g2E = (E >= Ec2 ? 1.0 : 0.0);
-      JE.push_back(TE*(f1E-f2E)*g1E*g2E);
-    }
-
-    JE.push_back(JE[JE.size()-1]); // prevent negative value of JE.size()-1
-
-    PetscScalar J_CBET = 0.0;
-    for(unsigned int n=0; n<JE.size()-1; n++)
-    {
-      J_CBET += 0.5*(JE[n]+JE[n+1])*dE;
-    }
-    return J_CBET*CBET_alpha*e*m*kb*Tl/(2*hbar*hbar*hbar);
-  }
-
-
-  AutoDScalar J_CBET_Tunneling(const PetscScalar &m, const AutoDScalar &Tl,
-                               const AutoDScalar &Efn1, const AutoDScalar &Efn2,
-                               const AutoDScalar &Ec1,  const AutoDScalar &Ec2,
-                               const AutoDScalar &B1,   const AutoDScalar &B2,
-                               const PetscScalar &t) const
-  {
-    std::vector<AutoDScalar> JE;
-    const AutoDScalar dE = 0.02*kb*Tl/e;
-    AutoDScalar E=adtl::fmax(Ec1, Ec2);
-
-    // direct tunneling
-    for(; E<adtl::fmin(B1, B2); E+=dE)
-    {
-      AutoDScalar phi1 = B1 - E;
-      AutoDScalar phi2 = B2 - E;
-      AutoDScalar TE = exp( - 4.0/3.0*sqrt(2*ELECMASS)/hbar*t*(phi1 + sqrt(phi1*phi2)  + phi2 )/(sqrt(phi1) + sqrt(phi2)) );
-      AutoDScalar f1E = 1.0/(1.0+exp((E-Efn1)/(kb*Tl)));
-      AutoDScalar f2E = 1.0/(1.0+exp((E-Efn2)/(kb*Tl)));
-      PetscScalar g1E = (E >= Ec1 ? 1.0 : 0.0);
-      PetscScalar g2E = (E >= Ec2 ? 1.0 : 0.0);
-
-      JE.push_back(TE*(f1E-f2E)*g1E*g2E);
-    }
-    // FN tunneling
-    for(; E<adtl::fmax(B1, B2); E+=dE)
-    {
-      AutoDScalar phi = std::max(B1, B2) - E;
-      AutoDScalar tbar = phi/adtl::fabs(B1-B2)*t;
-      AutoDScalar TE = exp( - 4.0/3.0*sqrt(2*ELECMASS)/hbar*tbar*(sqrt(phi)) );
-      AutoDScalar f1E = 1.0/(1.0+exp((E-Efn1)/(kb*Tl)));
-      AutoDScalar f2E = 1.0/(1.0+exp((E-Efn2)/(kb*Tl)));
-      PetscScalar g1E = (E >= Ec1 ? 1.0 : 0.0);
-      PetscScalar g2E = (E >= Ec2 ? 1.0 : 0.0);
-      JE.push_back(TE*(f1E-f2E)*g1E*g2E);
-    }
-
-    JE.push_back(JE[JE.size()-1]); // prevent negative value of JE.size()-1
-
-    AutoDScalar J_CBET = 0.0;
-    for(unsigned int n=0; n<JE.size()-1; n++)
-    {
-      J_CBET += 0.5*(JE[n]+JE[n+1])*dE;
-    }
-    return J_CBET*CBET_alpha*e*m*kb*Tl/(2*hbar*hbar*hbar);
-  }
-
-
-  PetscScalar J_VBHT_Tunneling(const PetscScalar &m, const PetscScalar &Tl,
-                               const PetscScalar &Efp1, const PetscScalar &Efp2,
-                               const PetscScalar &Ev1,  const PetscScalar &Ev2,
-                               const PetscScalar &B1,   const PetscScalar &B2,
-                               const PetscScalar &t) const
-  {
-    std::vector<PetscScalar> JE;
-    const PetscScalar dE = 0.02*kb*Tl/e;
-    PetscScalar E=std::min(Ev1, Ev2);
-    // direct tunneling
-    for(; E>std::max(B1, B2); E-=dE)
-    {
-      PetscScalar phi1 = E - B1;
-      PetscScalar phi2 = E - B2;
-      PetscScalar TE = exp( - 4.0/3.0*sqrt(2*ELECMASS)/hbar*t*(phi1 + sqrt(phi1*phi2)  + phi2 )/(sqrt(phi1) + sqrt(phi2)) );
-      PetscScalar f1E = 1.0/(1.0+exp((Efp1-E)/(kb*Tl)));
-      PetscScalar f2E = 1.0/(1.0+exp((Efp2-E)/(kb*Tl)));
-      PetscScalar g1E = (E <= Ev1 ? 1.0 : 0.0);
-      PetscScalar g2E = (E <= Ev2 ? 1.0 : 0.0);
-      JE.push_back(TE*(f1E-f2E)*g1E*g2E);
-    }
-
-    // FN tunneling
-    for(; E>std::min(B1, B2); E-=dE)
-    {
-      PetscScalar phi = E - std::min(B1, B2);
-      PetscScalar tbar = phi/std::abs(B1-B2)*t;
-      PetscScalar TE = exp( - 4.0/3.0*sqrt(2*ELECMASS)/hbar*tbar*(sqrt(phi)) );
-      PetscScalar f1E = 1.0/(1.0+exp((Efp1-E)/(kb*Tl)));
-      PetscScalar f2E = 1.0/(1.0+exp((Efp2-E)/(kb*Tl)));
-      PetscScalar g1E = (E <= Ev1 ? 1.0 : 0.0);
-      PetscScalar g2E = (E <= Ev2 ? 1.0 : 0.0);
-      JE.push_back(TE*(f1E-f2E)*g1E*g2E);
-    }
-
-    JE.push_back(JE[JE.size()-1]); // prevent negative value of JE.size()-1
-
-    PetscScalar J_VBET = 0.0;
-    for(unsigned int n=0; n<JE.size()-1; n++)
-    {
-      J_VBET += 0.5*(JE[n]+JE[n+1])*dE;
-    }
-    return J_VBET*VBHT_alpha*e*m*kb*Tl/(2*hbar*hbar*hbar);
-  }
-
-  AutoDScalar J_VBHT_Tunneling(const PetscScalar &m, const AutoDScalar &Tl,
-                               const AutoDScalar &Efp1, const AutoDScalar &Efp2,
-                               const AutoDScalar &Ev1,  const AutoDScalar &Ev2,
-                               const AutoDScalar &B1,   const AutoDScalar &B2,
-                               const PetscScalar &t) const
-  {
-    std::vector<AutoDScalar> JE;
-    const AutoDScalar dE = 0.02*kb*Tl/e;
-    AutoDScalar E=adtl::fmin(Ev1, Ev2);
-    // direct tunneling
-    for(; E>adtl::fmax(B1, B2); E-=dE)
-    {
-      AutoDScalar phi1 = E - B1;
-      AutoDScalar phi2 = E - B2;
-      AutoDScalar TE = exp( - 4.0/3.0*sqrt(2*ELECMASS)/hbar*t*(phi1 + sqrt(phi1*phi2)  + phi2 )/(sqrt(phi1) + sqrt(phi2)) );
-      AutoDScalar f1E = 1.0/(1.0+exp((Efp1-E)/(kb*Tl)));
-      AutoDScalar f2E = 1.0/(1.0+exp((Efp2-E)/(kb*Tl)));
-      PetscScalar g1E = (E <= Ev1 ? 1.0 : 0.0);
-      PetscScalar g2E = (E <= Ev2 ? 1.0 : 0.0);
-      JE.push_back(TE*(f1E-f2E)*g1E*g2E);
-    }
-
-    // FN tunneling
-    for(; E>adtl::fmin(B1, B2); E-=dE)
-    {
-      AutoDScalar phi = E - adtl::fmin(B1, B2);
-      AutoDScalar tbar = phi/adtl::fabs(B1-B2)*t;
-      AutoDScalar TE = exp( - 4.0/3.0*sqrt(2*ELECMASS)/hbar*tbar*(sqrt(phi)) );
-      AutoDScalar f1E = 1.0/(1.0+exp((Efp1-E)/(kb*Tl)));
-      AutoDScalar f2E = 1.0/(1.0+exp((Efp2-E)/(kb*Tl)));
-      PetscScalar g1E = (E <= Ev1 ? 1.0 : 0.0);
-      PetscScalar g2E = (E <= Ev2 ? 1.0 : 0.0);
-      JE.push_back(TE*(f1E-f2E)*g1E*g2E);
-    }
-
-    JE.push_back(JE[JE.size()-1]); // prevent negative value of JE.size()-1
-
-    AutoDScalar J_VBET = 0.0;
-    for(unsigned int n=0; n<JE.size()-1; n++)
-    {
-      J_VBET += 0.5*(JE[n]+JE[n+1])*dE;
-    }
-    return J_VBET*VBHT_alpha*e*m*kb*Tl/(2*hbar*hbar*hbar);
-  }
-
-
-
-
-  PetscScalar J_VBET_Tunneling(const PetscScalar &m, const PetscScalar &Tl,
-                               const PetscScalar &Efn1, const PetscScalar &Efn2,
-                               const PetscScalar &Ec1,  const PetscScalar &Ec2,
-                               const PetscScalar &Ev1,  const PetscScalar &Ev2,
-                               const PetscScalar &B1,   const PetscScalar &B2,
-                               const PetscScalar &t) const
-  {
-    std::vector<PetscScalar> JE;
-    const PetscScalar dE = 0.02*kb*Tl/e;
-    PetscScalar E=std::min(Ev1, Ev2);
-    // direct tunneling
-    for(; E<std::min(B1, B2); E+=dE)
-    {
-      PetscScalar phi1 = B1 - E;
-      PetscScalar phi2 = B2 - E;
-      PetscScalar TE = exp( - 4.0/3.0*sqrt(2*ELECMASS)/hbar*t*(phi1 + sqrt(phi1*phi2)  + phi2 )/(sqrt(phi1) + sqrt(phi2)) );
-      PetscScalar f1E = 1.0/(1.0+exp((E-Efn1)/(kb*Tl)));
-      PetscScalar f2E = 1.0/(1.0+exp((E-Efn2)/(kb*Tl)));
-      PetscScalar g   = ((E >= Ec1 && E <= Ev2) ||  (E >= Ec2 && E <= Ev1)) ? 1.0 : 0.0;
-      JE.push_back(TE*(f1E-f2E)*g);
-    }
-
-    JE.push_back(JE[JE.size()-1]); // prevent negative value of JE.size()-1
-
-    PetscScalar J_VBET = 0.0;
-    for(unsigned int n=0; n<JE.size()-1; n++)
-    {
-      J_VBET += 0.5*(JE[n]+JE[n+1])*dE;
-    }
-    return J_VBET*VBET_alpha*e*m*kb*Tl/(2*hbar*hbar*hbar);
-  }
-
-
-
-  AutoDScalar J_VBET_Tunneling(const PetscScalar &m, const AutoDScalar &Tl,
-                               const AutoDScalar &Efn1, const AutoDScalar &Efn2,
-                               const AutoDScalar &Ec1,  const AutoDScalar &Ec2,
-                               const AutoDScalar &Ev1,  const AutoDScalar &Ev2,
-                               const AutoDScalar &B1,   const AutoDScalar &B2,
-                               const PetscScalar &t) const
-  {
-    std::vector<AutoDScalar> JE;
-    const AutoDScalar dE = 0.02*kb*Tl/e;
-    AutoDScalar E=adtl::fmin(Ev1, Ev2);
-    // direct tunneling
-    for(; E<adtl::fmin(B1, B2); E+=dE)
-    {
-      AutoDScalar phi1 = B1 - E;
-      AutoDScalar phi2 = B2 - E;
-      AutoDScalar TE = exp( - 4.0/3.0*sqrt(2*ELECMASS)/hbar*t*(phi1 + sqrt(phi1*phi2)  + phi2 )/(sqrt(phi1) + sqrt(phi2)) );
-      AutoDScalar f1E = 1.0/(1.0+exp((E-Efn1)/(kb*Tl)));
-      AutoDScalar f2E = 1.0/(1.0+exp((E-Efn2)/(kb*Tl)));
-      PetscScalar g   = ((E >= Ec1 && E <= Ev2) ||  (E >= Ec2 && E <= Ev1)) ? 1.0 : 0.0;
-      JE.push_back(TE*(f1E-f2E)*g);
-    }
-
-    JE.push_back(JE[JE.size()-1]); // prevent negative value of JE.size()-1
-
-    AutoDScalar J_VBET = 0.0;
-    for(unsigned int n=0; n<JE.size()-1; n++)
-    {
-      J_VBET += 0.5*(JE[n]+JE[n+1])*dE;
-    }
-    return J_VBET*VBET_alpha*e*m*kb*Tl/(2*hbar*hbar*hbar);
-  }
+  /// direct tunneling, include/solver/oxide_tunneling.h
+  PetscScalar TunnelingMass(const PetscScalar &) const { return TUNMASS; }
+  PetscScalar CBET_Alpha() const { return CBET_alpha; }
+  PetscScalar VBHT_Alpha() const { return VBHT_alpha; }
+  PetscScalar VBET_Alpha() const { return VBET_alpha; }
 
 public:
   GSS_SiO2_BandStructure(const PMII_Environment &env):PMII_BandStructure(env)

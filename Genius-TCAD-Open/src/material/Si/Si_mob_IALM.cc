@@ -437,14 +437,16 @@ private:
       if(ET_ratio == 1.0)
       {
         inv_mu_sr = 1.0 / DP_LUC;
-        const PetscScalar r = AP_LUC + FP_LUC * std::fabs(n + p) / std::pow(N_total, EXP9_LUC);
+        const PetscScalar r = std::min(AP_LUC + FP_LUC * std::fabs(n + p) / std::pow(N_total, EXP9_LUC), AP_LUC + 1.0);
         dinv_sr_dET = inv_mu_sr * (r / E1);
       }
       else
       {
         const PetscScalar inv_N9 = 1.0 / std::pow(N_total, EXP9_LUC);
-        const PetscScalar r = AP_LUC + FP_LUC * std::fabs(n + p) * inv_N9;
-        const PetscScalar dr_dnp = FP_LUC * sgn_val(n + p) * inv_N9;
+        // Newton iterates can hold 1e24 carriers per cm^3: the power then overflowed. Real densities add less than 0.3.
+        PetscScalar r = AP_LUC + FP_LUC * std::fabs(n + p) * inv_N9;
+        PetscScalar dr_dnp = FP_LUC * sgn_val(n + p) * inv_N9;
+        if(r > AP_LUC + 1.0) { r = AP_LUC + 1.0; dr_dnp = 0.0; }
         const PetscScalar pow_sr = std::pow(ET_ratio, r);
         inv_mu_sr = pow_sr / DP_LUC;
         dinv_sr_dET = inv_mu_sr * (r / ET);
@@ -826,6 +828,7 @@ private:
     PetscScalar ET = fabs(Et)+E1;
     PetscScalar mu_ac = BP_LUC/ET + CP_LUC*std::pow(N_total,EXP4_LUC)*std::pow(Tl/T300,-KP_LUC)*std::pow(ET,PetscScalar(-1.0/3.0));
     PetscScalar r = AP_LUC + FP_LUC*fabs(n+p)/std::pow(N_total,EXP9_LUC);
+    if(r > AP_LUC + 1.0) r = AP_LUC + 1.0;
     PetscScalar mu_sr = DP_LUC*std::pow(ET/E1,-r);
     PetscScalar w_sr = (ReadDopingNa() > ReadDopingNd()) ? ACC_SR : 1.0;
     return f*(1.0/mu_ac + w_sr/mu_sr);
@@ -838,6 +841,7 @@ private:
     AutoDScalar ET = fabs(Et)+E1;
     AutoDScalar mu_ac = BP_LUC/ET + CP_LUC*std::pow(N_total,EXP4_LUC)*adtl::pow(Tl/T300,-KP_LUC)*adtl::pow(ET,PetscScalar(-1.0/3.0));
     AutoDScalar r = AP_LUC + FP_LUC*fabs(n+p)/std::pow(N_total,EXP9_LUC);
+    if(r > AP_LUC + 1.0) r = AP_LUC + 1.0;
     AutoDScalar mu_sr = DP_LUC*adtl::pow(ET/E1,-r);
     PetscScalar w_sr = (ReadDopingNa() > ReadDopingNd()) ? ACC_SR : 1.0;
     return f*(1.0/mu_ac + w_sr/mu_sr);
@@ -1137,6 +1141,7 @@ public:
     c[SR] = AN_LUC + c[SR_N9] * anp;  c[SR_NP] = c[SR_N9] * snp;
     if(c[SR] > 2.62) { c[SR] = 2.62; c[SR_NP] = 0.0; }
     h[SR] = AP_LUC + h[SR_N9] * anp;  h[SR_NP] = h[SR_N9] * snp;
+    if(h[SR] > AP_LUC + 1.0) { h[SR] = AP_LUC + 1.0; h[SR_NP] = 0.0; }
   }
 
   /// what the four mobilities of an edge share: |Ep|, its sign and logarithm; sign of Et (0: none), then of |Et| + E1

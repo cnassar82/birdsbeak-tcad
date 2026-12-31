@@ -336,11 +336,6 @@ def test_decks(case_dir: Path, genius_text: str, genius_name: str) -> list[tuple
     # a metal gate region takes the work function of its CONTACT card, so one mesh serves every value
     for item in spec.contacts:
         if item["kind"] == "gate":
-            if (spec.models.gate_tunneling != "off" or spec.models.hot_carrier) and not re.search(
-                rf"^CONTACT\s+Type=GateContact\s+ID={re.escape(item['name'])}\b", head, flags=re.M | re.I
-            ):
-                raise ValueError(f"gate_tunneling= and hot_carrier=on need contact {item['name']} on a gate conductor drawn "
-                                 "in the structure, without silicide_resistive=on: on a line of the mesh Genius adds no gate current.")
             head = re.sub(rf"^(CONTACT Type=GateContact ID={re.escape(item['name'])} WorkFunction=)\S+",
                           lambda m, wf=item["work_function"]: f"{m[1]}{wf:g}", head, flags=re.M)
     options = "\n".join(spec.options)

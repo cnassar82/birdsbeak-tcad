@@ -158,7 +158,10 @@ def leakage():
     assert 'TAT=hurkx' in kept and 'BBT=hurkx' in kept and kept.lower().count('ii=local') == 1, kept
     kept_ci = keep_models(full.replace('MODEL Region=si', 'model region=SI'), 'model region=si II=Local')
     assert 'TAT=hurkx' in kept_ci and 'BBT=hurkx' in kept_ci, kept_ci
-    # 3D route refuses gate_tunneling / hot_carrier when the gate is not a region CONTACT
+    # a gate current is solved with the device, whatever the gate is: ideal, polysilicon, or a line of the mesh, in 2D and 3D
+    for card in ('gate_tunneling=direct', 'gate_tunneling=fn poly_depletion=on', 'hot_carrier=on poly_depletion=on silicide_resistive=on'):
+        words = leakage_cards('si', [], device_deck.parse('physics ' + card).models)[1]
+        assert words.count('Tunneling.SelfConsistent=true') == 1, (card, words)
     import tempfile
     import fab_3d
     with tempfile.TemporaryDirectory() as tmp:
@@ -166,24 +169,14 @@ def leakage():
         mesh_dir = case / fab_3d.MESH_DIR
         mesh_dir.mkdir(parents=True)
         (mesh_dir / fab_3d.MESH).write_text('r 1 Silicon silicon\np 0 0 0\n', encoding='utf-8')
-        tpl = ('BOUNDARY Type=GateContact ID=gate WorkFunction=4.17\n'
-               'MODEL Region=silicon Fermi=false\nMETHOD Type=DDML1\nSOLVE Type=EQUILIBRIUM\nEND\n')
-        (mesh_dir / 'device.inp').write_text(tpl, encoding='utf-8')
-        deck = ('physics gate_tunneling=direct\nCONTACT Type=GateContact ID=gate WorkFunction=4.17\n'
-                'test transfer vds=0.05 vgs.stop=1\n')
-        try:
-            fab_3d.test_decks(case, deck, 'd.genius')
-        except ValueError as err:
-            assert 'gate conductor drawn' in str(err), err
-        else:
-            raise AssertionError('3D gate_tunneling on BOUNDARY gate must be refused')
-        (mesh_dir / 'device.inp').write_text(tpl.replace('BOUNDARY Type=GateContact', 'CONTACT Type=GateContact'), encoding='utf-8')
-        assert len(fab_3d.test_decks(case, deck, 'd.genius')) == 1
+        (mesh_dir / 'device.inp').write_text('BOUNDARY Type=OhmicContact ID=gate\nMODEL Region=silicon Fermi=false\n'
+                                             'METHOD Type=DDML1\nSOLVE Type=EQUILIBRIUM\nEND\n', encoding='utf-8')
+        runs = fab_3d.test_decks(case, 'physics gate_tunneling=direct poly_depletion=on\nCONTACT Type=GateContact ID=gate WorkFunction=4.17\n'
+                                       'test transfer vds=0.05 vgs.stop=1\n', 'd.genius')
+        assert len(runs) == 1 and 'Dir.Tunneling=true Tunneling.SelfConsistent=true' in runs[0][2], runs[0][2]
     expect_error('physics tat=on srh=off', 'needs srh=on')
     expect_error('physics gate_tunneling=yes', 'gate_tunneling= is one of')
     expect_error('physics srh_tau=0', 'SRH lifetime')
-    expect_error('physics gate_tunneling=fn poly_depletion=on', 'poly_depletion=on')
-    expect_error('physics hot_carrier=on poly_depletion=on', 'poly_depletion=on')
     expect_error('CONTACT Type=OhmicContact ID=d\ntest bvdss vds.stop=3 impact=nonlocal', 'local or existing')
     expect_error('physics quantum=on\nCONTACT Type=OhmicContact ID=d\ntest cv vg.start=-1 vg.stop=1 freq=1e6', 'vandort=on')
     expect_error('physics quantum=on\nCONTACT Type=OhmicContact ID=d\ntest ac vgs=1 vds=1', 'vandort=on')

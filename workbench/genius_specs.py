@@ -335,8 +335,8 @@ def physics_form(current: dict | None = None) -> list[dict]:
              "impact": "Avalanche in every test (Valdinoci). For a breakdown sweep, use the test's own impact ionization instead: it traces the curve.",
              "auger": "Matters at high densities: heavily doped regions and forward bias.",
              "surface_recomb": "Recombination velocity of the silicon surface under insulators. 0: off.",
-             "gate_tunneling": "direct: tunneling through the gate oxide at every voltage; fn: the Fowler-Nordheim formula alone (thick oxide, high field).",
-             "hot_carrier": "Channel carriers that the drain field lifts over the oxide barrier, as gate current.",
+             "gate_tunneling": "direct: tunneling through the gate oxide at every voltage, for thin oxide; fn: the Fowler-Nordheim formula alone (above about 5 nm, high field).",
+             "hot_carrier": "Channel carriers that the drain field lifts over the oxide barrier, as gate current. Not compared with measurements.",
              "nint": "Interface charge that scatters the channel carriers (cm⁻², IALM only). A property of the process: "
                      "use one value for its NMOS and PMOS. Empty: Genius's default; 0: none.",
              "quantum": "Density gradient in silicon (thin fins and films): on for electrons (NMOS), holes for a PMOS; replaces van Dort.",

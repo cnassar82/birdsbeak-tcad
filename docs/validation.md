@@ -149,3 +149,21 @@ All five silicide materials ($\text{TiSi}_2$, $\text{CoSi}$, $\text{CoSi}_2$, $\
 | Diodes at $1.5$ and $3.6\times10^{18}$ (same paper, AB3, AB1), with band-to-band tunneling | up to 2200 and 13 times (`bbt=hurkx`), 35000 and 8200 times (`bbt=local`) too high | **Fails**: default band-to-band constants with an abrupt junction |
 
 Without tunneling, SRH alone is 10 to over 100 times too low on the 295 K diode.
+
+## 12. Gate Tunneling
+
+`physics gate_tunneling=direct` against published currents through $\text{SiO}_2$. One factor was fitted (0.46 on the hole current); the tunneling mass and gap were chosen once for all oxides with these data in view. Details: `suprem4/doc/gate_tunneling_validation.md`; test: `suprem4/tests/test_genius_gate_current.py`.
+
+| Data | Oxide | Simulated / measured |
+|---|---|---|
+| Electrons, NMOS inversion, 1–2.4 V (N. Yang 1999) | 1.46–2.0 nm | 0.45–1.02 |
+| Electrons, accumulation, 2–5 MV/cm (Wu 1999) | 2.5 nm | 0.95–1.75 |
+| Electrons, 9 MV/cm (Nagano 1994) | 5.26 nm | 1.46 (`fn`: 1.44) |
+| Holes, PMOS inversion, 1–2.5 V (K.-N. Yang 2000) | 1.85 and 2.16 nm | 0.48–1.96 |
+| Valence electrons of the gate, 2–2.5 V (K.-N. Yang 2000) | 1.85 and 2.16 nm | 0.22–1.28 |
+| Electrons, a second laboratory (Register 1999) | 2.2 and 2.5 nm | 0.18–0.94 |
+| Electrons (Nagano 1994) | 3.25 nm | **0.013–0.1: fails** |
+| Holes, PMOS inversion, below 1 V | 1.85 and 2.16 nm | **up to 25: fails** |
+| Holes, 1–1.5 V, not used in the fit | 1.23 nm | **3.1–5.2: too high** |
+
+v0.6.0 was 18 to 47 times too high on the first data set, and gave no current for polysilicon gates. Hot-carrier gate current, $\text{HfO}_2$, and nitride have not been compared with measurements.

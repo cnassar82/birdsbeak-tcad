@@ -52,7 +52,7 @@ The `physics` card generates the Genius `BOUNDARY`, `PMI`, and `MODEL` cards for
 | `tat=` | `off` | Trap-assisted tunneling (Hurkx 1992): the electric field shortens the SRH lifetimes. See [Leakage models](#leakage-models). Needs `srh=on`. |
 | `impact=` | `off` | Valdinoci impact ionization in every test of the file. `impact=local` on a `bvdss` or `diode` test turns it on for that test alone. |
 | `surface_recomb=` | `0` | Surface recombination velocity of silicon under insulators, in cm/s, both carriers (range $0$ to $10^8$; `0` = off). |
-| `gate_tunneling=` | `off` | Current through the gate insulator: `direct` = tunneling at every oxide voltage; `fn` = the Fowler–Nordheim formula alone (thick oxide, high field). |
+| `gate_tunneling=` | `off` | Current through the gate insulator: `direct` = tunneling at every oxide voltage; `fn` = the Fowler–Nordheim formula alone (thick oxide, high field). See [Leakage models](#leakage-models). |
 | `hot_carrier=` | `off` | Gate current of channel carriers heated by the drain field (Fiegna's lucky-electron integral). |
 | `contact_res=` | `0` | Lumped series resistance on each ohmic region contact, in Ω·µm (range $0$ to $10^6$). |
 | `silicide_resistive=` | `off` | `on` exports `TiSi2`, `CoSi`, `CoSi2`, `NiSi`, and `NiSi2` as Genius `Resistance` regions with temperature-dependent bulk resistivity and sets `GLOBAL ResistiveMetal=true` instead of collapsing silicides into ideal `Elec` electrodes. See [Schottky Contacts and Resistive Silicides](#schottky-contacts-and-resistive-silicides). |
@@ -76,7 +76,13 @@ Limits:
 - **Temperature and current:** the generation stops where $pn$ reaches $n_{ie}^2$, so the current density saturates at the order of $q v_{sat} n_{ie}$ (0.06–0.09 A/cm² in a $3.5\times10^{18}\,\text{cm}^{-3}$ junction at 300 K). Below about 250 K, strongly tunneling junctions come out far too low.
 - **Run time:** an off-state and on-state sweep of a small 2D transistor takes 34 s with TAT, 22 s with `bbt`, 31 s with `impact`, and 21 s without any of them. In v0.6.0 and earlier these models used a slower assembly (93–130 s).
 
-**Gate current (`gate_tunneling=`, `hot_carrier=on`)** is computed after each bias point and added to the gate terminal; it does not feed back into the solution or appear at source, drain, or body. It needs the gate as a conductor region within 30 nm of the silicon. With `poly_depletion=on`, a gate drawn as a line, or a silicided gate with `silicide_resistive=on`, Genius would add no gate current, so Wafer Fab stops with a message. These two models have not been compared with measured gate currents.
+**Gate current (`gate_tunneling=`, `hot_carrier=on`)** is solved together with the device, for ideal, polysilicon, line, and resistive silicide gates in 2D and 3D. The currents of all contacts add up to zero, and `test ac` includes the gate conductance.
+
+- **`direct`** covers thin and thick oxide. On published $\text{SiO}_2$ data it is within about a factor of 2 for NMOS inversion at 1.46–2.0 nm and for holes at 1.85–2.16 nm, both from 1 V up. Below 1 V the hole current is up to 25 times too high ([validation](validation.md#12-gate-tunneling)).
+- **`fn`** is the Fowler–Nordheim formula alone. Prefer it for oxides above about 5 nm at high field.
+- **Smallest current:** a polysilicon gate carries about $10^{-15}$–$6\times10^{-15}$ A/µm of rounding, a resistive silicide gate about $10^{-13}$. Smaller values mean nothing.
+- **Range:** the gate must lie within 30 nm of the silicon through a single insulator. An oxide/$\text{HfO}_2$ stack gives no gate current, and Genius warns.
+- **Not checked against measurements:** `hot_carrier=on`, and tunneling through $\text{HfO}_2$ and nitride.
 
 ### Schottky Contacts and Resistive Silicides
 

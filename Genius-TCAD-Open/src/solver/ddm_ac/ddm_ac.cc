@@ -292,11 +292,18 @@ int DDMACSolver::pre_solve_process ( bool /*load_solution*/ )
   build_jacobian(Jac->mat());
   delete Jac;
 
-  if( vandort )
+  vandort_shifts.clear();
+  if( vandort ) add_vandort_derivative(*vandort, lss);
+
+  // currents through the gate insulator, with the shifts still in place
+  gate_terms.clear();
+  for ( unsigned int n=0; n<_system.get_bcs()->n_bcs(); ++n )
   {
-    add_vandort_derivative(*vandort, lss);
-    VanDort::end(vandort);
+    const InsulatorSemiconductorInterfaceBC * bc = dynamic_cast<const InsulatorSemiconductorInterfaceBC *>(_system.get_bcs()->get_bc(n));
+    if( bc ) bc->gate_current_ac(vandort_shifts, gate_terms);
   }
+
+  if( vandort ) VanDort::end(vandort);
 
   // restore array back to Vec
   VecRestoreArray ( ls, &lss );
@@ -413,6 +420,8 @@ void DDMACSolver::add_vandort_derivative(DDMVanDortState & vd, PetscScalar * lss
     MESSAGE<<"Warning: GENIUS_VANDORT_FIELD=lsq: the van Dort shifts are kept constant in the AC analysis."<<std::endl; RECORD();
     return;
   }
+
+  for(unsigned int k=0; k<vd.nodes.size(); ++k) vandort_shifts[vd.nodes[k].node] = D[k];
 
   // shifted nodes by their global offset, and those each equation depends on: the nodes of a common element
   std::map<PetscInt, unsigned int> node_of;
@@ -612,7 +621,57 @@ int DDMACSolver::post_solve_process()
 
   VecRestoreArray ( lx, &lxx );
 
+  add_gate_current();
+
   return FVM_LinearSolver::post_solve_process();
+}
+
+
+void DDMACSolver::add_gate_current()
+{
+  unsigned int n_term = gate_terms.size();
+  Parallel::sum(n_term);
+  if( n_term == 0 ) return;
+
+  // the potentials behind the van Dort shifts may belong to another processor
+  std::vector<PetscInt> index;
+  std::vector<const InsulatorSemiconductorInterfaceBC::GateFlow::AcTerm *> terms;
+  for(size_t i=0; i<gate_terms.size(); ++i)
+    if( gate_terms[i].electrode )
+    {
+      terms.push_back(&gate_terms[i]);
+      index.push_back(gate_terms[i].col);
+      index.push_back(gate_terms[i].col_im);
+    }
+  IS is;
+  Vec part;
+  VecScatter gather;
+  ISCreateGeneral(PETSC_COMM_WORLD, index.size(), index.data(), PETSC_COPY_VALUES, &is);
+  VecCreateSeq(PETSC_COMM_SELF, index.size(), &part);
+  VecScatterCreate(x, is, part, PETSC_NULLPTR, &gather);
+  VecScatterBegin(gather, x, part, INSERT_VALUES, SCATTER_FORWARD);
+  VecScatterEnd(gather, x, part, INSERT_VALUES, SCATTER_FORWARD);
+  const PetscScalar * v;
+  VecGetArrayRead(part, &v);
+
+  BoundaryConditionCollector * bcs = _system.get_bcs();
+  std::map<const BoundaryCondition *, unsigned int> number;
+  for(unsigned int n=0; n<bcs->n_bcs(); ++n) number[bcs->get_bc(n)] = n;
+  std::vector<PetscScalar> I(2*bcs->n_bcs(), 0.0);
+  for(size_t i=0; i<terms.size(); ++i)
+  {
+    const unsigned int n = number[terms[i]->electrode];
+    I[2*n]   += terms[i]->d*v[2*i];
+    I[2*n+1] += terms[i]->d*v[2*i+1];
+  }
+  VecRestoreArrayRead(part, &v);
+  Parallel::sum(I);
+  for(unsigned int n=0; n<bcs->n_bcs(); ++n)
+    if( I[2*n] != 0.0 || I[2*n+1] != 0.0 ) bcs->get_bc(n)->ext_circuit()->current_ac() += std::complex<Real>(I[2*n], I[2*n+1]);
+
+  VecScatterDestroy(PetscDestroyObject(gather));
+  VecDestroy(PetscDestroyObject(part));
+  ISDestroy(PetscDestroyObject(is));
 }
 
 
@@ -692,6 +751,23 @@ void DDMACSolver::build_ddm_ac ( PetscScalar omega )
   {
     BoundaryCondition * bc = _system.get_bcs()->get_bc ( n );
     bc->DDMAC_Fill_Matrix_Vector ( A_, b_, J_, omega, add_value_flag );
+  }
+
+  // the gate currents follow the DC solution without delay
+  if( add_value_flag != ADD_VALUES && add_value_flag != NOT_SET_VALUES )
+  {
+    MatAssemblyBegin ( A_, MAT_FLUSH_ASSEMBLY );
+    MatAssemblyEnd ( A_, MAT_FLUSH_ASSEMBLY );
+  }
+  for(size_t i=0; i<gate_terms.size(); ++i)
+  {
+    const InsulatorSemiconductorInterfaceBC::GateFlow::AcTerm & t = gate_terms[i];
+    const std::complex<Real> s = t.electrode ? t.electrode->ext_circuit()->mna_ac_scaling(omega) : std::complex<Real>(1.0, 0.0);
+    MatSetValue ( A_, t.row,    t.col,     s.real()*t.d, ADD_VALUES );
+    MatSetValue ( A_, t.row_im, t.col_im,  s.real()*t.d, ADD_VALUES );
+    if( s.imag() == 0.0 ) continue;
+    MatSetValue ( A_, t.row,    t.col_im, -s.imag()*t.d, ADD_VALUES );
+    MatSetValue ( A_, t.row_im, t.col,     s.imag()*t.d, ADD_VALUES );
   }
 
   // assembly the matrix A

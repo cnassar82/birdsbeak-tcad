@@ -127,8 +127,9 @@ class DeviceModels:
     tat: bool = False
     impact: bool = False         # impact ionization (Valdinoci) in every test; a test's impact= turns it on for that test
     surface_recomb: float = 0.0  # recombination velocity of the silicon surface under insulators (cm/s, both carriers)
-    # Current through the gate insulator. direct = tunneling at every oxide voltage, Fowler-Nordheim included;
-    # fn = the Fowler-Nordheim formula alone; hot_carrier = lucky electrons and holes from the channel.
+    # Current through the gate insulator, solved together with the device: it leaves the channel and enters the gate.
+    # direct = tunneling at every oxide voltage, Fowler-Nordheim included; fn = the Fowler-Nordheim formula alone;
+    # hot_carrier = lucky electrons and holes from the channel. Data: suprem4/doc/gate_tunneling_validation.md
     gate_tunneling: str = "off"
     hot_carrier: bool = False
 
@@ -169,10 +170,6 @@ class DeviceModels:
             raise ValueError("Enter an interface trap density between 0 and 1e14 cm^-2 eV^-1.")
         if self.gate_tunneling not in GATE_TUNNELING:
             raise ValueError(f"gate_tunneling= is one of {', '.join(GATE_TUNNELING)}.")
-        if self.poly_depletion and (self.gate_tunneling != "off" or self.hot_carrier):
-            # with the poly solved as a semiconductor, Genius computes no current through the oxide (checked 2026-12-31)
-            raise ValueError("gate_tunneling= and hot_carrier=on need the ideal gate electrode: with poly_depletion=on "
-                             "Genius adds no gate current. Turn one of them off.")
         if not isfinite(self.srh_tau) or not 1e-15 <= self.srh_tau <= 1:
             raise ValueError("Enter an SRH lifetime (srh_tau) between 1e-15 and 1 s.")
         if not isfinite(self.surface_recomb) or not 0 <= self.surface_recomb <= 1e8:
@@ -369,6 +366,8 @@ def leakage_cards(region, interfaces, models):
         words.append({"direct": "Dir.Tunneling=true", "fn": "FN.Tunneling=true"}[models.gate_tunneling])
     if models.hot_carrier:
         words.append("HotCarrier=true")
+    if models.gate_tunneling != "off" or models.hot_carrier:
+        words.append("Tunneling.SelfConsistent=true")
     return cards, words
 
 
@@ -470,12 +469,6 @@ def write_model_deck(deck, tif, triangles, contacts, models, regions=None):
                 lines.append(f"BOUNDARY Type=OhmicContact ID={contact.name} Majority.Only=true Res=0 Cap=0 Ind=0")
             else:
                 lines.append(f"BOUNDARY Type={contact.genius_type} ID={contact.name} Res=0 Cap=0 Ind=0")
-    if models.gate_tunneling != "off" or models.hot_carrier:
-        # Genius looks for the electrode opposite the channel among the conductor regions (checked 2026-12-31)
-        for contact in contacts:
-            if contact.kind == "gate" and contact.target != "region":
-                raise ValueError(f"gate_tunneling= and hot_carrier=on need contact {contact.name} on a gate conductor drawn "
-                                 "in the structure, without silicide_resistive=on: on a line of the mesh Genius adds no gate current.")
     for iface in dict.fromkeys(sil_schottky_ifaces):
         lines.append(f"BOUNDARY Type=MetalSchottkyInterface ID={iface}{models.schottky_options}")
     for sil_name, wf in sil_affinities.items():

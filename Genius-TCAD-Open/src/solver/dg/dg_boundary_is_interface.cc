@@ -279,7 +279,7 @@ void InsulatorSemiconductorInterfaceBC::DG_Function(PetscScalar * x, Vec f, Inse
   add_value_flag = ADD_VALUES;
 
   // gate current
-  _gate_current_function(x, f, add_value_flag);
+  _gate_current_function(x, f, add_value_flag, GateFlow::DG);
 }
 
 
@@ -402,7 +402,7 @@ void InsulatorSemiconductorInterfaceBC::DG_Jacobian(PetscScalar * x, SparseMatri
   add_value_flag = ADD_VALUES;
 
   // gate current
-  _gate_current_jacobian(x, jac, add_value_flag);
+  _gate_current_jacobian(x, jac, add_value_flag, GateFlow::DG);
 }
 
 

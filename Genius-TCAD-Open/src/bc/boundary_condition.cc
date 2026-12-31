@@ -717,6 +717,8 @@ InsulatorSemiconductorInterfaceBC::InsulatorSemiconductorInterfaceBC(SimulationS
   scalar("J_VBET") = 0.0;
   flag("surface.recombination") = true;
   _current_flow = 0.0;
+  _gate_target_total = 0;
+  _gate_warned = false;
 }
 
 

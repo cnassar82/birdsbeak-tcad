@@ -236,6 +236,16 @@ def processed(folder, case):
     assert abs(Y[0, 0, 0].real) < 1e-7*abs(Y[1, 0, 0]), f"{name}: conductance {Y[0, 0, 0].real} S through the gate oxide"
 
 
+def coarse_ionization(folder):
+    """DC: on the way to 3 V an iterate holds 1e24 carriers per cm^3; the hole mobility overflowed and Genius v0.6.0 aborted"""
+    deck = processed_transistor(folder, "PMOS", impact=True)
+    text = classical_start(deck.read_text(encoding="utf-8")).replace("\nEND\n", "\n").rstrip()
+    work = genius(deck.parent, ".", text + "\n" + sweep("gate", 0, -6, -3, "coarse") + "\nEND\n")
+    head, data = table(work / "coarse.dat")
+    assert np.isfinite(data).all() and abs(column(head, data, r"Vapp\(gate")[-1] + 6) < 1e-9, data[-1]
+    print("  PMOS, impact ionization, gate steps of 3 V: solved")
+
+
 PROCESSED = [("PMOS", {}), ("NMOS", dict(silicide_resistive=True)),
              ("PMOS", dict(poly_depletion=True, silicide_resistive=True, vandort=True, dit=1e11, tat=True))]
 
@@ -460,7 +470,7 @@ def main():
                                                                   test_density_gradient)]
         for job in silicon + plain + theory:
             job.result()
-        for job in [pool.submit(processed, folder, case) for case in PROCESSED]:
+        for job in [pool.submit(processed, folder, case) for case in PROCESSED] + [pool.submit(coarse_ionization, folder)]:
             job.result()
     print("AC tests passed")
 

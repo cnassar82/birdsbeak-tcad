@@ -11,7 +11,8 @@ Genius now has trap-assisted tunneling (`MODEL TAT=hurkx`, `physics tat=on`), an
 - **Low temperature:** below about 250 K strongly tunneling junctions come out far too low. The generation stops where pn reaches nie²,
   so the current density saturates at the order of q vsat nie: 0.06-0.09 A/cm² at 300 K, 0.002 A/cm² at 260 K (3.5e18 cm⁻³).
 - **Current near zero bias at 338-392 K** is a third too low (0.66-0.67 at 0.1 V).
-- **Gate currents** (`gate_tunneling=`, `hot_carrier=on`) are checked for zero bias and sign only, not against measurements.
+- **Gate currents** (`gate_tunneling=`, `hot_carrier=on`) were checked for zero bias and sign only in v0.6.0. Since then tunneling has a new model, compared
+  with measurements (`gate_tunneling_validation.md`).
 - **The measured UCB CMOS161 junction leakage** (1.2e-11 A/µm) has not been simulated with TAT.
 - **Speed in v0.6.0:** a small 2D transistor took 174 s with TAT and 28 s without. Since then TAT has the fast assembly and takes about
   1.6 times as long as without (`genius_fast_leakage_20261231.md`).
@@ -84,6 +85,6 @@ A/m² (inferred from the size of the current with the paper's own lifetime).
 - **Hot carriers without a drain voltage:** 2.5e-6 A/µm at VDS = 0. The model used the whole field along the interface, built-in field included; it now
   uses the gradient of the quasi-Fermi level: 0 at VDS = 0, 2e-11 A/µm at 2-4 V.
 - **Quasi-Fermi levels in the field files** were not flat in equilibrium with `vandort=on` or `quantum=on`.
-- **No gate current** with `poly_depletion=on`, with a gate drawn as a line, or with a silicided gate and `silicide_resistive=on`. These are now refused.
+- **No gate current** with `poly_depletion=on`, with a gate drawn as a line, or with a silicided gate and `silicide_resistive=on`. v0.6.0 refuses these; later versions compute them (`gate_tunneling_validation.md`).
 - **`impact=local` on a test** wrote a second MODEL card, which reset Fermi statistics, traps and band-to-band tunneling.
 - **`nonlocal`** (impact ionization and band-to-band tunneling) was accepted by Genius but had no model behind it. It is removed.

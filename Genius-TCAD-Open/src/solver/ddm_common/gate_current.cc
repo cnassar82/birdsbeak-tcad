@@ -19,331 +19,545 @@
 /*                                                                              */
 /********************************************************************************/
 
-#include <numeric>
+#include <cstdlib>
+#include <map>
+#include <set>
+#include <string>
 
 #include "simulation_system.h"
+// Current through the gate insulator: direct tunneling (which contains Fowler-Nordheim), the Fowler-Nordheim formula
+// alone, and hot carriers of the channel. One description of the current, _gate_flow(), serves the residual, the
+// Jacobian, the small-signal matrix and the currents that are reported (2026-12-31).
+
+#include <cstdlib>
+#include <map>
+#include <set>
+#include <string>
+
 #include "solver_specify.h"
 #include "semiconductor_region.h"
 #include "insulator_region.h"
 #include "boundary_condition_is.h"
 #include "boundary_condition_collector.h"
+#include "mathfunc.h"
+#include "oxide_tunneling.h"
 #include "petsc_utils.h"
 #include "parallel.h"
 
-#define DEBUG
-
-
-
 using PhysicalUnit::kb;
 using PhysicalUnit::e;
-using PhysicalUnit::A;
 using PhysicalUnit::V;
 using PhysicalUnit::cm;
-using PhysicalUnit::um;
-using PhysicalUnit::C;
+using PhysicalUnit::eV;
+
+typedef InsulatorSemiconductorInterfaceBC::GateFlow GateFlow;
 
 
-void InsulatorSemiconductorInterfaceBC::_gate_current()
+/*---------------------------------------------------------------------
+ * GateFlow::Value: a number with its derivatives to the columns of the flow
+ */
+GateFlow::Value GateFlow::Value::operator+(const Value & b) const
 {
+  Value r(*this);
+  r.v += b.v;
+  if( r.d.size() < b.d.size() ) r.d.resize(b.d.size(), 0.0);
+  for(size_t i=0; i<b.d.size(); ++i) r.d[i] += b.d[i];
+  return r;
+}
 
-  // calculate gate current
-  const SimulationRegion * _r1 = bc_regions().first;
-  const SimulationRegion * _r2 = bc_regions().second;
-  const SemiconductorSimulationRegion * semiconductor_region = dynamic_cast<const SemiconductorSimulationRegion *> ( _r1 );
-  const InsulatorSimulationRegion * insulator_region = dynamic_cast<const InsulatorSimulationRegion *> ( _r2 );
+GateFlow::Value GateFlow::Value::operator*(const Value & b) const
+{
+  Value r(v*b.v);
+  r.d.assign(std::max(d.size(), b.d.size()), 0.0);
+  for(size_t i=0; i<d.size(); ++i)   r.d[i] += d[i]*b.v;
+  for(size_t i=0; i<b.d.size(); ++i) r.d[i] += b.d[i]*v;
+  return r;
+}
 
-  if(semiconductor_region->advanced_model().TunnelingSelfConsistently) return;
+GateFlow::Value GateFlow::Value::operator*(double a) const
+{
+  Value r(*this);
+  r.v *= a;
+  for(size_t i=0; i<r.d.size(); ++i) r.d[i] *= a;
+  return r;
+}
 
-    // do nothing when HotCarrierInjection/FNTunneling flag is false
-  if( !semiconductor_region->advanced_model().HotCarrierInjection &&
-      !semiconductor_region->advanced_model().DIRTunneling &&
-      !semiconductor_region->advanced_model().FNTunneling)
+
+namespace
+{
+  /// position of a variable in the unknowns of a node, invalid_uint: not solved
+  unsigned int variable_offset(const SimulationRegion * region, SolutionVariable var, GateFlow::Layout layout)
+  {
+    const bool semi = region->type() == SemiconductorRegion;
+    switch(layout)
+    {
+      case GateFlow::DG   : return region->dg_variable_offset(var);
+      case GateFlow::EBM3 : return region->ebm_variable_offset(var);
+      default:
+        if( var == POTENTIAL ) return 0;
+        if( semi && var == ELECTRON ) return 1;
+        if( semi && var == HOLE ) return 2;
+        if( layout == GateFlow::DDML2 && var == TEMPERATURE ) return semi ? 3 : 1;
+        return invalid_uint;
+    }
+  }
+
+  /// the solution: the vector of the solver, or (x = NULL) the values stored at the nodes
+  double solution(const FVM_Node * node, unsigned int offset, SolutionVariable var, const PetscScalar * x)
+  {
+    if( x ) return x[node->local_offset() + offset];
+    const FVM_NodeData * d = node->node_data();
+    switch(var)
+    {
+      case POTENTIAL   : return d->psi();
+      case ELECTRON    : return d->n();
+      case HOLE        : return d->p();
+      case TEMPERATURE : return d->T();
+      case E_TEMP      : return d->n()*d->Tn();       // the solver's unknown is n Tn
+      case H_TEMP      : return d->p()*d->Tp();
+      case EQC         : return d->Eqc();
+      case EQV         : return d->Eqv();
+      default: genius_error();
+    }
+    return 0.0;
+  }
+
+  /// the levels at one semiconductor node, as in the fluxes of the solvers
+  struct NodeLevels
+  {
+    AutoDScalar V, n, p, T, Tn, Tp, Ec, Ev, Efn, Efp;
+    bool quantum_n, quantum_p;      // Efn, Efp from the quantum band edge; Ec and Ev are the classical ones
+  };
+
+  /**
+   * first level of the triangular well of the field F that pulls the carriers to the surface: 2.338 (hbar^2 F^2/(2 m))^(1/3)
+   * above the band edge there. For the density-gradient solver: its own band edge at the last node is no such level, it goes
+   * up as the density goes to zero at the oxide (the current was 1e4 times too low). mass: normal to (100), in m0
+   */
+  AutoDScalar confinement(const AutoDScalar & field, double mass)
+  {
+    const double F = field.getValue(), F0 = 1e4*V/cm;
+    if( F <= 0.0 ) return 0.0*field;
+    const double hb = PhysicalUnit::hbar, c = 2.338*std::pow(hb*hb/(2*mass*PhysicalUnit::me), 1.0/3.0);
+    const double p = std::pow(F, 5.0/3.0), D = F*F + F0*F0;       // F^(2/3), without its infinite slope at zero
+    return OxideTunneling::chain(c*p*F/D, c*(8.0/3*p*D - 2*p*F*F)/(D*D), field);
+  }
+
+  /// (Fermi level - band edge)/kT at the density u (in units of the density of states) as in the fluxes: ln(u/gamma_f(u)),
+  /// without the limit of gamma_f at very high densities, which intermediate solutions reach
+  AutoDScalar reduced_level(const AutoDScalar & u, bool fermi)
+  {
+    if( !fermi ) return log(u);
+    if( u < 12.0 ) return log(u) - log(gamma_f(u));
+    return sqrt(adtl::pow(0.75*std::sqrt(M_PI)*u, 4.0/3.0) - M_PI*M_PI/6.0);
+  }
+
+  /// number of unknowns levels() reads at a semiconductor node
+  const SolutionVariable SEMI_VAR[] = {POTENTIAL, ELECTRON, HOLE, TEMPERATURE, E_TEMP, H_TEMP, EQC, EQV};
+  unsigned int n_unknowns(const SimulationRegion * region, GateFlow::Layout layout)
+  {
+    if( region->type() != SemiconductorRegion ) return 1;
+    unsigned int n = 0;
+    for(int i=0; i<8; ++i)
+      if( variable_offset(region, SEMI_VAR[i], layout) != invalid_uint ) n++;
+    return n;
+  }
+
+  /// an unknown as a variable of the automatic differentiation; adds its column
+  bool unknown(const SimulationRegion * region, const FVM_Node * node, SolutionVariable var, const PetscScalar * x,
+               GateFlow::Layout layout, std::vector<GateFlow::Column> & cols, AutoDScalar & a)
+  {
+    const unsigned int offset = variable_offset(region, var, layout);
+    if( offset == invalid_uint ) return false;
+    a = solution(node, offset, var, x);
+    a.setADValue(cols.size(), 1.0);
+    cols.push_back(GateFlow::Column(region, node, var, offset));
+    return true;
+  }
+
+  NodeLevels levels(const SemiconductorSimulationRegion * region, const FVM_Node * node, const PetscScalar * x,
+                    GateFlow::Layout layout, std::vector<GateFlow::Column> & cols)
+  {
+    NodeLevels l;
+    const FVM_NodeData * d = node->node_data();
+    l.T = region->T_external();
+    unknown(region, node, POTENTIAL, x, layout, cols, l.V);
+    unknown(region, node, ELECTRON, x, layout, cols, l.n);
+    unknown(region, node, HOLE, x, layout, cols, l.p);
+    unknown(region, node, TEMPERATURE, x, layout, cols, l.T);
+    l.Tn = l.T;
+    l.Tp = l.T;
+    AutoDScalar nTn, pTp;
+    if( unknown(region, node, E_TEMP, x, layout, cols, nTn) ) l.Tn = nTn/l.n;
+    if( unknown(region, node, H_TEMP, x, layout, cols, pTp) ) l.Tp = pTp/l.p;
+
+    Material::MaterialSemiconductor * mt = region->material();
+    mt->mapping(node->root_node(), d, SolverSpecify::clock);
+    mt->set_ad_num(adtl::AutoDScalar::numdir);
+    // with the shifts of strain and of the van Dort correction, which are constants of Newton's iteration
+    l.Ec = -(e*l.V + d->affinity() - d->dEcStrain() + mt->band->EgNarrowToEc(l.p, l.n, l.T));
+    l.Ev = -(e*l.V + d->affinity() - d->dEvStrain() - mt->band->EgNarrowToEv(l.p, l.n, l.T) + mt->band->Eg(l.T));
+    AutoDScalar Ec = l.Ec, Ev = l.Ev;
+    l.quantum_n = unknown(region, node, EQC, x, layout, cols, Ec);
+    l.quantum_p = unknown(region, node, EQV, x, layout, cols, Ev);
+
+    // the statistics of the fluxes, so that the levels are flat in equilibrium
+    const AutoDScalar un = fabs(l.n)/d->Nc() + 1e-200, up = fabs(l.p)/d->Nv() + 1e-200;
+    const bool fermi = region->get_advanced_model()->Fermi;
+    l.Efn = Ec + kb*l.T*reduced_level(un, fermi);
+    l.Efp = Ev - kb*l.T*reduced_level(up, fermi);
+    return l;
+  }
+
+  /// the hot carrier current per carrier: escape over the barrier times passage through the insulator
+  double lucky(const SemiconductorSimulationRegion * region, const FVM_NodeData * d, const PMII_BandStructure * band,
+               double affinity_ins, double t, double Eins, double Eeff, bool holes)
+  {
+    const double Eg = d->Eg(), chi = d->affinity();
+    // the lowering of the barrier by the field is a fit for thick oxide at a few MV/cm; at 10 MV/cm, 3 V on 2 nm, it left
+    // no barrier at all: a current without hot carriers, then NaN
+    const double least = 1.0*eV;
+    if( holes )
+      return band->HCI_Probability_Insulator_p(t, Eins)
+             *region->material()->band->HCI_Integral_Fiegna_p(std::max(double(band->HCI_Barrier_p(chi, Eg, affinity_ins, t, Eins)), least), Eeff);
+    return band->HCI_Probability_Insulator_n(t, Eins)
+           *region->material()->band->HCI_Integral_Fiegna_n(std::max(double(band->HCI_Barrier_n(chi, Eg, affinity_ins, t, Eins)), least), Eeff);
+  }
+}
+
+
+/*---------------------------------------------------------------------
+ * which mechanisms are on: the MODEL card of the channel or of the polysilicon gate asks for them
+ */
+bool InsulatorSemiconductorInterfaceBC::_gate_current_on(AdvancedModel & model) const
+{
+  model = bc_regions().first->advanced_model();
+  for(std::set<const SimulationRegion *>::const_iterator it=_gate_regions.begin(); it!=_gate_regions.end(); ++it)
+  {
+    if( (*it)->type() != SemiconductorRegion ) continue;
+    const AdvancedModel & m = (*it)->advanced_model();
+    model.HotCarrierInjection       = model.HotCarrierInjection || m.HotCarrierInjection;
+    model.DIRTunneling              = model.DIRTunneling || m.DIRTunneling;
+    model.FNTunneling               = model.FNTunneling || m.FNTunneling;
+    model.TunnelingSelfConsistently = model.TunnelingSelfConsistently || m.TunnelingSelfConsistently;
+  }
+  // no carrier is hot in equilibrium, but on the way there Newton's iterates have quasi-Fermi gradients: they made the term
+  // flip between two states (like the other generation terms, it is off in this solve)
+  if( SolverSpecify::Type == SolverSpecify::EQUILIBRIUM ) model.HotCarrierInjection = false;
+  return model.HotCarrierInjection || model.DIRTunneling || model.FNTunneling;
+}
+
+
+/*---------------------------------------------------------------------
+ * the current between one node of the channel (side 1) and the gate opposite to it (side 2): what the equations of
+ * both sides gain, and the current of the electrodes. x = NULL: from the values stored at the nodes.
+ */
+void InsulatorSemiconductorInterfaceBC::_gate_flow(const GateTarget & target, const AdvancedModel & model, const PetscScalar * x,
+    GateFlow::Layout layout, bool derivative, GateFlow & flow) const
+{
+  const SemiconductorSimulationRegion * semi = dynamic_cast<const SemiconductorSimulationRegion *>(bc_regions().first);
+  const InsulatorSimulationRegion * insulator = dynamic_cast<const InsulatorSimulationRegion *>(bc_regions().second);
+  const FVM_Node * node = get_region_fvm_node(target.node, semi);
+  const FVM_Node * insulator_node = get_region_fvm_node(target.node, insulator);
+  const PMII_BandStructure * band = insulator->material()->band;
+
+  flow = GateFlow();
+  const bool gate_semi = target.region->type() == SemiconductorRegion;
+  const unsigned int n = n_unknowns(semi, layout) + target.points.size()*n_unknowns(target.region, layout);
+  genius_assert( n <= ADTL_NUMBER_DIRECTIONS );
+  // without directions the same code gives the values alone
+  adtl::AutoDScalar::numdir = derivative ? n : 0;
+
+  // ---- both sides ----
+  const double chi = insulator_node->node_data()->affinity();
+  const NodeLevels l = levels(semi, node, x, layout, flow.cols);
+  OxideTunneling::Side<AutoDScalar> s1 = {l.Ec, l.Ev, l.Efn, l.Efp, AutoDScalar(-e*l.V - chi), false};
+  OxideTunneling::Side<AutoDScalar> s2 = {0.0, 0.0, 0.0, 0.0, 0.0, !gate_semi};
+  AutoDScalar V2 = 0.0;
+  std::vector<NodeLevels> lg;
+  for(size_t i=0; i<target.points.size(); ++i)
+  {
+    const double w = target.points[i].weight;
+    const FVM_Node * gate_node = target.region->region_fvm_node(target.points[i].node);
+    if( gate_semi )
+    {
+      lg.push_back(levels(dynamic_cast<const SemiconductorSimulationRegion *>(target.region), gate_node, x, layout, flow.cols));
+      const NodeLevels & g = lg.back();
+      V2 += w*g.V; s2.Ec += w*g.Ec; s2.Ev += w*g.Ev; s2.Efn += w*g.Efn; s2.Efp += w*g.Efp;
+    }
+    else
+    {
+      AutoDScalar Vg;
+      unknown(target.region, gate_node, POTENTIAL, x, layout, flow.cols, Vg);
+      // the Fermi level of an ideal gate follows from the contact's work function, not from the affinity of the
+      // material it is drawn with
+      const double wf = target.bc->bc_type() == GateContact ? target.bc->scalar("workfunction") : gate_node->node_data()->affinity();
+      V2 += w*Vg;
+      s2.Efn += -w*(e*Vg + wf);
+    }
+  }
+  if( !gate_semi ) { s2.Ec = s2.Efn; s2.Ev = s2.Efn; s2.Efp = s2.Efn; }
+  s2.Eins = -e*V2 - chi;
+
+  // ---- tunneling: electrons conduction band to conduction band, holes, and electrons between the bands, 1 to 2 ----
+  AutoDScalar cc = 0.0, vv = 0.0, vc = 0.0, cv = 0.0;
+  const AutoDScalar field = (V2 - l.V)/target.t;
+  const double eps = insulator_node->node_data()->eps();
+  const double mn = OxideTunneling::NORMAL_CB, mp = 0.29;
+  const AutoDScalar F1 = eps/node->node_data()->eps()*field;
+  if( l.quantum_n ) s1.Ec += confinement(F1, mn);
+  if( l.quantum_p ) s1.Ev -= confinement(-F1, mp);
+  for(size_t i=0; i<lg.size(); ++i)
+  {
+    const double w = target.points[i].weight, r = eps/target.region->region_fvm_node(target.points[i].node)->node_data()->eps();
+    if( lg[i].quantum_n ) s2.Ec += w*confinement(-r*field, mn);
+    if( lg[i].quantum_p ) s2.Ev -= w*confinement(r*field, mp);
+  }
+  if( model.DIRTunneling )
+  {
+    const AutoDScalar kT = kb*l.T;
+    const OxideTunneling::Insulator ins = {insulator_node->node_data()->Eg(), band->TunnelingMass(l.T.getValue()), target.t,
+                                           band->CBET_Alpha(), band->VBHT_Alpha(), band->VBET_Alpha()};
+    if( ins.alpha_cb > 0 ) cc = OxideTunneling::same_band(s1, s2, kT, ins, false);
+    if( ins.alpha_vb > 0 ) vv = OxideTunneling::same_band(s1, s2, kT, ins, true);
+    if( ins.alpha_ve > 0 )
+    {
+      vc = OxideTunneling::valence_to_conduction(s1, s2, kT, ins);
+      cv = -OxideTunneling::valence_to_conduction(s2, s1, kT, ins);
+    }
+  }
+  else if( model.FNTunneling )       // contained in the direct tunneling
+  {
+    const double E = field.getValue(), a = std::fabs(E), h = 1e-5*std::max(a, 1e4*V/cm), sg = E < 0 ? -1.0 : 1.0;
+    const double dJ = (band->J_FN_Tunneling(a + h, 1.0) - band->J_FN_Tunneling(std::max(a - h, 0.0), 1.0))/(h + std::min(a, h));
+    cc = OxideTunneling::chain(sg*band->J_FN_Tunneling(a, 1.0), dJ, field);
+  }
+  flow.J_CBET = cc.getValue();
+  flow.J_VBHT = vv.getValue();
+  flow.J_VBET = (vc + cv).getValue();
+
+  // the area of the interface alone
+  double area = 0.0;
+  for(FVM_Node::fvm_ghost_node_iterator it=node->ghost_node_begin(); it!=node->ghost_node_end(); ++it)
+    if( it->first == insulator_node ) area += it->second.second;
+  if( area <= 0.0 ) area = std::fabs(node->outside_boundary_surface_area());
+
+  GateFlow::Value N1((-area)*(cc + cv)), P1(area*(vc - vv)), N2(area*(cc + vc)), P2(area*(vv - cv));
+  const GateFlow::Value n1(l.n), p1(l.p), T1(1.5*kb*l.T), Tn1(1.5*kb*l.Tn), Tp1(1.5*kb*l.Tp), F(field);
+
+  // ---- hot carriers of the channel ----
+  if( model.HotCarrierInjection )
+  {
+    // the field that heats the carriers is the gradient of their quasi-Fermi level along the interface. The gradient
+    // of the potential also holds the built-in field of the junctions, which heats nothing
+    const std::vector< VectorValue<Real> > & g = node->gradient();
+    const VectorValue<Real> & norm = node->norm();
+    const GateFlow::Value Q1[2] = {GateFlow::Value(l.Efn), GateFlow::Value(l.Efp)};
+    std::vector< VectorValue<Real> > gt;
+    std::vector<GateFlow::Value> Q[2];
+    std::vector<GateFlow::Column> cols;
+    unsigned int k = 0;
+    for(FVM_Node::fvm_neighbor_node_iterator nb=node->neighbor_node_begin(); nb!=node->neighbor_node_end(); ++nb, ++k)
+    {
+      cols.clear();
+      adtl::AutoDScalar::numdir = derivative ? n_unknowns(semi, layout) : 0;
+      const NodeLevels q = levels(semi, nb->first, x, layout, cols);
+      gt.push_back(g[k] - (g[k]*norm)*norm);
+      for(int c=0; c<2; ++c)
+      {
+        GateFlow::Value v(c ? q.Efp : q.Efn);
+        if( derivative ) v.d.insert(v.d.begin(), flow.cols.size(), 0.0);
+        Q[c].push_back(v);
+      }
+      if( derivative ) flow.cols.insert(flow.cols.end(), cols.begin(), cols.end());
+    }
+    for(int c=0; c<2; ++c)
+    {
+      VectorValue<Real> grad;
+      for(size_t m=0; m<gt.size(); ++m) grad += gt[m]*((Q[c][m].v - Q1[c].v)/e);
+      const double Eeff = grad.size(), E = F.v;
+      const double j = lucky(semi, node->node_data(), band, chi, target.t, E, Eeff, c==1);
+      if( !(j > 0.0) ) continue;
+      GateFlow::Value J(j);
+      if( derivative )
+      {
+        const double hE = 1e-5*std::max(std::fabs(E), 1e4*V/cm), hF = 1e-5*Eeff;
+        const double dE = (lucky(semi, node->node_data(), band, chi, target.t, E+hE, Eeff, c==1)
+                         - lucky(semi, node->node_data(), band, chi, target.t, E-hE, Eeff, c==1))/(2*hE);
+        const double dF = (lucky(semi, node->node_data(), band, chi, target.t, E, Eeff+hF, c==1)
+                         - lucky(semi, node->node_data(), band, chi, target.t, E, Eeff-hF, c==1))/(2*hF);
+        J = J + (F + GateFlow::Value(-E))*dE;
+        for(size_t m=0; m<gt.size(); ++m)
+          J = J + (Q[c][m] + Q1[c]*(-1.0) + GateFlow::Value(Q1[c].v - Q[c][m].v))*(dF*(grad*gt[m])/(Eeff*e));
+      }
+      J = J*(c ? p1 : n1)*area;
+      if( c ) { P1 = P1 + J*(-1.0); P2 = P2 + J; }
+      else    { N1 = N1 + J*(-1.0); N2 = N2 + J; }
+    }
+  }
+
+  // ---- rows ----
+  // a carrier takes the energy of its own gas along and arrives with that of the lattice
+  flow.add(semi, node, variable_offset(semi, ELECTRON, layout), N1);
+  flow.add(semi, node, variable_offset(semi, HOLE, layout), P1);
+  flow.add(semi, node, variable_offset(semi, E_TEMP, layout), N1*(N1.v < 0 ? Tn1 : T1));
+  flow.add(semi, node, variable_offset(semi, H_TEMP, layout), P1*(P1.v < 0 ? Tp1 : T1));
+
+  const GateFlow::Value I = (N2 + P2*(-1.0))*this->z_width();       // from the electrode into the device
+  if( target.bc->bc_type() == GateContact || target.bc->bc_type() == ChargedContact )
+  {
+    flow.electrodes.push_back(std::make_pair(target.bc, I));
     return;
+  }
+  for(size_t i=0; i<target.points.size(); ++i)
+  {
+    const GateTarget::GatePoint & p = target.points[i];
+    if( p.electrode )                 // its equations are those of a contact
+    {
+      flow.electrodes.push_back(std::make_pair(p.electrode, I*p.weight));
+      continue;
+    }
+    const FVM_Node * gate_node = target.region->region_fvm_node(p.node);
+    if( gate_semi )
+    {
+      adtl::AutoDScalar::numdir = derivative ? n : 0;
+      const GateFlow::Value T2(1.5*kb*lg[i].T), Tn2(1.5*kb*lg[i].Tn), Tp2(1.5*kb*lg[i].Tp);
+      flow.add(target.region, gate_node, variable_offset(target.region, ELECTRON, layout), N2*p.weight);
+      flow.add(target.region, gate_node, variable_offset(target.region, HOLE, layout), P2*p.weight);
+      flow.add(target.region, gate_node, variable_offset(target.region, E_TEMP, layout), N2*(N2.v < 0 ? Tn2 : T2)*p.weight);
+      flow.add(target.region, gate_node, variable_offset(target.region, H_TEMP, layout), P2*(P2.v < 0 ? Tp2 : T2)*p.weight);
+    }
+    else
+      flow.add(target.region, gate_node, variable_offset(target.region, POTENTIAL, layout), (P2 + N2*(-1.0))*p.weight);
+  }
+}
 
 
-  I_to_BC_Prev.clear();
+void GateFlow::add(const SimulationRegion * region, const FVM_Node * node, unsigned int offset, const Value & f)
+{
+  if( offset == invalid_uint ) return;
+  Row row = {region, node, offset, f};
+  rows.push_back(row);
+}
+
+
+/*---------------------------------------------------------------------
+ * the reported gate current; without Tunneling.SelfConsistent the only place where it appears
+ */
+void InsulatorSemiconductorInterfaceBC::_gate_current(GateFlow::Layout layout)
+{
+  AdvancedModel model;
+  if( !_gate_current_on(model) ) return;
+
+  const InsulatorSimulationRegion * insulator = dynamic_cast<const InsulatorSimulationRegion *>(bc_regions().second);
+  if( model.DIRTunneling && !_gate_warned && insulator->material()->band->CBET_Alpha() <= 0.0 && _gate_target_total > 0 )
+  {
+    MESSAGE<<"Warning: Dir.Tunneling: no tunneling data for the insulator of "<<label()<<", its current is zero."<<std::endl; RECORD();
+    _gate_warned = true;
+  }
+
+  BoundaryConditionCollector * bcs = system().get_bcs();
+  if( !_gate_warned && _gate_target_total == 0 )
+  {
+    // an interface below a spacer has no gate; a device without any deserves a word
+    bool any = false;
+    for(unsigned int n=0; n<bcs->n_bcs(); ++n)
+    {
+      InsulatorSemiconductorInterfaceBC * bc = dynamic_cast<InsulatorSemiconductorInterfaceBC *>(bcs->get_bc(n));
+      if( bc ) any = any || bc->_gate_target_total > 0 || bc->_gate_warned;
+    }
+    if( !any )
+    {
+      MESSAGE<<"Warning: no gate current: no gate within 30 nm of the semiconductor through a single insulator."<<std::endl; RECORD();
+    }
+    _gate_warned = true;
+  }
+
   I_to_BC_Prev = I_to_BC;
   I_to_BC.clear();
 
-  // for 2D mesh, z_width() is the device dimension in Z direction; for 3D mesh, z_width() is 1.0
-  PetscScalar current_scale = this->z_width();
-  PetscScalar I=0.0;
+  std::vector<PetscScalar> I_electrode(bcs->n_bcs(), 0.0), J(4, 0.0);
+  std::map<const BoundaryCondition *, unsigned int> index;
+  for(unsigned int n=0; n<bcs->n_bcs(); ++n) index[bcs->get_bc(n)] = n;
 
-  // statistic current density
-  std::vector<PetscScalar> J_CBET_Buffer;
-  std::vector<PetscScalar> J_VBHT_Buffer;
-  std::vector<PetscScalar> J_VBET_Buffer;
-
-  std::multimap<const Node *, NearestPoint>::const_iterator node_it = _node_nearest_point_map.begin();
-  for(; node_it != _node_nearest_point_map.end(); ++node_it)
+  GateFlow flow;
+  unsigned int lost = 0;
+  for(size_t k=0; k<_gate_target.size(); ++k)
   {
-    // injection end
-    SimulationRegion * region = node_it->second.region;
-    BoundaryCondition * bc = node_it->second.bc;
-    const Elem * bc_elem = node_it->second.elem;
-    const unsigned int bc_elem_face_index = node_it->second.side;
-    const Point & point_injection = node_it->second.p;
-
-    AutoPtr<Elem> bc_elem_face = bc_elem->build_side(bc_elem_face_index, false);
-    std::vector<PetscScalar> psi_elem;
-    std::vector<PetscScalar> Ec_elem;
-    std::vector<PetscScalar> Ev_elem;
-    std::vector<PetscScalar> qfn_elem;
-    std::vector<PetscScalar> qfp_elem;
-    for(unsigned int n=0; n<bc_elem_face->n_nodes(); ++n)
-    {
-      const Node * node = bc_elem_face->get_node(n); assert(node->on_local());
-      const FVM_Node * fvm_node = region->region_fvm_node(node);
-      assert(fvm_node->on_local());
-      psi_elem.push_back(fvm_node->node_data()->psi());
-      Ec_elem.push_back(fvm_node->node_data()->Ec());
-      Ev_elem.push_back(fvm_node->node_data()->Ev());
-      qfn_elem.push_back(fvm_node->node_data()->qFn());
-      qfp_elem.push_back(fvm_node->node_data()->qFp());
-    }
-    PetscScalar V_gate = bc_elem_face->interpolation(psi_elem, point_injection);
-    PetscScalar Ec_gate = bc_elem_face->interpolation(Ec_elem, point_injection);
-    PetscScalar Ev_gate = bc_elem_face->interpolation(Ev_elem, point_injection);
-    PetscScalar Efn_gate = bc_elem_face->interpolation(qfn_elem, point_injection);
-    PetscScalar Efp_gate = bc_elem_face->interpolation(qfp_elem, point_injection);
-    // the levels of an ideal gate follow from the contact's work function, not from the affinity of the material it is
-    // drawn with: with 4.17 eV on poly (4.25 eV) both sides of the oxide were 0.08 eV apart at zero bias (2026-12-31)
-    if(bc->bc_type() == GateContact)
-      Ec_gate = Ev_gate = Efn_gate = Efp_gate = -e*(V_gate + bc->scalar("workfunction"));
-    // Ec/Ev is meaning less for metal
-    /*
-    if(region->type() == MetalRegion ||  region->type() == ElectrodeRegion )
-    {
-      Ec_gate = Efn_gate - 5.0;
-      Ev_gate = Efp_gate + 5.0;
-    }
-    */
-
-    // fvm_node at semiconductor side
-    const FVM_Node * semiconductor_node = get_region_fvm_node(node_it->first, semiconductor_region);    assert(semiconductor_node);
-    assert(semiconductor_node->on_processor());
-
-    PetscScalar T_semi = semiconductor_node->node_data()->T();
-    PetscScalar Eg_semi = semiconductor_node->node_data()->Eg();
-    PetscScalar V_semi = semiconductor_node->node_data()->psi();
-    PetscScalar n_semi = semiconductor_node->node_data()->n();
-    PetscScalar p_semi = semiconductor_node->node_data()->p();
-    // the band edges that belong to n, p and the quasi-Fermi levels (2026-12-31): with the quantum potential or the
-    // van Dort shift; with the plain edges direct tunneling gave a current with every contact at 0 V
-    const bool dg_solver = SolverSpecify::Solver == SolverSpecify::DENSITY_GRADIENT;
-    PetscScalar Ec_semi = dg_solver && semiconductor_region->advanced_model().QNEnabled ? semiconductor_node->node_data()->Eqc()
-                          : semiconductor_node->node_data()->Ec() + semiconductor_node->node_data()->dEcStrain();
-    PetscScalar Ev_semi = dg_solver && semiconductor_region->advanced_model().QPEnabled ? semiconductor_node->node_data()->Eqv()
-                          : semiconductor_node->node_data()->Ev() + semiconductor_node->node_data()->dEvStrain();
-    PetscScalar Affinity_semi = semiconductor_node->node_data()->affinity();
-    PetscScalar Efn_semi = semiconductor_node->node_data()->qFn();
-    PetscScalar Efp_semi = semiconductor_node->node_data()->qFp();
-    PetscScalar me_semi = semiconductor_region->material()->band->EffecElecMass(T_semi);
-    PetscScalar mh_semi = semiconductor_region->material()->band->EffecHoleMass(T_semi);
-
-    // barraier (of conduction band)
-    const FVM_Node * insulator_node = get_region_fvm_node(node_it->first, insulator_region);    assert(insulator_node);
-    assert(insulator_node->on_processor());
-    PetscScalar Affinity_ins = insulator_node->node_data()->affinity();
-    PetscScalar Eg_ins = insulator_node->node_data()->Eg();
-    PetscScalar Bc_semi = -e*V_semi - Affinity_ins;
-    PetscScalar Bc_gate = -e*V_gate - Affinity_ins;
-    PetscScalar Bv_semi = -e*V_semi - Affinity_ins - Eg_ins;
-    PetscScalar Bv_gate = -e*V_gate - Affinity_ins - Eg_ins;
-
-    // the electrical field in insulator
-    double t = (*(semiconductor_node->root_node())-point_injection).size();
-    PetscScalar E_insulator = (V_gate - V_semi)/t;
-
-    PetscScalar I_DIR = 0.0;
-    if( semiconductor_region->advanced_model().DIRTunneling )
-    {
-      PetscScalar J_CBET = insulator_region->material()->band->J_CBET_Tunneling(me_semi, T_semi, Efn_semi, Efn_gate, Ec_semi, Ec_gate, Bc_semi, Bc_gate, t);
-      PetscScalar J_VBHT = insulator_region->material()->band->J_VBHT_Tunneling(mh_semi, T_semi, Efp_semi, Efp_gate, Ev_semi, Ev_gate, Bv_semi, Bv_gate, t);
-      PetscScalar J_VBET = insulator_region->material()->band->J_VBET_Tunneling(0.5*(me_semi+mh_semi), T_semi, Efn_semi, Efn_gate, Ec_semi, Ec_gate, Ev_semi, Ev_gate, Bc_semi, Bc_gate, t);
-      I_DIR = (J_VBHT-J_CBET-J_VBET)*semiconductor_node->outside_boundary_surface_area()*current_scale;
-
-      J_CBET_Buffer.push_back(J_CBET);
-      J_VBHT_Buffer.push_back(J_VBHT);
-      J_VBET_Buffer.push_back(J_VBET);
-    }
-
-
-    PetscScalar I_FN = 0.0;
-    if( semiconductor_region->advanced_model().FNTunneling )
-    {
-      if(E_insulator > 0 ) //from semiconductor to gate
-      {
-        PetscScalar J_FN = insulator_region->material()->band->J_FN_Tunneling(E_insulator, 1.0);
-        I_FN = -J_FN*semiconductor_node->outside_boundary_surface_area()*current_scale;
-        //std::cout<<"FN " << J_FN/(A/cm/cm) << std::endl;
-      }
-      else
-      {
-        PetscScalar J_FN = insulator_region->material()->band->J_FN_Tunneling(-E_insulator, 1.0);
-        I_FN = J_FN*semiconductor_node->outside_boundary_surface_area()*current_scale;
-        //std::cout<<"FN " << J_FN/(A/cm/cm) << std::endl;
-      }
-    }
-
-
-    PetscScalar In = 0.0, Ip=0.0;
-    if( semiconductor_region->advanced_model().HotCarrierInjection )
-    {
-      const VectorValue<Real> & _norm = semiconductor_node->norm(); // norm to insulator interface
-      // stupid code... we can not dot point with VectorValue<PetscScalar> yet.
-      VectorValue<PetscScalar> norm(_norm(0), _norm(1), _norm(2));
-      // the field that heats the carriers is the gradient of their quasi-Fermi level along the interface. The gradient
-      // of the potential also holds the built-in field of the source and drain junctions, which heats nothing (2026-12-31)
-      VectorValue<PetscScalar> En = semiconductor_node->gradient(QFN, false)/e;
-      VectorValue<PetscScalar> Ep = semiconductor_node->gradient(QFP, false)/e;
-
-      PetscScalar   E_eff_n = (En - (En*norm)*norm).size();
-      PetscScalar   E_eff_p = (Ep - (Ep*norm)*norm).size();
-
-      PetscScalar phi_barrier_n = insulator_region->material()->band->HCI_Barrier_n(Affinity_semi, Eg_semi, Affinity_ins, t, E_insulator);
-      PetscScalar phi_barrier_p = insulator_region->material()->band->HCI_Barrier_p(Affinity_semi, Eg_semi, Affinity_ins, t, E_insulator);
-
-      // possibility in insulator
-      PetscScalar P_insulator_n = insulator_region->material()->band->HCI_Probability_Insulator_n( t, E_insulator);
-      PetscScalar P_insulator_p = insulator_region->material()->band->HCI_Probability_Insulator_p( t, E_insulator );
-
-      PetscScalar Jn_HCI = n_semi*P_insulator_n*semiconductor_region->material()->band->HCI_Integral_Fiegna_n(phi_barrier_n, E_eff_n);
-      PetscScalar Jp_HCI = p_semi*P_insulator_p*semiconductor_region->material()->band->HCI_Integral_Fiegna_p(phi_barrier_p, E_eff_p);
-
-      In = Jn_HCI*semiconductor_node->outside_boundary_surface_area()*current_scale;
-      Ip = Jp_HCI*semiconductor_node->outside_boundary_surface_area()*current_scale;
-    }
-
-    switch ( bc->bc_type() )
-    {
-      case  ChargedContact :
-      {
-        I_to_BC[bc->label()] += Ip - In + I_FN + I_DIR;
-        break;
-      }
-
-      case GateContact     :
-      {
-        // gate current, positive direction: flow into gate electrode
-        bc->ext_circuit()->current() += -(Ip - In + I_FN + I_DIR);
-        break;
-      }
-    }
-
-    I += -(Ip - In + I_FN + I_DIR);
+    _gate_flow(_gate_target[k], model, NULL, layout, false, flow);
+    for(size_t i=0; i<flow.electrodes.size(); ++i) I_electrode[index[flow.electrodes[i].first]] += flow.electrodes[i].second.v;
+    if( !model.TunnelingSelfConsistently && _gate_target[k].bc->bc_type() != GateContact && _gate_target[k].bc->bc_type() != ChargedContact ) lost++;
+    J[0] += flow.J_CBET; J[1] += flow.J_VBHT; J[2] += flow.J_VBET; J[3] += 1.0;
   }
+  Parallel::sum(lost);
+  if( lost )
+  {
+    MESSAGE<<"ERROR: the gate opposite to "<<label()<<" is solved as polysilicon or as a resistive metal: its tunneling and hot "
+           <<"carrier current needs MODEL ... Tunneling.SelfConsistent=true."<<std::endl; RECORD();
+    genius_error();
+  }
+  Parallel::sum(I_electrode);
+  Parallel::sum(J);
 
-
-  // sync current/ charge
-
-  this->current() = I;
-  Parallel::sum(this->current());
-
-  BoundaryConditionCollector * bcs = system().get_bcs();
+  // positive: from the electrode into the device
+  this->current() = 0.0;
   for(unsigned int n=0; n<bcs->n_bcs(); ++n)
   {
     BoundaryCondition * bc = bcs->get_bc(n);
-    if( bc->bc_type() == ChargedContact)
+    this->current() += I_electrode[n];
+    if( bc->bc_type() == ChargedContact )
     {
-      PetscScalar Ic = 0;
-      if(I_to_BC.find(bc->label())!=I_to_BC.end())
-        Ic = I_to_BC.find(bc->label())->second;
-      Parallel::sum(Ic);
-
-      if(SolverSpecify::TimeDependent == true)
-      {
-        PetscScalar Ic_Prev = 0;
-        if(I_to_BC_Prev.find(bc->label())!=I_to_BC_Prev.end())
-          Ic_Prev = I_to_BC_Prev.find(bc->label())->second;
-        Parallel::sum(Ic_Prev);
-
-        BoundaryCondition * charge_integral_bc = bc->inter_connect_hub();
-        charge_integral_bc->scalar("qf") += 0.5*(Ic_Prev+Ic)*SolverSpecify::dt;
-      }
-
+      const PetscScalar Ic = -I_electrode[n];
+      I_to_BC[bc->label()] = Ic;
+      if( SolverSpecify::TimeDependent == true )
+        bc->inter_connect_hub()->scalar("qf") += 0.5*(I_to_BC_Prev[bc->label()] + Ic)*SolverSpecify::dt;
       bc->current() += Ic;
     }
+    else if( I_electrode[n] != 0.0 ) bc->ext_circuit()->add_current(I_electrode[n], model.TunnelingSelfConsistently);
   }
 
-  Parallel::allgather(J_CBET_Buffer);
-  Parallel::allgather(J_VBHT_Buffer);
-  Parallel::allgather(J_VBET_Buffer);
-
-  if(J_CBET_Buffer.empty())
-    scalar("J_CBET") = 0.0;
-  else
-    scalar("J_CBET") = std::accumulate(J_CBET_Buffer.begin(), J_CBET_Buffer.end(), 0.0)/(J_CBET_Buffer.size());
-
-  if(J_VBHT_Buffer.empty())
-    scalar("J_VBHT") = 0.0;
-  else
-    scalar("J_VBHT") = std::accumulate(J_VBHT_Buffer.begin(), J_VBHT_Buffer.end(), 0.0)/(J_VBHT_Buffer.size());
-
-  if(J_VBET_Buffer.empty())
-    scalar("J_VBET") = 0.0;
-  else
-    scalar("J_VBET") = std::accumulate(J_VBET_Buffer.begin(), J_VBET_Buffer.end(), 0.0)/(J_VBET_Buffer.size());
+  scalar("J_CBET") = J[3] > 0 ? J[0]/J[3] : 0.0;
+  scalar("J_VBHT") = J[3] > 0 ? J[1]/J[3] : 0.0;
+  scalar("J_VBET") = J[3] > 0 ? J[2]/J[3] : 0.0;
 
 #if defined(HAVE_FENV_H) && defined(DEBUG)
   genius_assert( !fetestexcept(FE_INVALID) );
 #endif
-
 }
-
-
 
 
 void InsulatorSemiconductorInterfaceBC::DDM_extra_dofs(std::map<FVM_Node *, std::pair<unsigned int, unsigned int> >& dofs) const
 {
-  const SimulationRegion * _r1 = bc_regions().first;
-  const SimulationRegion * _r2 = bc_regions().second;
-
-  const SemiconductorSimulationRegion * semiconductor_region = dynamic_cast<const SemiconductorSimulationRegion *> ( _r1 );
-  const InsulatorSimulationRegion * insulator_region = dynamic_cast<const InsulatorSimulationRegion *> ( _r2 );
-
-  std::multimap<const Node *, NearestPoint>::const_iterator node_it = _node_nearest_point_map.begin();
-  for(; node_it != _node_nearest_point_map.end(); ++node_it)
+  for(size_t k=0; k<_gate_target.size(); ++k)
   {
-    // injection begin
-    FVM_Node * semiconductor_node = get_region_fvm_node(node_it->first, semiconductor_region);
-
-    // injection end
-    SimulationRegion * region = node_it->second.region;
-    BoundaryCondition * bc = node_it->second.bc;
-    const Elem * bc_elem = node_it->second.elem;
-    const unsigned int bc_elem_face_index = node_it->second.side;
-    const unsigned int nv = region->type() == SemiconductorRegion ? 3 : 1;
-
-    AutoPtr<Elem> bc_elem_face = bc_elem->build_side(bc_elem_face_index, false);
-    for(unsigned int n=0; n<bc_elem_face->n_nodes(); ++n)
+    const GateTarget & target = _gate_target[k];
+    FVM_Node * node = get_region_fvm_node(target.node, bc_regions().first);
+    const unsigned int nv = target.region->type() == SemiconductorRegion ? 3 : 1;
+    for(size_t i=0; i<target.points.size(); ++i)
     {
-      Node * node = bc_elem_face->get_node(n); assert(node->on_local());
-      FVM_Node * fvm_node = region->region_fvm_node(node);
-      if(fvm_node->on_processor())
-        dofs[semiconductor_node].first += nv;
-      else
-        dofs[semiconductor_node].second += nv;
-
-      dofs[fvm_node].first += 3;
+      FVM_Node * gate_node = target.region->region_fvm_node(target.points[i].node);
+      if( gate_node->on_processor() ) dofs[node].first += nv;
+      else                            dofs[node].second += nv;
+      dofs[gate_node].first += 3;
     }
   }
 }
 
 
-
-#define __F_SELF_CONSISTANCE__
-
-void InsulatorSemiconductorInterfaceBC::_gate_current_function(PetscScalar * x, Vec f, InsertMode &add_value_flag)
+/// factor of an electrode's current in the equation of that electrode
+static PetscScalar electrode_factor(BoundaryCondition * bc)
 {
-  const SimulationRegion * _r1 = bc_regions().first;
-  const SimulationRegion * _r2 = bc_regions().second;
+  return bc->is_inter_connect_bc() ? bc->ext_circuit()->inter_connect_resistance() : bc->ext_circuit()->mna_scaling(SolverSpecify::dt);
+}
 
-  const SemiconductorSimulationRegion * semiconductor_region = dynamic_cast<const SemiconductorSimulationRegion *> ( _r1 );
-  const InsulatorSimulationRegion * insulator_region = dynamic_cast<const InsulatorSimulationRegion *> ( _r2 );
 
-  if(!semiconductor_region->advanced_model().TunnelingSelfConsistently) return;
-
+/*---------------------------------------------------------------------
+ * Tunneling.SelfConsistent: the current as a term of the continuity equations of both sides and of the electrode
+ */
+void InsulatorSemiconductorInterfaceBC::_gate_current_function(PetscScalar * x, Vec f, InsertMode & add_value_flag, GateFlow::Layout layout)
+{
+  AdvancedModel model;
+  if( !_gate_current_on(model) || !model.TunnelingSelfConsistently ) return;
 
   if( (add_value_flag != ADD_VALUES) && (add_value_flag != NOT_SET_VALUES) )
   {
@@ -351,353 +565,191 @@ void InsulatorSemiconductorInterfaceBC::_gate_current_function(PetscScalar * x, 
     VecAssemblyEnd(f);
   }
 
-
-  // statistic current density
-  std::vector<PetscScalar> J_CBET_Buffer;
-  std::vector<PetscScalar> J_VBHT_Buffer;
-  std::vector<PetscScalar> J_VBET_Buffer;
-
-  std::multimap<const Node *, NearestPoint>::const_iterator node_it = _node_nearest_point_map.begin();
-  for(; node_it != _node_nearest_point_map.end(); ++node_it)
+  GateFlow flow;
+  for(size_t k=0; k<_gate_target.size(); ++k)
   {
-    // injection end
-    SimulationRegion * region = node_it->second.region;
-    BoundaryCondition * bc = node_it->second.bc;
-    const Elem * bc_elem = node_it->second.elem;
-    const unsigned int bc_elem_face_index = node_it->second.side;
-    const Point & point_injection = node_it->second.p;
-    AutoPtr<Elem> bc_elem_face = bc_elem->build_side(bc_elem_face_index, false);
-
-    std::vector<PetscScalar> psi_elem;
-    std::vector<PetscScalar> Ec_elem;
-    std::vector<PetscScalar> Ev_elem;
-    std::vector<PetscScalar> qfn_elem;
-    std::vector<PetscScalar> qfp_elem;
-    for(unsigned int v=0; v<bc_elem_face->n_nodes(); ++v)
-    {
-      const Node * node = bc_elem_face->get_node(v); assert(node->on_local());
-      const FVM_Node * fvm_node = region->region_fvm_node(node);
-      const FVM_NodeData * node_data = fvm_node->node_data();
-
-      const unsigned int local_offset = fvm_node->local_offset();
-      if(region->type() == SemiconductorRegion)
-      {
-        PetscScalar V = x[local_offset+0];
-#ifdef __F_SELF_CONSISTANCE__
-        PetscScalar n = x[local_offset+1];
-        PetscScalar p = x[local_offset+2];
-#else
-        PetscScalar n = node_data->n();//x[local_offset+1];
-        PetscScalar p = node_data->p();//x[local_offset+2];
-#endif
-        psi_elem.push_back(V);
-        Ec_elem.push_back(-(e*V + node_data->affinity()) );
-        Ev_elem.push_back(-(e*V + node_data->affinity() + node_data->Eg() ));
-        qfn_elem.push_back(-(e*V + node_data->affinity()) + log(fabs(n/node_data->Nc()))*kb*node_data->T());
-        qfp_elem.push_back(-(e*V + node_data->affinity() + node_data->Eg()) - log(fabs(p/node_data->Nv()))*kb*node_data->T());
-      }
-      else
-      {
-        PetscScalar V = x[local_offset];
-
-        psi_elem.push_back(V);
-        Ec_elem.push_back(-(e*V + node_data->affinity()) );
-        Ev_elem.push_back(-(e*V + node_data->affinity()) );
-        qfn_elem.push_back(-(e*V + node_data->affinity()) );
-        qfp_elem.push_back(-(e*V + node_data->affinity()) );
-      }
-    }
-    PetscScalar V_gate = bc_elem_face->interpolation(psi_elem, point_injection);
-    PetscScalar Ec_gate = bc_elem_face->interpolation(Ec_elem, point_injection);
-    PetscScalar Ev_gate = bc_elem_face->interpolation(Ev_elem, point_injection);
-    PetscScalar Efn_gate = bc_elem_face->interpolation(qfn_elem, point_injection);
-    PetscScalar Efp_gate = bc_elem_face->interpolation(qfp_elem, point_injection);
-
-    // fvm_node at semiconductor side
-    const FVM_Node * semiconductor_node = get_region_fvm_node(node_it->first, semiconductor_region);    assert(semiconductor_node);
-    assert(semiconductor_node->on_processor());
-    const unsigned int local_offset = semiconductor_node->local_offset();
-    const unsigned int global_offset = semiconductor_node->global_offset();
-
-    PetscScalar T_semi = semiconductor_node->node_data()->T();
-    PetscScalar Eg_semi = semiconductor_node->node_data()->Eg();
-    PetscScalar V_semi = x[local_offset+0];
-#ifdef __F_SELF_CONSISTANCE__
-    PetscScalar n_semi = x[local_offset+1];
-    PetscScalar p_semi = x[local_offset+2];
-#else
-    PetscScalar n_semi = semiconductor_node->node_data()->n();//x[local_offset+1];
-    PetscScalar p_semi = semiconductor_node->node_data()->p();//x[local_offset+2];
-#endif
-    PetscScalar Affinity_semi = semiconductor_node->node_data()->affinity();
-    PetscScalar Ec_semi = -(e*V_semi + Affinity_semi);
-    PetscScalar Ev_semi = Ec_semi - Eg_semi;
-    PetscScalar Efn_semi = -(e*V_semi + Affinity_semi) + log(fabs(n_semi/semiconductor_node->node_data()->Nc()))*kb*T_semi;
-    PetscScalar Efp_semi = -(e*V_semi + Affinity_semi + Eg_semi) - log(fabs(p_semi/semiconductor_node->node_data()->Nv()))*kb*T_semi;
-    PetscScalar me_semi = semiconductor_region->material()->band->EffecElecMass(T_semi);
-    PetscScalar mh_semi = semiconductor_region->material()->band->EffecHoleMass(T_semi);
-
-    // barraier (of conduction band)
-    const FVM_Node * insulator_node = get_region_fvm_node(node_it->first, insulator_region);    assert(insulator_node);
-    assert(insulator_node->on_processor());
-    PetscScalar Affinity_ins = insulator_node->node_data()->affinity();
-    PetscScalar Eg_ins = insulator_node->node_data()->Eg();
-    PetscScalar Bc_semi = -e*V_semi - Affinity_ins;
-    PetscScalar Bc_gate = -e*V_gate - Affinity_ins;
-    PetscScalar Bv_semi = -e*V_semi - Affinity_ins - Eg_ins;
-    PetscScalar Bv_gate = -e*V_gate - Affinity_ins - Eg_ins;
-
-    // the electrical field in insulator
-    double t = (*(semiconductor_node->root_node())-point_injection).size();
-    PetscScalar E_insulator = (V_gate - V_semi)/t;
-
-    PetscScalar In_DIR=0.0, Ip_DIR=0.0;
-    {
-      PetscScalar J_CBET = insulator_region->material()->band->J_CBET_Tunneling(me_semi, T_semi, Efn_semi, Efn_gate, Ec_semi, Ec_gate, Bc_semi, Bc_gate, t);
-      PetscScalar J_VBHT = insulator_region->material()->band->J_VBHT_Tunneling(mh_semi, T_semi, Efp_semi, Efp_gate, Ev_semi, Ev_gate, Bv_semi, Bv_gate, t);
-      PetscScalar J_VBET = insulator_region->material()->band->J_VBET_Tunneling(0.5*(me_semi+mh_semi), T_semi, Efn_semi, Efn_gate, Ec_semi, Ec_gate, Ev_semi, Ev_gate, Bc_semi, Bc_gate, t);
-
-      In_DIR = (J_CBET+J_VBET)*semiconductor_node->outside_boundary_surface_area();
-      Ip_DIR = (J_VBHT)*semiconductor_node->outside_boundary_surface_area();
-
-      J_CBET_Buffer.push_back(J_CBET);
-      J_VBHT_Buffer.push_back(J_VBHT);
-      J_VBET_Buffer.push_back(J_VBET);
-    }
-
-    //std::cout<<"In_DIR " << In_DIR << std::endl;
-    //std::cout<<"Ip_DIR " << Ip_DIR << std::endl;
-
-    VecSetValue(f, global_offset+1, -In_DIR, ADD_VALUES);
-    VecSetValue(f, global_offset+2, -Ip_DIR, ADD_VALUES);
-
-    unsigned int n_piece = bc_elem_face->n_nodes();
-    for(unsigned int v=0; v<bc_elem_face->n_nodes(); ++v)
-    {
-      const Node * node = bc_elem_face->get_node(v); assert(node->on_local());
-      const FVM_Node * fvm_node = region->region_fvm_node(node);
-
-      const unsigned int global_offset = fvm_node->global_offset();
-      if(region->type() == SemiconductorRegion)
-      {
-        VecSetValue(f, global_offset+1, In_DIR/n_piece, ADD_VALUES);
-        VecSetValue(f, global_offset+2, Ip_DIR/n_piece, ADD_VALUES);
-      }
-      else
-      {
-        // current in metal region
-        VecSetValue(f, global_offset, (Ip_DIR-In_DIR)/n_piece, ADD_VALUES);
-      }
-    }
-
+    _gate_flow(_gate_target[k], model, x, layout, false, flow);
+    for(size_t i=0; i<flow.rows.size(); ++i)
+      VecSetValue(f, flow.rows[i].node->global_offset() + flow.rows[i].offset, flow.rows[i].f.v, ADD_VALUES);
+    for(size_t i=0; i<flow.electrodes.size(); ++i)
+      if( flow.electrodes[i].first->bc_type() != ChargedContact )
+        VecSetValue(f, flow.electrodes[i].first->global_offset(), electrode_factor(flow.electrodes[i].first)*flow.electrodes[i].second.v, ADD_VALUES);
   }
-
-
-  Parallel::allgather(J_CBET_Buffer);
-  Parallel::allgather(J_VBHT_Buffer);
-  Parallel::allgather(J_VBET_Buffer);
-
-  if(J_CBET_Buffer.empty())
-    scalar("J_CBET") = 0.0;
-  else
-    scalar("J_CBET") = std::accumulate(J_CBET_Buffer.begin(), J_CBET_Buffer.end(), 0.0)/(J_CBET_Buffer.size());
-
-  if(J_VBHT_Buffer.empty())
-    scalar("J_VBHT") = 0.0;
-  else
-    scalar("J_VBHT") = std::accumulate(J_VBHT_Buffer.begin(), J_VBHT_Buffer.end(), 0.0)/(J_VBHT_Buffer.size());
-
-  if(J_VBET_Buffer.empty())
-    scalar("J_VBET") = 0.0;
-  else
-    scalar("J_VBET") = std::accumulate(J_VBET_Buffer.begin(), J_VBET_Buffer.end(), 0.0)/(J_VBET_Buffer.size());
-
-  // the last operator is ADD_VALUES
   add_value_flag = ADD_VALUES;
-
 }
 
 
-
-
-
-#define __J_SELF_CONSISTANCE__
-
-void InsulatorSemiconductorInterfaceBC::_gate_current_jacobian(PetscScalar * x, SparseMatrix<PetscScalar> *jac, InsertMode &add_value_flag)
+void InsulatorSemiconductorInterfaceBC::_gate_current_check(PetscScalar * x, const AdvancedModel & model, GateFlow::Layout layout) const
 {
-  const PetscScalar T   = T_external();
-
-  const SimulationRegion * _r1 = bc_regions().first;
-  const SimulationRegion * _r2 = bc_regions().second;
-
-  const SemiconductorSimulationRegion * semiconductor_region = dynamic_cast<const SemiconductorSimulationRegion *> ( _r1 );
-  const InsulatorSimulationRegion * insulator_region = dynamic_cast<const InsulatorSimulationRegion *> ( _r2 );
-
-  if(!semiconductor_region->advanced_model().TunnelingSelfConsistently) return;
-
-  std::multimap<const Node *, NearestPoint>::const_iterator node_it = _node_nearest_point_map.begin();
-  for(; node_it != _node_nearest_point_map.end(); ++node_it)
+  // error and size of every row; rows far below the largest one do not count
+  std::vector< std::pair<double, double> > rows;
+  GateFlow flow, side[2];
+  for(size_t k=0; k<_gate_target.size(); ++k)
   {
-    // injection end
-    SimulationRegion * region = node_it->second.region;
-    BoundaryCondition * bc = node_it->second.bc;
-    const Elem * bc_elem = node_it->second.elem;
-    const unsigned int bc_elem_face_index = node_it->second.side;
-    const Point & point_injection = node_it->second.p;
-    AutoPtr<Elem> bc_elem_face = bc_elem->build_side(bc_elem_face_index, false);
-
-    if(region->type() == SemiconductorRegion)
-      adtl::AutoDScalar::numdir = 3 + 3*bc_elem_face->n_nodes();
-    else
-      adtl::AutoDScalar::numdir = 3 + bc_elem_face->n_nodes();
-
-    std::vector<PetscInt> col_index(adtl::AutoDScalar::numdir);
-
-    std::vector<AutoDScalar> psi_elem;
-    std::vector<AutoDScalar> Ec_elem;
-    std::vector<AutoDScalar> Ev_elem;
-    std::vector<AutoDScalar> qfn_elem;
-    std::vector<AutoDScalar> qfp_elem;
-    for(unsigned int v=0; v<bc_elem_face->n_nodes(); ++v)
+    _gate_flow(_gate_target[k], model, x, layout, true, flow);
+    const size_t n_row = flow.rows.size();
+    std::vector< std::map<unsigned int, double> > analytic(n_row + flow.electrodes.size());
+    std::vector<double> norm(analytic.size(), 0.0), value(analytic.size(), 0.0);
+    std::map<unsigned int, const GateFlow::Column *> unknowns;       // a node may be in several columns
+    for(size_t i=0; i<flow.cols.size(); ++i) unknowns[flow.cols[i].node->local_offset() + flow.cols[i].offset] = &flow.cols[i];
+    for(size_t r=0; r<analytic.size(); ++r)
     {
-      const Node * node = bc_elem_face->get_node(v); assert(node->on_local());
-      const FVM_Node * fvm_node = region->region_fvm_node(node);
-      const FVM_NodeData * node_data = fvm_node->node_data();
-
-      const unsigned int local_offset = fvm_node->local_offset();
-      const unsigned int global_offset = fvm_node->global_offset();
-      if(region->type() == SemiconductorRegion)
+      const GateFlow::Value & f = r < n_row ? flow.rows[r].f : flow.electrodes[r-n_row].second;
+      value[r] = std::fabs(f.v);
+      for(size_t i=0; i<f.d.size(); ++i) analytic[r][flow.cols[i].node->local_offset() + flow.cols[i].offset] += f.d[i];
+    }
+    std::vector< std::map<unsigned int, double> > error(analytic.size());
+    for(std::map<unsigned int, const GateFlow::Column *>::const_iterator u=unknowns.begin(); u!=unknowns.end(); ++u)
+    {
+      const double x0 = x[u->first];
+      const bool energy = u->second->var == POTENTIAL || u->second->var == EQC || u->second->var == EQV;
+      const double h = energy ? 1e-5*V : 1e-4*std::max(std::fabs(x0), 1e-30);
+      for(int i=0; i<2; ++i)
       {
-        AutoDScalar V = x[local_offset+0]; V.setADValue(3 + 3*v +0, 1.0);
-#ifdef  __J_SELF_CONSISTANCE__
-        AutoDScalar n = x[local_offset+1]; n.setADValue(3 + 3*v +1, 1.0);
-        AutoDScalar p = x[local_offset+2]; p.setADValue(3 + 3*v +2, 1.0);
-#else
-        AutoDScalar n = x[local_offset+1]; //n.setADValue(3 + 3*v +1, 1.0);
-        AutoDScalar p = x[local_offset+2]; //p.setADValue(3 + 3*v +2, 1.0);
-#endif
-        col_index[3 + 3*v +0] = global_offset + 0;
-        col_index[3 + 3*v +1] = global_offset + 1;
-        col_index[3 + 3*v +2] = global_offset + 2;
-
-        psi_elem.push_back(V);
-        Ec_elem.push_back(-(e*V + node_data->affinity()) );
-        Ev_elem.push_back(-(e*V + node_data->affinity() + node_data->Eg() ));
-        qfn_elem.push_back(-(e*V + node_data->affinity()) + log(fabs(n/node_data->Nc()))*kb*node_data->T());
-        qfp_elem.push_back(-(e*V + node_data->affinity() + node_data->Eg()) - log(fabs(p/node_data->Nv()))*kb*node_data->T());
+        x[u->first] = x0 + (i ? -h : h);
+        _gate_flow(_gate_target[k], model, x, layout, false, side[i]);
       }
-      else
+      x[u->first] = x0;
+      // relative changes, so that potentials and densities count alike
+      const double scale = energy ? 0.025*V : std::fabs(x0);
+      for(size_t r=0; r<analytic.size(); ++r)
       {
-        AutoDScalar V = x[local_offset];  V.setADValue(3 + v, 1.0);
-        col_index[3 + v] = global_offset;
-
-        psi_elem.push_back(V);
-        Ec_elem.push_back(-(e*V + node_data->affinity()) );
-        Ev_elem.push_back(-(e*V + node_data->affinity()) );
-        qfn_elem.push_back(-(e*V + node_data->affinity()) );
-        qfp_elem.push_back(-(e*V + node_data->affinity()) );
+        const double fp = r < n_row ? side[0].rows[r].f.v : side[0].electrodes[r-n_row].second.v;
+        const double fm = r < n_row ? side[1].rows[r].f.v : side[1].electrodes[r-n_row].second.v;
+        const double a = analytic[r][u->first]*scale, d = (fp - fm)/(2*h)*scale;
+        norm[r] = std::max(norm[r], std::fabs(a));
+        error[r][u->first] = std::fabs(a - d);
       }
     }
-
-    AutoDScalar V_gate = bc_elem_face->interpolation(psi_elem, point_injection);
-    AutoDScalar Ec_gate = bc_elem_face->interpolation(Ec_elem, point_injection);
-    AutoDScalar Ev_gate = bc_elem_face->interpolation(Ev_elem, point_injection);
-    AutoDScalar Efn_gate = bc_elem_face->interpolation(qfn_elem, point_injection);
-    AutoDScalar Efp_gate = bc_elem_face->interpolation(qfp_elem, point_injection);
-
-
-    // fvm_node at semiconductor side
-    const FVM_Node * semiconductor_node = get_region_fvm_node(node_it->first, semiconductor_region);    assert(semiconductor_node);
-    assert(semiconductor_node->on_processor());
-    const unsigned int local_offset = semiconductor_node->local_offset();
-    const unsigned int global_offset = semiconductor_node->global_offset();
-    col_index[0] = global_offset + 0;
-    col_index[1] = global_offset + 1;
-    col_index[2] = global_offset + 2;
-
-    PetscScalar T_semi = semiconductor_node->node_data()->T();
-    PetscScalar Eg_semi = semiconductor_node->node_data()->Eg();
-    AutoDScalar V_semi = x[local_offset+0];  V_semi.setADValue(0, 1.0);
-#ifdef  __J_SELF_CONSISTANCE__
-    AutoDScalar n_semi = x[local_offset+1];  n_semi.setADValue(1, 1.0);
-    AutoDScalar p_semi = x[local_offset+2];  p_semi.setADValue(2, 1.0);
-#else
-    PetscScalar n_semi = semiconductor_node->node_data()->n();//x[local_offset+1];
-    PetscScalar p_semi = semiconductor_node->node_data()->p();//x[local_offset+2];
-#endif
-    PetscScalar Affinity_semi = semiconductor_node->node_data()->affinity();
-    AutoDScalar Ec_semi = -(e*V_semi + Affinity_semi);
-    AutoDScalar Ev_semi = Ec_semi - Eg_semi;
-    AutoDScalar Efn_semi = -(e*V_semi + Affinity_semi) + log(fabs(n_semi/semiconductor_node->node_data()->Nc()))*kb*T_semi;
-    AutoDScalar Efp_semi = -(e*V_semi + Affinity_semi + Eg_semi) - log(fabs(p_semi/semiconductor_node->node_data()->Nv()))*kb*T_semi;
-    PetscScalar me_semi = semiconductor_region->material()->band->EffecElecMass(T_semi);
-    PetscScalar mh_semi = semiconductor_region->material()->band->EffecHoleMass(T_semi);
-
-    // barraier (of conduction band)
-    const FVM_Node * insulator_node = get_region_fvm_node(node_it->first, insulator_region);    assert(insulator_node);
-    assert(insulator_node->on_processor());
-    PetscScalar Affinity_ins = insulator_node->node_data()->affinity();
-    PetscScalar Eg_ins = insulator_node->node_data()->Eg();
-    AutoDScalar Bc_semi = -e*V_semi - Affinity_ins;
-    AutoDScalar Bc_gate = -e*V_gate - Affinity_ins;
-    AutoDScalar Bv_semi = -e*V_semi - Affinity_ins - Eg_ins;
-    AutoDScalar Bv_gate = -e*V_gate - Affinity_ins - Eg_ins;
-
-
-
-    // the electrical field in insulator
-    double t = (*(semiconductor_node->root_node())-point_injection).size();
-    AutoDScalar E_insulator = (V_gate - V_semi)/t;
-
-
-    AutoDScalar In_DIR=0.0, Ip_DIR=0.0;
+    for(size_t r=0; r<analytic.size(); ++r)
     {
-      AutoDScalar J_CBET = insulator_region->material()->band->J_CBET_Tunneling(me_semi, T_semi, Efn_semi, Efn_gate, Ec_semi, Ec_gate, Bc_semi, Bc_gate, t);
-      AutoDScalar J_VBHT = insulator_region->material()->band->J_VBHT_Tunneling(mh_semi, T_semi, Efp_semi, Efp_gate, Ev_semi, Ev_gate, Bv_semi, Bv_gate, t);
-      AutoDScalar J_VBET = insulator_region->material()->band->J_VBET_Tunneling(0.5*(me_semi+mh_semi), T_semi, Efn_semi, Efn_gate, Ec_semi, Ec_gate, Ev_semi, Ev_gate, Bc_semi, Bc_gate, t);
-
-      In_DIR = (J_CBET+J_VBET)*semiconductor_node->outside_boundary_surface_area();
-      Ip_DIR = (J_VBHT)*semiconductor_node->outside_boundary_surface_area();
+      double err = 0.0;
+      for(std::map<unsigned int, double>::const_iterator it=error[r].begin(); it!=error[r].end(); ++it) err = std::max(err, it->second);
+      rows.push_back(std::make_pair(err, std::max(norm[r], value[r])));
     }
+  }
+  double worst = 0.0, largest = 0.0;
+  for(size_t r=0; r<rows.size(); ++r) largest = std::max(largest, rows[r].second);
+  Parallel::max(largest);
+  for(size_t r=0; r<rows.size() && largest>0; ++r) worst = std::max(worst, rows[r].first/std::max(rows[r].second, 1e-9*largest));
+  Parallel::max(worst);
+  MESSAGE<<"gate current of "<<label()<<": worst derivative error "<<worst<<std::endl; RECORD();
+}
 
-    //std::cout<<"In_DIR " << In_DIR << std::endl;
-    //std::cout<<"Ip_DIR " << Ip_DIR << std::endl;
 
-    PetscInt fn_index = global_offset + 1;
-    jac->add_row(fn_index, adtl::AutoDScalar::numdir, &col_index[0], (-In_DIR).getADValue());
+void InsulatorSemiconductorInterfaceBC::_gate_current_jacobian(PetscScalar * x, SparseMatrix<PetscScalar> * jac, InsertMode & add_value_flag, GateFlow::Layout layout)
+{
+  AdvancedModel model;
+  if( !_gate_current_on(model) || !model.TunnelingSelfConsistently ) return;
 
-    PetscInt fp_index = global_offset + 2;
-    jac->add_row(fp_index, adtl::AutoDScalar::numdir, &col_index[0], (-Ip_DIR).getADValue());
+  // GENIUS_GATE_CURRENT=check: every derivative against a central difference (tests)
+  const char * env = getenv("GENIUS_GATE_CURRENT");
+  if( env && std::string(env) == "check" ) _gate_current_check(x, model, layout);
 
-    unsigned int n_piece = bc_elem_face->n_nodes();
-    for(unsigned int v=0; v<bc_elem_face->n_nodes(); ++v)
+  GateFlow flow;
+  std::vector<PetscInt> cols;
+  for(size_t k=0; k<_gate_target.size(); ++k)
+  {
+    _gate_flow(_gate_target[k], model, x, layout, true, flow);
+    cols.clear();
+    for(size_t i=0; i<flow.cols.size(); ++i) cols.push_back(flow.cols[i].node->global_offset() + flow.cols[i].offset);
+    // every entry, also zeros: the pattern of the matrix must not change with the bias
+    for(size_t i=0; i<flow.rows.size(); ++i)
     {
-      const Node * node = bc_elem_face->get_node(v); assert(node->on_local());
-      const FVM_Node * fvm_node = region->region_fvm_node(node);
-
-      const unsigned int global_offset = fvm_node->global_offset();
-      if(region->type() == SemiconductorRegion)
-      {
-        PetscInt fn_index = global_offset + 1;
-        jac->add_row(fn_index, adtl::AutoDScalar::numdir, &col_index[0], (In_DIR/n_piece).getADValue());
-
-        PetscInt fp_index = global_offset + 2;
-        jac->add_row(fp_index, adtl::AutoDScalar::numdir, &col_index[0], (Ip_DIR/n_piece).getADValue());
-      }
-      else
-      {
-        // current in metal region
-        PetscInt f_index = global_offset;
-        AutoDScalar I = (Ip_DIR-In_DIR)/n_piece;
-        jac->add_row(f_index, adtl::AutoDScalar::numdir, &col_index[0], I.getADValue());
-      }
+      flow.rows[i].f.d.resize(cols.size(), 0.0);
+      jac->add_row(static_cast<PetscInt>(flow.rows[i].node->global_offset() + flow.rows[i].offset), static_cast<int>(cols.size()), &cols[0], &flow.rows[i].f.d[0]);
     }
+    for(size_t i=0; i<flow.electrodes.size(); ++i)
+    {
+      BoundaryCondition * bc = flow.electrodes[i].first;
+      if( bc->bc_type() == ChargedContact ) continue;
+      GateFlow::Value I = flow.electrodes[i].second*electrode_factor(bc);
+      I.d.resize(cols.size(), 0.0);
+      jac->add_row(static_cast<PetscInt>(bc->global_offset()), static_cast<int>(cols.size()), &cols[0], &I.d[0]);
+    }
+  }
+  add_value_flag = ADD_VALUES;
 
 #if defined(HAVE_FENV_H) && defined(DEBUG)
   genius_assert( !fetestexcept(FE_INVALID) );
 #endif
-
-
-  }
 }
 
+
+/*---------------------------------------------------------------------
+ * the same derivatives for the AC solver, whose unknowns are the real and then the imaginary parts of a node's variables
+ */
+void InsulatorSemiconductorInterfaceBC::gate_current_ac(const std::map<const FVM_Node *, std::map<PetscInt, double> > & shifts,
+    std::vector<GateFlow::AcTerm> & terms) const
+{
+  AdvancedModel model;
+  if( !_gate_current_on(model) || !model.TunnelingSelfConsistently ) return;
+
+  GateFlow flow, side[2];
+  for(size_t k=0; k<_gate_target.size(); ++k)
+  {
+    _gate_flow(_gate_target[k], model, NULL, GateFlow::EBM3, true, flow);
+
+    // columns: the unknowns, and through the van Dort shifts of these nodes the potentials the shifts follow
+    std::set<const FVM_Node *> nodes;
+    for(size_t i=0; i<flow.cols.size(); ++i) nodes.insert(flow.cols[i].node);
+    const size_t n_row = flow.rows.size(), n = n_row + flow.electrodes.size();
+    std::vector< std::map<std::pair<PetscInt, PetscInt>, double> > d(n);
+    for(size_t r=0; r<n; ++r)
+    {
+      const GateFlow::Value & f = r < n_row ? flow.rows[r].f : flow.electrodes[r-n_row].second;
+      for(size_t i=0; i<f.d.size(); ++i)
+      {
+        const PetscInt col = flow.cols[i].node->global_offset() + flow.cols[i].offset;
+        d[r][std::make_pair(col, col + static_cast<PetscInt>(flow.cols[i].region->ebm_n_variables()))] += f.d[i];
+      }
+    }
+    for(std::set<const FVM_Node *>::const_iterator it=nodes.begin(); it!=nodes.end(); ++it)
+    {
+      std::map<const FVM_Node *, std::map<PetscInt, double> >::const_iterator s = shifts.find(*it);
+      if( s == shifts.end() ) continue;
+      FVM_NodeData * data = const_cast<FVM_NodeData *>((*it)->node_data());
+      const double h = 1e-5*eV, Ec = data->dEcStrain(), Ev = data->dEvStrain();
+      for(int i=0; i<2; ++i)
+      {
+        data->dEcStrain() = Ec + (i ? -h : h);
+        data->dEvStrain() = Ev - (i ? -h : h);
+        _gate_flow(_gate_target[k], model, NULL, GateFlow::EBM3, false, side[i]);
+      }
+      data->dEcStrain() = Ec;
+      data->dEvStrain() = Ev;
+      for(size_t r=0; r<n; ++r)
+      {
+        const double dF = ((r < n_row ? side[0].rows[r].f.v : side[0].electrodes[r-n_row].second.v)
+                         - (r < n_row ? side[1].rows[r].f.v : side[1].electrodes[r-n_row].second.v))/(2*h/eV);
+        const PetscInt n_var = bc_regions().first->ebm_n_variables();
+        for(std::map<PetscInt, double>::const_iterator q=s->second.begin(); q!=s->second.end(); ++q)
+          d[r][std::make_pair(q->first, q->first + n_var)] += dF*q->second;
+      }
+    }
+
+    for(size_t r=0; r<n; ++r)
+    {
+      GateFlow::AcTerm t = {NULL, 0, 0, 0, 0, 0.0};
+      if( r < n_row )
+      {
+        t.row = flow.rows[r].node->global_offset() + flow.rows[r].offset;
+        t.row_im = t.row + flow.rows[r].region->ebm_n_variables();
+      }
+      else
+      {
+        t.electrode = flow.electrodes[r-n_row].first;
+        if( t.electrode->bc_type() == ChargedContact ) continue;
+        t.row = t.electrode->global_offset();
+        t.row_im = t.row + 1;
+      }
+      for(std::map<std::pair<PetscInt, PetscInt>, double>::const_iterator it=d[r].begin(); it!=d[r].end(); ++it)
+      {
+        t.col = it->first.first;
+        t.col_im = it->first.second;
+        t.d = it->second;
+        terms.push_back(t);
+      }
+    }
+  }
+}

@@ -22,135 +22,232 @@
 #include "mesh_tools.h"
 #include "boundary_info.h"
 #include "simulation_system.h"
+#include <algorithm>
+
 #include "simulation_region.h"
 #include "boundary_condition_is.h"
-#include "surface_locator_hub.h"
 #include "boundary_condition_collector.h"
+#include "boundary_info.h"
+#include "mesh_base.h"
 #include "parallel.h"
 
 
 using PhysicalUnit::nm;
 
-// find the nearset point on gate/charge boundary
+namespace
+{
+  /// a side of the gate that faces the insulator
+  struct GateFace
+  {
+    const Elem * elem;                   // which holds the side; its node pointers are those of the region
+    BoundaryCondition * bc;
+    SimulationRegion * region;           // where the potential of the gate is solved
+    std::vector<const Node *> nodes;
+    Point low, high;
+    bool operator<(const GateFace & f) const { return low(0) < f.low(0); }
+  };
+
+  /// nearest point of a side as weights of its nodes; returns the distance
+  double nearest(const GateFace & f, const Elem * side, const Point & p, std::vector<double> & w)
+  {
+    w.assign(f.nodes.size(), 0.0);
+    if( f.nodes.size() == 2 )
+    {
+      const Point a = *f.nodes[0], d = *f.nodes[1] - a;
+      const double s = std::min(std::max(((p - a)*d)/(d*d), 0.0), 1.0);
+      w[0] = 1 - s;
+      w[1] = s;
+      return (p - a - d*s).size();
+    }
+    Real dist;
+    const Point q = side->nearest_point(p, &dist);
+    double sum = 0;
+    for(size_t i=0; i<w.size(); ++i)
+    {
+      std::vector<PetscScalar> unit(w.size(), 0.0);
+      unit[i] = 1.0;
+      w[i] = std::max(side->interpolation(unit, q), 0.0);
+      sum += w[i];
+    }
+    for(size_t i=0; i<w.size(); ++i) w[i] /= sum;
+    return dist;
+  }
+
+  double box_distance(const GateFace & f, const Point & p)
+  {
+    double d = 0;
+    for(unsigned int i=0; i<3; ++i) { const double x = std::max(std::max(f.low(i) - p(i), p(i) - f.high(i)), 0.0); d += x*x; }
+    return std::sqrt(d);
+  }
+}
+
+
+/*---------------------------------------------------------------------
+ * the gate opposite to each node of this interface: the nearest side of an ideal gate (a conductor or a line of the
+ * mesh), of polysilicon, of a resistive metal or of a floating gate, through this insulator alone and within 30 nm.
+ * A conductor that touches the semiconductor is a contact of it and not a gate (2026-12-31)
+ */
 void InsulatorSemiconductorInterfaceBC::_find_nearest_points_in_gate_region()
 {
-#if 1
-  SimulationSystem  & system  = this->system();
+  const double far = 30*nm;
+  SimulationSystem & system = this->system();
   const MeshBase & mesh = system.mesh();
+  BoundaryConditionCollector * bcs = system.get_bcs();
 
-  const SimulationRegion * semiconductor_region = bc_regions().first;
+  SimulationRegion * semiconductor_region = bc_regions().first;
+  SimulationRegion * insulator_region = bc_regions().second;
   assert(semiconductor_region->type() == SemiconductorRegion);
 
-  const std::vector<const Node *> & nodes = this->nodes();
+  _gate_target.clear();
+  _gate_regions.clear();
 
-  // build the bounding box for this boundary
-  std::pair<Point, Point> boundary_bounding_box;
+  // regions in contact with the semiconductor
+  std::set<const SimulationRegion *> touching;
+  touching.insert(semiconductor_region);
+  for(unsigned int n=0; n<bcs->n_bcs(); ++n)
   {
-    Point min(1.e30,   1.e30,  1.e30);
-    Point max(-1.e30, -1.e30, -1.e30);
+    const std::pair<SimulationRegion *, SimulationRegion *> & r = bcs->get_bc(n)->bc_regions();
+    if( r.first == semiconductor_region && r.second ) touching.insert(r.second);
+    if( r.second == semiconductor_region && r.first ) touching.insert(r.first);
+  }
+  touching.erase(insulator_region);
 
-    for (unsigned int n=0; n<nodes.size(); n++)
-      for (unsigned int i=0; i<3; i++)
-      {
-        min(i) = std::min(min(i), (*nodes[n])(i));
-        max(i) = std::max(max(i), (*nodes[n])(i));
-      }
-    boundary_bounding_box = std::make_pair(min, max);
+  // the box of this interface; a processor without nodes of it has nothing to do
+  Point low(1e30, 1e30, 1e30), high(-1e30, -1e30, -1e30);
+  std::vector<const Node *> channel;
+  for(size_t n=0; n<this->nodes().size(); ++n)
+  {
+    const Node * node = this->nodes()[n];
+    if( !node->on_processor() ) continue;
+    channel.push_back(node);
+    for(unsigned int i=0; i<3; ++i) { low(i) = std::min(low(i), (*node)(i)); high(i) = std::max(high(i), (*node)(i)); }
   }
 
-  // the nearst nodes <Node *, region>, some of them may not on processor, we must set them as on local later
-  std::multimap<Node *, unsigned int> target_nodes;
-
-  // build fast surface locator
-  SurfaceLocatorHub & surface_locator = mesh.surface_locator();
-
-
-  for(unsigned int r=0; r<system.n_regions(); ++r)
+  std::vector<GateFace> faces;
+  if( !channel.empty() )
   {
-    const SimulationRegion * region = system.region(r);
-    // only consider nearset point on resistance/semiconductor region
-    if( region->type() != MetalRegion &&  region->type() != ElectrodeRegion && region->type() != SemiconductorRegion) continue;
-
-    // skip region has this bc
-    if( region == bc_regions().first || region == bc_regions().second ) continue;
-
-    // when the region type in the other side is semiconductor region, prevent duplicate search
-    if( region->type() == SemiconductorRegion && semiconductor_region->subdomain_id() > region->subdomain_id() ) continue;
-
-    const std::pair<Point, Point> & region_bounding_box = region->boundingbox();
-
-    //Real distance = MeshTools::minimal_distance(region_bounding_box, boundary_bounding_box);
-    //if( distance < 1e-6*nm || distance > 30*nm ) continue; // skip adjacent and far away regions
-
-
-    for(unsigned int n=0; n<nodes.size(); ++n)
+    std::vector<unsigned int>       elems;
+    std::vector<unsigned short int> sides;
+    std::vector<short int>          bds;
+    mesh.boundary_info->build_active_side_list (elems, sides, bds);
+    for(size_t k=0; k<elems.size(); ++k)
     {
-      // skip node not on processor
-      if( !nodes[n]->on_processor() ) continue;
+      BoundaryCondition * bc = bcs->get_bc_by_bd_id(bds[k]);
+      if( bc == NULL || bc == this ) continue;
+      const BCType type = bc->bc_type();
+      if( type != GateContact && type != ChargedContact && type != IF_Insulator_Metal && type != IF_Insulator_Semiconductor ) continue;
 
-      const Point p = *nodes[n];
-      // point is far from boundingbox of region, skip it
-      if( MeshTools::minimal_distance(region_bounding_box, p) >  30*nm ) continue;
-
-      Point project_point;
-      std::pair<const Elem*, unsigned int> surface_elem_pair = surface_locator(p, r, project_point, 30*nm);
-      if( surface_elem_pair.first == NULL ) continue;
-
-      // ok, which bc the nearset point on?
-      short int bd_id = mesh.boundary_info->boundary_id(surface_elem_pair.first, surface_elem_pair.second);
-      const BoundaryCondition * bc = system.get_bcs()->get_bc_by_bd_id(bd_id);
-
-      if( bc->bc_type() == ChargedContact ||
-          bc->bc_type() == GateContact    ||
-          bc->bc_type() == IF_Insulator_Metal ||
-          bc->bc_type() == IF_Insulator_Semiconductor )
+      // conductor and insulator at the side; a gate drawn as a line has no conductor
+      SimulationRegion * conductor = NULL, * insulator = NULL;
+      const std::pair<SimulationRegion *, SimulationRegion *> & r = bc->bc_regions();
+      SimulationRegion * both[2] = {r.first, r.second};
+      for(int i=0; i<2; ++i)
       {
-        // save it
-        NearestPoint loc;
-        loc.region = const_cast<SimulationRegion *>(region);
-        loc.bc = const_cast<BoundaryCondition *>(bc);
-        loc.elem = surface_elem_pair.first;
-        loc.side = surface_elem_pair.second;
-        loc.p = project_point;
-        _node_nearest_point_map.insert(std::make_pair(nodes[n], loc));
-
-        Elem * loc_elem = const_cast<Elem *>(loc.elem);
-        // save the target nodes
-        if(!loc_elem->on_local())
-        {
-          for(unsigned int i=0; i<loc_elem->n_nodes(); ++i)
-          {
-            Node * n = loc_elem->get_node(i);
-            target_nodes.insert(std::make_pair(n, loc_elem->subdomain_id()));
-          }
-          loc_elem->on_local() = true;
-        }
-
+        if( !both[i] ) continue;
+        if( both[i]->type() == InsulatorRegion ) insulator = both[i];
+        else if( both[i]->type() == MetalRegion || both[i]->type() == ElectrodeRegion || both[i]->type() == SemiconductorRegion ) conductor = both[i];
+      }
+      if( insulator == NULL || insulator->material() != insulator_region->material() ) continue;
+      if( conductor && touching.count(conductor) ) continue;
+      if( type == IF_Insulator_Semiconductor )
+      {
+        // two semiconductors: once, from the channel. The gate is the polysilicon of the two, else that of the higher number
+        const bool gate = conductor->material() == "PolySi", self = semiconductor_region->material() == "PolySi";
+        if( self && !gate ) continue;
+        if( self == gate && semiconductor_region->subdomain_id() > conductor->subdomain_id() ) continue;
       }
 
+      GateFace f;
+      f.elem = mesh.elem(elems[k]);
+      f.bc = bc;
+      f.region = (type == GateContact || type == ChargedContact) ? system.region(f.elem->subdomain_id()) : conductor;
+      AutoPtr<Elem> side = f.elem->build_side(sides[k], false);
+      f.low = Point(1e30, 1e30, 1e30);
+      f.high = Point(-1e30, -1e30, -1e30);
+      for(unsigned int n=0; n<side->n_nodes(); ++n)
+      {
+        f.nodes.push_back(side->get_node(n));
+        for(unsigned int i=0; i<3; ++i) { f.low(i) = std::min(f.low(i), side->point(n)(i)); f.high(i) = std::max(f.high(i), side->point(n)(i)); }
+      }
+      bool near = true;
+      for(unsigned int i=0; i<3; ++i) near = near && f.low(i) - far <= high(i) && f.high(i) + far >= low(i);
+      if( near ) faces.push_back(f);
     }
   }
+  std::sort(faces.begin(), faces.end());
+  double width = 0;       // of the widest side
+  for(size_t k=0; k<faces.size(); ++k) width = std::max(width, faces[k].high(0) - faces[k].low(0));
 
-
-  // set all target node not on this processor as local, create FVM_Node .
-  std::set<unsigned int> modified_regions;
-
-  std::multimap<Node *, unsigned int>::iterator node_it = target_nodes.begin();
-  for( ; node_it != target_nodes.end(); ++node_it)
+  std::set<const Elem *> used;
+  std::set< std::pair<const Node *, SimulationRegion *> > gate_nodes;
+  std::vector<double> w, best_w;
+  for(size_t n=0; n<channel.size() && !faces.empty(); ++n)
   {
-    Node * node = node_it->first;
+    const Point p = *channel[n];
+    GateFace key;
+    key.low(0) = p(0) - far - width;
+    const GateFace * best = NULL;
+    double t = far;
+    for(std::vector<GateFace>::const_iterator f=std::lower_bound(faces.begin(), faces.end(), key); f!=faces.end() && f->low(0) <= p(0) + t; ++f)
+    {
+      if( box_distance(*f, p) >= t ) continue;
+      AutoPtr<Elem> side(NULL);
+      if( f->nodes.size() != 2 )
+      {
+        side = Elem::build(f->nodes.size() == 3 ? TRI3 : QUAD4);
+        for(size_t i=0; i<f->nodes.size(); ++i) side->set_node(i) = const_cast<Node *>(f->nodes[i]);
+      }
+      const double d = nearest(*f, side.get(), p, w);
+      if( d < t*(1 - 1e-9) ) { t = d; best = &*f; best_w = w; }
+    }
+    if( best == NULL || t < 1e-3*nm ) continue;
+
+    GateTarget target;
+    target.node = channel[n];
+    target.region = best->region;
+    target.bc = best->bc;
+    target.t = t;
+    for(size_t i=0; i<best->nodes.size(); ++i)
+    {
+      GateTarget::GatePoint point = {best->nodes[i], best_w[i], NULL};
+      BoundaryCondition * own = bcs->get_bc_by_bd_id(mesh.boundary_info->boundary_id(best->nodes[i]));
+      if( own && own->is_electrode() ) point.electrode = own;
+      target.points.push_back(point);
+      gate_nodes.insert(std::make_pair(best->nodes[i], best->region));
+    }
+    _gate_target.push_back(target);
+    _gate_regions.insert(best->region);
+    used.insert(best->elem);
+  }
+
+  _gate_target_total = _gate_target.size();
+  Parallel::sum(_gate_target_total);
+
+  // the gate may belong to another processor: keep a copy of its elements and nodes here
+  std::set< std::pair<Node *, unsigned int> > copies;
+  for(std::set<const Elem *>::const_iterator it=used.begin(); it!=used.end(); ++it)
+  {
+    Elem * elem = const_cast<Elem *>(*it);
+    if( elem->on_local() ) continue;
+    for(unsigned int i=0; i<elem->n_nodes(); ++i) copies.insert(std::make_pair(elem->get_node(i), elem->subdomain_id()));
+    elem->on_local() = true;
+  }
+  for(std::set< std::pair<const Node *, SimulationRegion *> >::const_iterator it=gate_nodes.begin(); it!=gate_nodes.end(); ++it)
+    copies.insert(std::make_pair(const_cast<Node *>(it->first), it->second->subdomain_id()));
+
+  std::set<unsigned int> modified_regions;
+  for(std::set< std::pair<Node *, unsigned int> >::const_iterator it=copies.begin(); it!=copies.end(); ++it)
+  {
+    Node * node = it->first;
     node->on_local() = true;
 
-    SimulationRegion * region = system.region(node_it->second);
-    const FVM_Node * fvm_node = region->region_fvm_node(node);
-    if(!fvm_node)
-    {
-      FVM_Node * fvm_node = new FVM_Node( node );
-      fvm_node->set_subdomain_id(region->subdomain_id());
-      region->insert_fvm_node(fvm_node);
-      // mark regions need to be updated
-      modified_regions.insert(region->subdomain_id());
-    }
+    SimulationRegion * region = system.region(it->second);
+    if( region->region_fvm_node(node) ) continue;
+    FVM_Node * fvm_node = new FVM_Node( node );
+    fvm_node->set_subdomain_id(region->subdomain_id());
+    region->insert_fvm_node(fvm_node);
+    // mark regions need to be updated
+    modified_regions.insert(region->subdomain_id());
   }
 
   Parallel::allgather(modified_regions);
@@ -163,5 +260,4 @@ void InsulatorSemiconductorInterfaceBC::_find_nearest_points_in_gate_region()
     region->rebuild_region_fvm_node_list();
     region->sync_fvm_node_volume();
   }
-#endif
 }

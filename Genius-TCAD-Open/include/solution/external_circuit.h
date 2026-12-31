@@ -275,6 +275,16 @@ public:
   }
 
   /**
+   * a current of the electrode that is known after update(): the one through the gate insulator.
+   * \p in_equation: the electrode's equation holds it, so an inductor at the electrode sees it too
+   */
+  void add_current(Real I, bool in_equation)
+  {
+    _current += I;
+    if( in_equation ) _current_old += I;
+  }
+
+  /**
    * roll back to previous solution
    */
   virtual void rollback()

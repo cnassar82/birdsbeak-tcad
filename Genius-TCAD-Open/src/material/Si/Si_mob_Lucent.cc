@@ -389,6 +389,7 @@ private:
     PetscScalar ET = fabs(Et)+E1;
     PetscScalar mu_ac = BP_LUC/ET + CP_LUC*std::pow(N_total,EXP4_LUC)*std::pow(Tl/T300,-KP_LUC)*std::pow(ET,PetscScalar(-1.0/3.0));
     PetscScalar r = AP_LUC + FP_LUC*fabs(n+p)/std::pow(N_total,EXP9_LUC);
+    if(r > AP_LUC + 1.0) r = AP_LUC + 1.0;   // see Si_mob_IALM.cc
     PetscScalar mu_sr = DP_LUC*std::pow(ET/E1,-r);
     return 1.0/(1.0/mu_ac+1.0/mu_sr);
   }
@@ -400,6 +401,7 @@ private:
     AutoDScalar ET = fabs(Et)+E1;
     AutoDScalar mu_ac = BP_LUC/ET + CP_LUC*std::pow(N_total,EXP4_LUC)*adtl::pow(Tl/T300,-KP_LUC)*adtl::pow(ET,PetscScalar(-1.0/3.0));
     AutoDScalar r = AP_LUC + FP_LUC*fabs(n+p)/std::pow(N_total,EXP9_LUC);
+    if(r > AP_LUC + 1.0) r = AP_LUC + 1.0;   // see Si_mob_IALM.cc
     AutoDScalar mu_sr = DP_LUC*adtl::pow(ET/E1,-r);
     return 1.0/(1.0/mu_ac+1.0/mu_sr);
   }
