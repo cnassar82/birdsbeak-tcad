@@ -4,10 +4,12 @@
 At 1 Hz every entry of the conductance matrix dI(i)/dV(j) must be the slope of the DC current, for transistors with the
 physics Wafer Fab offers, a Schottky diode and a bipolar transistor. At every frequency the currents of all contacts must
 add up to zero. Interface traps must follow the signal with their own time constant.
+The Wafer Fab tests `test ac` and `test cv freq=` run through their own cards and result code.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -21,6 +23,9 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / "workbench"), str(ROOT / "suprem4/tests")]
 import contact_export  # noqa: E402
+import device_deck  # noqa: E402
+import electrical  # noqa: E402
+import curves  # noqa: E402
 import genius_vtu  # noqa: E402
 from electrical import classical_start  # noqa: E402
 from make_genius_contacts import ContactSpec, find_body_edges, parse_suprem  # noqa: E402
@@ -44,7 +49,7 @@ def ac(contact, prefix, start=1.0, stop=1e10, factor=1e3):
             f"F.Multiple={factor:g} F.Stop={stop:g} out.prefix={prefix}\n{DDML1}")
 
 
-def genius(folder, name, deck, env=None, ranks=1):
+def genius(folder, name, deck, env=None, ranks=1, timeout=100):
     exe, home = find_genius()
     work = folder / (name if name == "." else re.sub(r"\W+", "_", name))
     work.mkdir(exist_ok=True)
@@ -53,7 +58,7 @@ def genius(folder, name, deck, env=None, ranks=1):
     full.update(GENIUS_DIR=str(home), HWLOC_COMPONENTS="-gl", OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1",
                 OMPI_MCA_orte_tmpdir_base=str(work), **(env or {}))
     mpi = ["mpirun", "-np", str(ranks), "--oversubscribe", "--bind-to", "none"] if ranks > 1 else []
-    r = subprocess.run([*mpi, str(exe), "-i", "ac.inp"], cwd=work, env=full, capture_output=True, text=True, timeout=100)
+    r = subprocess.run([*mpi, str(exe), "-i", "ac.inp"], cwd=work, env=full, capture_output=True, text=True, timeout=timeout)
     log = r.stdout + r.stderr
     assert r.returncode == 0 and "SOLVE failed" not in log, f"{name}: exit {r.returncode}\n{log[-1500:]}"
     return work
@@ -119,7 +124,8 @@ def compare(folder, name, deck, bias, env=None, ranks=1, tight=False, rows=None,
     assert np.allclose(f, FREQUENCIES), f
     head, data = table(work / f"ac_{contacts[0]}.dat")
     for contact, v in bias.items():
-        assert abs(column(head, data, rf"Vdc\({contact}")[0] - v) < 1e-9, f"{name}: {contact} is not at {v} V in the AC solve"
+        # Vdc is the voltage at the silicon, behind a series resistance
+        assert " Res=1e4" in deck or abs(column(head, data, rf"Vdc\({contact}")[0] - v) < 1e-9, f"{name}: {contact} is not at {v} V in the AC solve"
     kcl = np.abs(Y.sum(axis=0))/np.abs(Y).max(axis=0)        # [contact, frequency]
     if rows:
         kcl = kcl[:, 3:]
@@ -159,6 +165,8 @@ PLAIN = {
     "impact ionization, van Dort": (plain_transistor(model("II=Local II.Force=GradQf")), dict(ON, NDrain=3.5), dict(env=VAN_DORT)),
     "lattice temperature": (plain_transistor(model("EB.Level=Tl")), ON,
                             dict(method=DDML1.replace("DDML1", "EBML3"))),
+    "10 kohm um at source and drain":
+        (re.sub(r"(?m)^(CONTACT .*)$", r"\1 Res=1e4 Cap=0 Ind=0", plain_transistor()), ON, {}),
     "TAT, off state": (plain_transistor(model("TAT=hurkx"), doping=HEAVY), OFF, dict(tight=True, rows=["NSubstrate"])),
     "TAT, BBT, ionization, van Dort, off state":
         (plain_transistor(model("TAT=hurkx BBT=hurkx II=Local II.Force=GradQf"), doping=HEAVY), dict(OFF, NDrain=3.0),
@@ -365,6 +373,59 @@ SOLVE     Type=EQUILIBRIUM
 """
 
 
+def wafer_fab(folder, name, head, card):
+    """Runs a `test` card of a device file on a Genius deck; returns the folder and the measurement"""
+    test = device_deck.parse("CONTACT Type=OhmicContact ID=x\n" + card).tests[0]
+    assert device_deck.parse("CONTACT Type=OhmicContact ID=x\n" + device_deck.test_card(test["kind"], test["values"])
+                             ).tests[0]["values"] == test["values"], card
+    cards = electrical.keep_models(head, electrical.measurement_cards(test["kind"], test["values"]))
+    work = genius(folder, name, f"{head}\n{cards}\nEND\n")
+    assert not electrical.collect_measurements(work, work / "ac.inp", "Completed")
+    return work, json.loads((work / f"{test['values']['prefix']}.measurement.json").read_text(encoding="utf-8"))
+
+
+def test_rf(folder):
+    """`test ac`: fT against gm/(2 pi Cgg), S-parameters back to Y, and the low-frequency values against the first row"""
+    # the uniform doping reaches below the mesh: an undoped last row charges through the body with a corner at 1 MHz
+    head = re.sub(r"(Type=Uniform\s+Ion=Acceptor.*Y\.BOTTOM=)1\.0", r"\g<1>1.2", plain_transistor())
+    head = head[:head.index("METHOD    Type=Poisson")] + DDML1 + "\n" + head[head.index("METHOD    Type=Poisson"):].rstrip()
+    work, data = wafer_fab(folder, "rf", head, "test ac gate=NGate drain=NDrain source=NSource vgs=1.5 vds=1.5 width=200")
+    result = data["result"]
+    assert "note" not in result and result["points"] == 31 and result["current_sum_error"] < 1e-7, result
+    body = 1 - (result["Cgs_F"] + result["Cgd_F"])/result["Cgg_F"]
+    assert 0 < body < 0.2 and result["Cgs_F"] > 2*result["Cgd_F"], f"saturation: gate-body share {body:.2f}, {result}"
+    assert 1 < result["fT_Hz"]/result["fT_gm_Hz"] < 1.15 and result["fmax_Hz"] > result["fT_Hz"], result
+    names, columns = curves.read_table(work / "ac_ac.csv")
+    row = dict(zip(names, np.array(columns)))
+    s2p = np.loadtxt(work / "ac.s2p", comments=("!", "#"))
+    assert np.allclose(s2p[[0, -1], 0], (1e6, 1e12)) and len(s2p) == 31, s2p[:, 0]
+    S = (s2p[:, 1::2] + 1j*s2p[:, 2::2]).reshape(-1, 2, 2).transpose(0, 2, 1)                    # S11 S21 S12 S22
+    I = np.eye(2)
+    Y = np.array([(I - s) @ np.linalg.inv(I + s) for s in S])/50/200
+    for i, j in np.ndindex(2, 2):
+        want = row[f"Re Y{i+1}{j+1} [S]"] + 1j*row[f"Im Y{i+1}{j+1} [S]"]
+        assert np.allclose(Y[:, i, j], want, rtol=1e-3, atol=1e-10), f"Y{i+1}{j+1} from the S-parameters"
+    assert np.linalg.svd(S)[1][:, 0].max() > 1, "no gain at any frequency"
+    print(f"  test ac: fT {result['fT_Hz']/1e9:.2f} GHz (gm/2piCgg {result['fT_gm_Hz']/1e9:.2f}), fmax {result['fmax_Hz']/1e9:.1f} GHz, "
+          "S-parameters give Y back")
+
+
+def test_cv_frequency(folder):
+    """`test cv freq=`: both curves from one run; the AC field in the oxide window against the whole gate's current"""
+    head = CAPACITOR.format(models="", cards="").replace("\nEND\n", "")
+    work, data = wafer_fab(folder, "cv", head, "test cv gate=Gate body=Body vg.start=-1.2 vg.stop=1 vg.step=0.1 freq=1e6")
+    names, columns = curves.read_table(work / "cv_cv.csv")
+    v, _, static, signal = np.array(columns)
+    assert names[2:] == ["C [fF/um2]", "C at 1 MHz [fF/um2]"] and len(v) == 23, names
+    head, table_ = table(work / "cv_ac.dat")
+    gate = np.array(sorted(zip(column(head, table_, r"Vdc\(Gate"), 1e15*column(head, table_, r"C\(Gate,Gate"))))
+    assert np.allclose(gate[:, 0], v) and np.allclose(gate[:, 1], signal, rtol=1e-3), "window and whole gate differ"
+    assert np.allclose(static[v > 0.25], signal[v > 0.25], rtol=0.01), "accumulation: the frequency must not matter"
+    assert static[0] > 10*signal[0] and np.ptp(signal[v < -0.95]) < 0.02*signal[0], "inversion: 1 MHz has to stay at the minimum"
+    assert abs(data["result"]["C_min_ac_fF_um2"]/signal.min() - 1) < 1e-4 and len(data["curves"]) == 2, data["result"]
+    print(f"  test cv freq=1e6: {signal[0]:.3f} fF/um2 in inversion, quasi-static {static[0]:.3f}; equal in accumulation")
+
+
 def test_density_gradient(folder):
     """No small-signal equation for the quantum potential: the AC solver has to say so (13 % wrong until 2026-12-31)"""
     try:
@@ -395,7 +456,7 @@ def main():
             (folder / kind).mkdir()
         silicon = [pool.submit(silicide.run_suprem, PROCESS.format(**t), folder / kind) for kind, t in TYPES.items()]
         plain = [pool.submit(compare, folder, name, deck, bias, **options) for name, (deck, bias, options) in PLAIN.items()]
-        theory = [pool.submit(test, folder) for test in (test_capacitor, test_interface_trap, test_diode, test_bipolar,
+        theory = [pool.submit(test, folder) for test in (test_capacitor, test_interface_trap, test_diode, test_bipolar, test_rf, test_cv_frequency,
                                                                   test_density_gradient)]
         for job in silicon + plain + theory:
             job.result()

@@ -37,12 +37,21 @@ LABELS = {
     "C_min_fF_um2": ("C min", "fF/µm²"),
     "C_max_fF_um2": ("C max", "fF/µm²"),
     "C_at_min_V": ("VG at C min", "V"),
+    "C_min_ac_fF_um2": ("C min at the AC frequency", "fF/µm²"),
+    "fT_Hz": ("fT (|h21| = 1)", "Hz"),
+    "fT_gm_Hz": ("gm / (2π Cgg)", "Hz"),
+    "fmax_Hz": ("fmax (U = 1)", "Hz"),
+    "gm_S": ("gm (AC)", "S/µm"),
+    "gds_S": ("gds (AC)", "S/µm"),
+    "Cgg_F": ("Cgg", "F/µm"),
+    "Cgs_F": ("Cgs", "F/µm"),
+    "Cgd_F": ("Cgd", "F/µm"),
 }
 GAMMA = re.compile(r"gamma_vbs(\d+(?:\.\d+)?)_V05")
 # Conditions of a result, shown with the value they qualify rather than as rows of their own.
 CONTEXT = {"criterion_A", "last_voltage_V", "last_Vds_V", "max_abs_Id_A", "points", "Vg_min_V", "Vg_max_V",
            "target_V", "Ion_Vgs_V", "Ioff_Vgs_V", "Vds_V", "Vbs_V", "status", "detail", "gamma_V05",
-           "Ion_Vds_V", "Idlin_Vgs_V", "Idlin_Vds_V"}
+           "Ion_Vds_V", "Idlin_Vgs_V", "Idlin_Vds_V", "frequency_Hz", "current_sum_error"}
 OK_STATUS = {"criterion_reached", "ok", "OK", "measured", "curves_ready", "Completed"}
 
 

@@ -75,6 +75,7 @@ DDMSolverBase::DDMSolverBase(SimulationSystem & system): FVM_FlexNonlinearSolver
   function_norm             = 0.0;
   functions_norm.resize(9, 0.0);
   nonlinear_iteration       = 0;
+  idle_iterations           = 0;
 }
 
 // private headers: snes->numLinearSolveFailures, ksp->postsolve/postctx (audit GF1)
@@ -2592,6 +2593,7 @@ void DDMSolverBase::petsc_snes_convergence_test ( PetscInt its, PetscReal , Pets
   if ( !its )
   {
     snes->ttol = fnorm*snes->rtol;
+    idle_iterations = 0;
 
     MESSAGE<<" "<<" n ";
     MESSAGE<<"| Eq(V) | "<<"| Eq(n) | "<<"| Eq(p) | ";
@@ -2671,6 +2673,21 @@ void DDMSolverBase::petsc_snes_convergence_test ( PetscInt its, PetscReal , Pets
                    hole_energy_equation_norm  < SolverSpecify::hole_energy_abs_toler     &&
                    elec_quantum_equation_norm < SolverSpecify::elec_quantum_abs_toler    &&
                    hole_quantum_equation_norm < SolverSpecify::hole_quantum_abs_toler;
+
+  // At the rounding floor (an accumulation layer on a 0.3 nm mesh has 6e-13 A of it, above the limit of 5e-13 A) Newton
+  // repeats updates of 1e-12 and never meets the limits. The solution does not move any more: take it.
+  const double floor = 100*toler_relax;
+  bool idle = its && pnorm < 1e-9 &&
+              poisson_norm               < floor*SolverSpecify::poisson_abs_toler         &&
+              elec_continuity_norm       < floor*SolverSpecify::elec_continuity_abs_toler &&
+              hole_continuity_norm       < floor*SolverSpecify::hole_continuity_abs_toler &&
+              electrode_norm             < floor*SolverSpecify::electrode_abs_toler       &&
+              heat_equation_norm         < floor*SolverSpecify::heat_equation_abs_toler   &&
+              elec_energy_equation_norm  < floor*SolverSpecify::elec_energy_abs_toler     &&
+              hole_energy_equation_norm  < floor*SolverSpecify::hole_energy_abs_toler     &&
+              elec_quantum_equation_norm < floor*SolverSpecify::elec_quantum_abs_toler    &&
+              hole_quantum_equation_norm < floor*SolverSpecify::hole_quantum_abs_toler;
+  idle_iterations = idle ? idle_iterations + 1 : 0;
 
   bool div = pnorm > 1e5 ||
              poisson_norm > SolverSpecify::divergence_factor*SolverSpecify::poisson_abs_toler ||
@@ -2763,6 +2780,11 @@ void DDMSolverBase::petsc_snes_convergence_test ( PetscInt its, PetscReal , Pets
       // check for relative convergence, should have at least one iteration here
       else if ( its && pnorm < SolverSpecify::relative_toler && conv)
       {
+        *reason = SNES_CONVERGED_SNORM_RELATIVE;
+      }
+      else if ( idle_iterations >= 5 )
+      {
+        MESSAGE<<"------> five updates below 1e-9: the residual is rounding error, solution accepted\n"; RECORD();
         *reason = SNES_CONVERGED_SNORM_RELATIVE;
       }
     }

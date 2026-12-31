@@ -9,6 +9,10 @@ Genius changed, so updating needs the full `./install.sh`.
 - **Leakage and breakdown runs in Genius are 2.4 to 4.7 times as fast**, with the same currents: `tat=on`, `bbt=`, `impact=local` and the mobility forces `EJ`/`EQF` now use the fast DDML1 assembly. A small 2D transistor with `tat=on` takes 34 s in place of 130 s. Report: `suprem4/doc/genius_fast_leakage_20261231.md`; test: `suprem4/tests/test_genius_assembly.py`.
 - **Corrected in Genius:** a small false field on quadrilateral elements (up to 2.5e-13 V per element), and the mobility with `II.Force=EdotJ` together with `Mob.Force=EJ` or `EQF`.
 - **`GENIUS_ASSEMBLY=check`** also prints the largest difference that is not explained by rounding.
+- **The AC solver of Genius works for transistors.** Its conductances now agree with the slope of the DC currents, and the terminal currents add up to zero, with van Dort, traps, tunneling, impact ionization, poly depletion, resistive silicides and lattice temperature. v0.6.0 was off by 0.2 to 68 % or stopped. With `quantum=on` it stops with an error. Report: `suprem4/doc/genius_ac_20261231.md`; test: `suprem4/tests/test_genius_ac_mosfet.py`.
+- **`test cv freq=1e6`** adds the C–V curve at that frequency to the quasi-static one; **`test ac`** gives Y- and S-parameters (Touchstone file), gate capacitances, gm, fT and fmax.
+- **DC results that change in Genius:** van Dort together with `impact=local` (the quasi-Fermi levels left out the van Dort shift; with a fine surface mesh this did not converge), and sweeps whose stop and step voltage have opposite signs, such as 2 V to 1 V, now reach their last point. No shipped deck has such a sweep.
+- **A bias point that is already solved to rounding** is accepted. On very fine oxide meshes Genius could reject it after the full number of iterations.
 
 ## [0.6.0] — 2026-12-31
 

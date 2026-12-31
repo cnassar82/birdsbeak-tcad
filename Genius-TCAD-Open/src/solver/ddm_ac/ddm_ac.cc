@@ -77,6 +77,12 @@ int DDMACSolver::create_solver()
     genius_error();
   }
 
+  if( SolverSpecify::FMultiple <= 1.0 && SolverSpecify::FStart < SolverSpecify::FStop )
+  {
+    MESSAGE<<"ERROR: F.Multiple of an AC sweep must be larger than 1."<<std::endl; RECORD();
+    genius_error();
+  }
+
   // the quantum potential of a density-gradient solution (QDDM) has no small-signal equation here
   for(unsigned int n=0; n<_system.n_regions(); n++)
   {
@@ -551,10 +557,11 @@ int DDMACSolver::solve()
 
     this->post_solve_process();
 
-    if( SolverSpecify::Freq  < SolverSpecify::FStop && SolverSpecify::Freq*SolverSpecify::FMultiple > SolverSpecify::FStop)
-      SolverSpecify::Freq  = SolverSpecify::FStop;
-    else
-      SolverSpecify::Freq*=SolverSpecify::FMultiple;
+    // the last frequency is F.Stop itself, once: the product may miss it by rounding
+    const double last = SolverSpecify::FStop*(1-1e-6);
+    if( SolverSpecify::Freq >= last ) break;
+    SolverSpecify::Freq *= SolverSpecify::FMultiple;
+    if( SolverSpecify::Freq > last ) SolverSpecify::Freq = SolverSpecify::FStop;
   }
 
 

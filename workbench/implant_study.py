@@ -17,7 +17,7 @@ from deck_report import REPORT_FILES
 from contact_export import CONDUCTORS, SILICIDES, DeviceModels, active_conductors, build_edges, conductor_regions, export_device
 import device_deck
 import tcad_paths
-from electrical import BIPOLAR, DIODE, MEASUREMENTS, PREFIX, classical_start, keep_models, measurement_cards, quantum_start
+from electrical import AC, BIPOLAR, DIODE, MEASUREMENTS, PREFIX, classical_start, keep_models, measurement_cards, quantum_start
 from make_genius_contacts import (
     ContactSpec, find_body_edges, find_internal_edges, find_top_edges, parse_suprem, region_extents,
 )
@@ -102,7 +102,7 @@ def label_region(nodes, triangles, regions, item, labels, conductors=CONDUCTORS)
 # Test fields that hold terminal voltages; a "type": "pmos" device mirrors them (tests are written once,
 # in NMOS polarity, for every device of a project).
 # (the bipolar tests' "levels" are base currents, mirrored the same way for a PNP)
-VOLTAGE_FIELDS = ("drain_bias", "drain_bias_high", "start", "stop", "levels", "body_biases", "collector_bias")
+VOLTAGE_FIELDS = ("gate_bias", "drain_bias", "drain_bias_high", "start", "stop", "levels", "body_biases", "collector_bias")
 
 
 def device_entry(project, device):
@@ -870,7 +870,7 @@ class StudyJob:
         entries = test_entries(self.project)
         metrics = {MEASUREMENTS[0]: "curves", MEASUREMENTS[1]: "VT_V", MEASUREMENTS[2]: "BVDSS_V",
                    MEASUREMENTS[3]: "C_min_fF_um2", MEASUREMENTS[4]: "beta_max", MEASUREMENTS[5]: "VA_V",
-                   DIODE: "Vf_V", device_deck.CUSTOM: "run_status"}
+                   DIODE: "Vf_V", AC: "fT_Hz", device_deck.CUSTOM: "run_status"}
         columns = [(entry["values"]["prefix"], metrics[entry["kind"]]) for entry in entries]
         measurements = [entry["name"] for entry in self.project.get("measurements", [])]
         names = list(factors(factor_source(self.project))) if flow else ["dose"]

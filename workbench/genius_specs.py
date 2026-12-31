@@ -29,6 +29,7 @@ TITLES = {"transfer": "ID–VGS transfer (VT, gm, SS, DIBL, Idlin, Idsat, Ioff)"
           "output": "ID–VDS output family", "bvdss": "BVDSS (drain breakdown)",
           "cv": "C–V & carriers vs VGB (MOS CAP)",
           "diode": "Diode I–V (forward & reverse)",
+          "ac": "AC / RF: Y, S, Cgg, Cgs, Cgd, gm, fT, fmax",
           "gummel": "Gummel plot (IC, IB–VBE)", "icvce": "IC–VCE family (gain, Early voltage)",
           "custom": "Generic solve (Equilibrium / DC sweep → .vtu / .dat)"}
 PMOS_LIKE = {"pmos", "pnp", "pfet"}
@@ -78,6 +79,18 @@ TEST_FORMS = {
         _f("sweep_step", "VG step (V)", "", "0.1"),
         _f("x_center", "Charge window centre x (µm)", "Optional. Default: the middle of the gate oxide.", ""),
         _f("half_width", "Charge window half-width (µm)", "", "0.2"),
+        _f("frequency", "Frequency (Hz)", "Optional. Adds the curve at this frequency, for example 1e6. Empty: quasi-static only.", ""),
+    ],
+    "ac": [
+        _f("gate_bias", "VGS (V)", "", "1.5"),
+        _f("drain_bias", "VDS (V)", "", "3.3"),
+        _f("f_start", "First frequency (Hz)", "gm and the capacitances are those at this frequency.", "1e6"),
+        _f("f_stop", "Last frequency (Hz)", "Above fT and fmax, or they are not found.", "1e12"),
+        _f("per_decade", "Frequencies per decade", "", "5"),
+        _f("width", "Width for the S-parameters (µm)", "2D devices: the width in µm. 3D devices: how many in parallel. "
+           "fT, fmax and the capacitances do not use it.", "100"),
+        _f("z0", "Reference impedance (Ω)", "For the S-parameters.", "50"),
+        _f("ramp_step", "Ramp step (V)", "", "0.1"),
     ],
     "diode": [
         _f("v_forward", "Forward stop (V)", "Anode bias for forward sweep (empty or 0 to skip). For N+ top on P-sub, put cathode on top and anode on backside, or negate biases.", "1.2"),
@@ -117,16 +130,16 @@ TEST_FORMS = {
 }
 TERMINALS = {"transfer": ("drain", "gate", "source", "body"), "output": ("drain", "gate", "source"),
              "bvdss": ("drain", "gate", "source"), "cv": ("gate", "body"),
-             "diode": ("anode", "cathode"),
+             "diode": ("anode", "cathode"), "ac": ("drain", "gate", "source"),
              "gummel": ("emitter", "base", "collector"), "icvce": ("emitter", "base", "collector"),
              "custom": ()}
-VOLTAGES = {"drain_bias", "drain_bias_high", "start", "stop", "levels", "body_biases", "collector_bias", "bias_voltage"}
+VOLTAGES = {"gate_bias", "drain_bias", "drain_bias_high", "start", "stop", "levels", "body_biases", "collector_bias", "bias_voltage"}
 KINDS_FOR = {
-    "mos": ("transfer", "output", "bvdss", "cv", "diode", "custom"),
+    "mos": ("transfer", "output", "bvdss", "cv", "ac", "diode", "custom"),
     "cap": ("cv", "diode", "custom"),
     "diode": ("diode", "cv", "custom"),
     "bipolar": ("gummel", "icvce", "diode", "custom"),
-    "generic": ("custom", "cv", "diode", "gummel", "icvce", "transfer", "output", "bvdss"),
+    "generic": ("custom", "cv", "ac", "diode", "gummel", "icvce", "transfer", "output", "bvdss"),
 }
 
 

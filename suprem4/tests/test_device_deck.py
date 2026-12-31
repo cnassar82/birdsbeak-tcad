@@ -185,6 +185,8 @@ def leakage():
     expect_error('physics gate_tunneling=fn poly_depletion=on', 'poly_depletion=on')
     expect_error('physics hot_carrier=on poly_depletion=on', 'poly_depletion=on')
     expect_error('CONTACT Type=OhmicContact ID=d\ntest bvdss vds.stop=3 impact=nonlocal', 'local or existing')
+    expect_error('physics quantum=on\nCONTACT Type=OhmicContact ID=d\ntest cv vg.start=-1 vg.stop=1 freq=1e6', 'vandort=on')
+    expect_error('physics quantum=on\nCONTACT Type=OhmicContact ID=d\ntest ac vgs=1 vds=1', 'vandort=on')
     print('leakage switches: form, card and Genius cards OK')
 
 

@@ -62,14 +62,20 @@ EPS_OX = 3.9 * EPS_0
 INSULATOR_EPS = {'SiO2': 3.9 * EPS_0, 'Si3N4': 7.5 * EPS_0, 'HfO2': 22.0 * EPS_0}
 
 
-def gate_charge(path, x_center=None, half_width=0.2):
+def gate_charge(path, x_center=None, half_width=0.2, small_signal=False):
     """Gate charge per area (C/cm2) from Gauss's law in the gate oxide: Q = eps_ox E_y, with
     E_y = -dpsi/dy averaged (area-weighted) over the gate-insulator triangles whose centroid lies
     within x_center +- half_width um.  y points down, so the gate sits above the oxide.  With
     x_center None the window is centred on the middle of the oxide's x extent.
+    small_signal: the in-phase charge of the AC solution in the file instead of the DC charge.
     """
     r = read(path)
     points, psi = r['points'], r['point']['potential[V]']
+    if small_signal:
+        amplitude, angle = (r['point'].get(f'potential_AC[V] {part}') for part in ('abs', 'angle'))
+        if amplitude is None or angle is None:
+            raise ValueError(f'{path}: no AC solution')
+        psi = amplitude * np.cos(angle)
     connectivity, offsets = r['cells']['connectivity'], r['cells']['offsets']
     starts = np.concatenate([[0], offsets[:-1]])
     eps_mat = EPS_OX

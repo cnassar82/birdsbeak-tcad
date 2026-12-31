@@ -1476,6 +1476,12 @@ def measurement_summary(measurement: dict | None) -> str:
                 parts.append(f"Ir = {result['Ir_A']:.3g} A/µm")
             if parts:
                 summary = " • " + ", ".join(parts)
+        elif kind == "AC / RF (Y, S, fT, fmax)":
+            parts = [f"{name} = {result[key] / 1e9:.4g} GHz" for name, key in (("fT", "fT_Hz"), ("fmax", "fmax_Hz")) if key in result]
+            if "gm_S" in result:
+                parts.append(f"gm = {result['gm_S']:.4g} S")
+            if parts:
+                summary = " • " + ", ".join(parts)
         elif kind == "MOS carriers vs VG":
             parts = []
             if "V_mg_V" in result:

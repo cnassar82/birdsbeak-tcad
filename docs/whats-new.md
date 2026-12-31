@@ -2,6 +2,16 @@
 
 This page records notable changes in each release of Bird's Beak TCAD, including model changes that affect simulation results and upgrade notes when a full rebuild is required.
 
+## Unreleased
+
+!!! warning "Upgrade with a full installation"
+    Run `./install.sh`, not `./install.sh --update`: Genius changed.
+
+- **AC and RF tests:** `test ac` computes Y- and S-parameters (with a Touchstone file), gate capacitances, $f_T$ and $f_{\max}$ of a transistor; `test cv` takes a frequency, such as `freq=1e6`, and plots that $C$–$V$ next to the quasi-static one ([Electrical Tests](device-simulation.md#electrical-tests)).
+- **Genius's AC solver corrected for transistors:** its low-frequency conductances agree with the slope of the DC currents within 0.06 %, and all terminal currents add up to zero. Earlier versions were off by 0.2 to 68 % with the models Wafer Fab uses, or stopped.
+- **Leakage and breakdown sweeps 2.4 to 4.7 times as fast** (`tat=on`, `bbt=`, `impact=local`), with the same currents.
+- **Changed DC results:** breakdown and substrate current with both `vandort=on` and `impact=local`. The quasi-Fermi levels left out the van Dort shift.
+
 ## Bird's Beak TCAD v0.6
 
 Released on 31 December 2026.

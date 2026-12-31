@@ -198,16 +198,17 @@ Each `test` card launches one self-contained Genius run and writes a `<prefix>.m
 | `test transfer` | $I_D$–$V_{GS}$ at linear `vds`, optional high `vds.high` (DIBL, $I_{\text{on}}$, $I_{\text{off}}$), and optional body biases (`vbs`) for $\gamma$ | **`vds`**, **`vgs.stop`**, `vgs.start` (`0`), `vgs.step` (`0.05`), `vds.high`, `body`, `vbs`, `criterion`, `phi_b`, `ramp` (`0.1`) |
 | `test output` | $I_D$–$V_{DS}$ family over a comma-separated list of gate biases | **`vgs`**, **`vds.stop`**, `vds.step` (`0.1`), `ramp` (`0.1`) |
 | `test bvdss` | Off-state drain curve tracer (`SOLVE Type=TRACE`) through the breakdown knee, optionally enabling Valdinoci impact ionization (`GradQf`) | **`vds.stop`**, `vds.step` (`0.1`), `criterion` (`2.5e-4`), `impact` (`existing`, `local`), `region` (`Silicon`) |
-| `test cv` | Quasi-static gate $C$–$V$ and surface carrier densities vs. $V_G$ (swept through 0 V, `vg.start < 0 < vg.stop`) | **`vg.start`**, **`vg.stop`**, `vg.step` (`0.1`), `x_center`, `half_width` (`0.2` µm) |
+| `test cv` | Quasi-static gate $C$–$V$ and surface carrier densities vs. $V_G$ (swept through 0 V, `vg.start < 0 < vg.stop`); with `freq=` also the $C$–$V$ at that frequency | **`vg.start`**, **`vg.stop`**, `vg.step` (`0.1`), `freq` (Hz, e.g. `1e6`; default quasi-static only), `x_center`, `half_width` (`0.2` µm) |
+| `test ac` | Small-signal two-port at one bias (gate = port 1, drain = port 2, the other contacts AC ground): Y- and S-parameters vs. frequency, capacitances, $f_T$, $f_{\max}$ | **`vgs`**, **`vds`**, `f.start` (`1e6`), `f.stop` (`1e12`), `f.decade` (`5` points per decade), `z0` (`50` Ω), `width` (`100`: how many simulated devices in parallel for the S-parameters, i.e. µm of width in 2D), `ramp` (`0.1`) |
 | `test diode` | Forward and/or reverse P–N diode $I$–$V$ (set either voltage to `0` to skip that leg; optional reverse impact ionization with curve tracer) | `v.forward` (`1.2`), `v.reverse` (`-5`), `v.step` (`0.05`), `reverse.step` (`0.2`), `criterion` (`1e-5`), `rev.criterion` (`2.5e-4`), `impact` (`existing`, `local`), `region` (`Silicon`) |
 | `test gummel` | Bipolar $I_C$ and $I_B$ vs. $V_{BE}$ at fixed $V_{CE}$ | **`vce`**, **`vbe.stop`**, `vbe.start` (`0`), `vbe.step` (`0.02`), `ramp` (`0.1`) |
 | `test icvce` | Bipolar $I_C$–$V_{CE}$ family at fixed base currents (current-driven base `IScan`) | **`ib`**, **`vce.stop`**, `vce.step` (`0.1`) |
 | `test custom` | Runs your own Genius `SOLVE` / `EXPORT` / `HOOK` cards that follow it (no automatic extraction) | **`prefix`** |
 
-Every test accepts `prefix=` (unique per device, defaults `transfer`, `output`, `bvdss`, `cv`, `diode`, `gummel`, `icvce`) and terminal overrides matching your `CONTACT ID=` names:
+Every test accepts `prefix=` (unique per device, defaults `transfer`, `output`, `bvdss`, `cv`, `ac`, `diode`, `gummel`, `icvce`) and terminal overrides matching your `CONTACT ID=` names:
 
 - `transfer`: `drain`, `gate`, `source` (defaults match those names) and `body` (empty by default; required when `vbs=` is set)
-- `output`, `bvdss`: `drain`, `gate`, `source`
+- `output`, `bvdss`, `ac`: `drain`, `gate`, `source`
 - `cv`: `gate`, `body`
 - `diode`: `anode`, `cathode`
 - `gummel`, `icvce`: `emitter`, `base`, `collector`
@@ -216,7 +217,16 @@ Write all biases in the device's own polarity: a PMOS or PNP file uses negative 
 
 In Wafer Fab, a device's tests run in parallel up to the design's **Workers** limit (under **Runs in parallel** in the DOE panel), bounded globally by **CPU cores, all decks** (and **3D jobs, all decks** for 2.5D/3D runs). Each Genius test uses **Genius cores** MPI processes (set in **Runs in parallel** or the top **Runs** menu, or overridden via `TCAD_GENIUS_CORES`; default `1`).
 
-Quasi-static `test cv` sweeps the gate in DC in two legs starting from 0 V (`0 -> vg.stop` and `0 -> vg.start`), exports a `.vtu` at every bias point, integrates gate charge with Gauss's law ($Q_g = \varepsilon_{\text{ox}} E_y$) across the gate-oxide triangles within `x_center` $\pm$ `half_width`, and differentiates $C = dQ_g/dV_g$. It also extracts surface and sheet carrier densities vs. $V_G$ into `<prefix>_carriers.csv` and `<prefix>_carriers.measurement.json`. This avoids upstream Genius's AC solver, which is unreliable on unstructured process meshes.
+Quasi-static `test cv` sweeps the gate in DC in two legs starting from 0 V (`0 -> vg.stop` and `0 -> vg.start`), exports a `.vtu` at every bias point, integrates gate charge with Gauss's law ($Q_g = \varepsilon_{\text{ox}} E_y$) across the gate-oxide triangles within `x_center` $\pm$ `half_width`, and differentiates $C = dQ_g/dV_g$. It also extracts surface and sheet carrier densities vs. $V_G$ into `<prefix>_carriers.csv` and `<prefix>_carriers.measurement.json`.
+
+With `freq=`, every bias also gets a small-signal AC solve, and the capacitance at that frequency is taken from the AC field in the same oxide window. Both curves go into `<prefix>_cv.csv` and into one plot. In a capacitor without source and drain, the inversion layer is fed only by thermal generation, so at 1 MHz the curve stays at its minimum while the quasi-static one rises again. In a transistor the channel fills from the source and drain; in a long gate this takes time, which moves the rising edge to higher gate voltage. The window is a local value: for the capacitance of a whole long gate, use `C(gate,gate)` in `<prefix>_ac.dat`.
+
+`test ac` drives the gate, the drain and the source in turn and writes `<prefix>_ac.csv` (gains, capacitances, Y and S) and `<prefix>.s2p` (Touchstone, for circuit simulators). Limits of the small-signal tests:
+
+- $f_{\max}$ contains no gate-finger or wiring resistance, only what is in the simulated cross-section, so it is higher than a measured one. A contact's `contact_res` is included.
+- `quantum=on` (density gradient) is refused; use `vandort=on`.
+- A capacitor's inversion layer that is fed by generation alone is not accurate below about 1 Hz (rounding), so `freq=` starts at 1 Hz.
+- Doping must reach the wafer backside. An undoped mesh row there charges slowly through the substrate and adds a false step to $C_{dg}$ and the output conductance near 1 MHz.
 
 ## Extracted Parameters
 
@@ -235,7 +245,12 @@ Each completed test writes `<prefix>.measurement.json` containing its curve refe
 | `bvdss` | `BVDSS_V` | Terminal drain-to-source voltage $P(\text{drain}) - P(\text{source})$ where $\lvert I_D\rvert$ reaches `criterion` (the curve tracer's load resistor is excluded). |
 | | `breakdown_near_V` | Recorded only if the solver dropped off the breakdown branch before reaching `criterion`: gives the voltage just before current collapsed (`BVDSS_V` is omitted). |
 | `cv` | `C_max_fF_um2`, `C_min_fF_um2`, `C_at_min_V` | Accumulation (oxide) and minimum quasi-static capacitance per µm², and the gate voltage of the minimum. |
+| | `C_min_ac_fF_um2`, `frequency_Hz` | Minimum capacitance per µm² at the frequency of `freq=`. |
 | | `V_mg_V`, `V_inv_V` | Midgap gate voltage (where surface $n = p$) and strong-inversion voltage (where surface minority density crosses bulk $\lvert N_{\text{net}}\rvert$). |
+| `ac` | `gm_S`, `gds_S`, `Cgg_F`, `Cgs_F`, `Cgd_F` | Transconductance, output conductance and gate capacitances at `f.start` (per µm of width in 2D). |
+| | `fT_Hz`, `fmax_Hz` | Highest frequency where the current gain $\lvert h_{21}\rvert$, or Mason's unilateral power gain $U$, falls through 1. Left out, with a note, if the gain is still above 1 at `f.stop`. |
+| | `fT_gm_Hz` | $g_m/(2\pi C_{gg})$ at `f.start`, for comparison with `fT_Hz`. |
+| | `current_sum_error` | Largest sum of all AC terminal currents over the largest of them; a solver check, normally below 1e-7. |
 | `diode` | `n_ideality`, `IS_A` | Ideality factor and saturation current fitted to the exponential forward-bias region. |
 | | `Vf_V`, `If_max_A`, `Ron_ohm_um` | Forward turn-on voltage at `criterion`, peak forward current, and differential on-resistance at the end of the forward sweep. |
 | | `Ir_A`, `Vbr_V`, `Vbr_near_V` | Reverse current at the end of the reverse sweep, reverse breakdown voltage at `rev.criterion`, and pre-collapse voltage if breakdown current was lost. |

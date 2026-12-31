@@ -424,6 +424,11 @@ protected:
    */
   PetscInt nonlinear_iteration;
 
+  /**
+   * consecutive nonlinear iterations that no longer move the solution (convergence at the rounding floor)
+   */
+  unsigned int idle_iterations;
+
 };
 
 #endif //#define __ddm_solver_h__

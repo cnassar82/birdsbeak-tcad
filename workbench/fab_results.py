@@ -38,6 +38,7 @@ ELECTRICAL = (
     ("BVDSS_V", "BVDSS", "V", 1.0),
     ("C_max_fF_um2", "C max", "fF/µm²", 1.0),
     ("C_min_fF_um2", "C min", "fF/µm²", 1.0),
+    ("C_min_ac_fF_um2", "C min (AC)", "fF/µm²", 1.0),
     ("V_mg_V", "V mg", "V", 1.0),
     ("V_inv_V", "V inv", "V", 1.0),
     ("Vf_V", "Vf", "V", 1.0),
@@ -49,6 +50,11 @@ ELECTRICAL = (
     ("NF", "NF", "", 1.0),
     ("NE", "NE", "", 1.0),
     ("VA_V", "VA", "V", 1.0),
+    ("fT_Hz", "fT", "GHz", 1e-9),
+    ("fmax_Hz", "fmax", "GHz", 1e-9),
+    ("gm_S", "gm (AC)", "µS/µm", 1e6),
+    ("Cgg_F", "Cgg", "fF/µm", 1e15),
+    ("Cgd_F", "Cgd", "fF/µm", 1e15),
 )
 _CACHE: dict = {}
 _LOCK = threading.Lock()

@@ -13,6 +13,8 @@ makes, and `test` cards write the standard measurements:
             Label=a+b wires the conductors under several labels to one electrode (Kelvin force and sense)
     METHOD Type=DDML1 NS=Basic LS=MUMPS MaxIteration=80
     test transfer vds=0.05 vds.high=3.3 vgs.stop=3.3 criterion=1e-7
+    test cv vg.start=-3 vg.stop=3 freq=1e6           quasi-static C-V, with freq= also the curve at that frequency
+    test ac vgs=1.5 vds=1.5                          Y- and S-parameters against frequency, capacitances, fT, fmax
     SOLVE Type=DCSWEEP ...                           Genius cards after a test run within that test
 
 The workbench writes IMPORT, the CONTACT cards, equilibrium and END, and GLOBAL and METHOD unless the file
@@ -34,7 +36,8 @@ FOLDER = "genius"
 COMMENT = re.compile(r"""("[^"]*"|'[^']*')|#.*$""")
 TOKEN = re.compile(r"""[^\s=]+\s*=\s*(?:"[^"]*"|'[^']*'|\S+)|\S+""")
 KINDS = {"transfer": MEASUREMENTS[1], "output": MEASUREMENTS[0], "bvdss": MEASUREMENTS[2], "cv": MEASUREMENTS[3],
-         "gummel": MEASUREMENTS[4], "icvce": MEASUREMENTS[5], "diode": MEASUREMENTS[6], "custom": "custom"}
+         "gummel": MEASUREMENTS[4], "icvce": MEASUREMENTS[5], "diode": MEASUREMENTS[6], "ac": MEASUREMENTS[7],
+         "custom": "custom"}
 CUSTOM = "custom"
 # test card keyword -> measurement_cards field, per test
 KEYS = {
@@ -47,7 +50,10 @@ KEYS = {
     "bvdss": {"drain": "drain", "gate": "gate", "source": "source", "prefix": "prefix", "vds.stop": "stop",
               "vds.step": "sweep_step", "criterion": "criterion", "impact": "impact", "region": "region"},
     "cv": {"gate": "gate", "body": "body", "prefix": "prefix", "vg.start": "start", "vg.stop": "stop",
-           "vg.step": "sweep_step", "x_center": "x_center", "half_width": "half_width"},
+           "vg.step": "sweep_step", "x_center": "x_center", "half_width": "half_width", "freq": "frequency"},
+    "ac": {"drain": "drain", "gate": "gate", "source": "source", "prefix": "prefix", "vgs": "gate_bias", "vds": "drain_bias",
+           "f.start": "f_start", "f.stop": "f_stop", "f.decade": "per_decade", "z0": "z0", "width": "width",
+           "ramp": "ramp_step"},
     "gummel": {"emitter": "emitter", "base": "base", "collector": "collector", "prefix": "prefix",
                "vce": "collector_bias", "vbe.start": "start", "vbe.stop": "stop", "vbe.step": "sweep_step",
                "ramp": "ramp_step"},
@@ -66,7 +72,10 @@ DEFAULTS = {
                "ramp_step": "0.1"},
     "bvdss": {"drain": "drain", "gate": "gate", "source": "source", "prefix": "bvdss", "sweep_step": "0.1",
               "criterion": "2.5e-4", "impact": "Existing model", "region": "Silicon"},
-    "cv": {"gate": "gate", "body": "body", "prefix": "cv", "sweep_step": "0.1", "x_center": "", "half_width": "0.2"},
+    "cv": {"gate": "gate", "body": "body", "prefix": "cv", "sweep_step": "0.1", "x_center": "", "half_width": "0.2",
+           "frequency": ""},
+    "ac": {"drain": "drain", "gate": "gate", "source": "source", "prefix": "ac", "f_start": "1e6", "f_stop": "1e12",
+           "per_decade": "5", "z0": "50", "width": "100", "ramp_step": "0.1"},
     "gummel": {"emitter": "emitter", "base": "base", "collector": "collector", "prefix": "gummel", "start": "0",
                "sweep_step": "0.02", "ramp_step": "0.1"},
     "icvce": {"emitter": "emitter", "base": "base", "collector": "collector", "prefix": "icvce", "sweep_step": "0.1"},
@@ -77,7 +86,7 @@ DEFAULTS = {
 }
 REQUIRED = {"transfer": ("vds", "vgs.stop"), "output": ("vgs", "vds.stop"), "bvdss": ("vds.stop",),
             "cv": ("vg.start", "vg.stop"), "gummel": ("vce", "vbe.stop"), "icvce": ("ib", "vce.stop"),
-            "diode": (), "custom": ("prefix",)}
+            "diode": (), "ac": ("vgs", "vds"), "custom": ("prefix",)}
 IMPACT = {"local": "Local", "existing": "Existing model"}
 MATERIALS = {"poly": 4, "polysilicon": 4, "aluminum": 6, "aluminium": 6, "al": 6, "titanium": 9, "ti": 9,
              "tisi2": 10, "silicide": 10, "molybdenum": 11, "mo": 11,
@@ -274,7 +283,7 @@ def test(params: dict[str, str], line: int) -> dict:
         raise ValueError(f"Line {line}: write `test transfer|output|bvdss|cv|gummel|icvce|diode|custom key=value ...`.")
     name = next(iter(params))
     if params[name] != "" or name.casefold() not in KINDS:
-        raise ValueError(f"Line {line}: the test kind is transfer, output, bvdss, cv, gummel, icvce, diode or custom.")
+        raise ValueError(f"Line {line}: the test kind is transfer, output, bvdss, cv, ac, gummel, icvce, diode or custom.")
     name = name.casefold()
     keys = KEYS[name]
     given = {key.casefold(): value for key, value in list(params.items())[1:]}
@@ -290,6 +299,8 @@ def test(params: dict[str, str], line: int) -> dict:
             value = IMPACT.get(value.casefold().removesuffix(" model"))
             if value is None:
                 raise ValueError(f"Line {line}: impact= is {' or '.join(IMPACT)}.")
+        if key == "freq" and value.casefold() in {"quasi-static", "quasistatic", "static"}:
+            value = ""
         values[keys[key]] = value
     return {"kind": KINDS[name], "values": values, "cards": [], "line": line}
 
@@ -352,6 +363,9 @@ def parse(text: str, path: str = "") -> DeviceDeck:
         raise ValueError("Give each test its own prefix= (output file names).")
     if len(deck.tests) > 12:
         raise ValueError("Use at most 12 tests per device.")
+    for item in deck.tests:
+        if deck.models.density_gradient and (item["kind"] == MEASUREMENTS[7] or item["values"].get("frequency")):
+            raise ValueError(f"Line {item['line']}: the AC solver has no quantum=on (density gradient); use vandort=on instead.")
     if deck.tests and not deck.contacts:
         raise ValueError("Add CONTACT cards for the electrodes the tests use.")
     return deck

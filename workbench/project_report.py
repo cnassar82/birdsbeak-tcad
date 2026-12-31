@@ -288,6 +288,9 @@ class ProjectReportRenderer(ReportRenderer):
         for index, device in enumerate(self.devices(opts)):
             self.select_device(device)
             path, meta = self.measurement(args[0])
+            if meta["x"] == "f [Hz]":        # gains in dB against frequency
+                scale = opts.get("scale", "linear")
+                ax.set_xscale("log")
             transistor = bool(meta.get("drain")) and meta["y"].startswith(f"I({meta['drain']})")
             absolute = opts.get("abs", "y" if scale == "log" or transistor else "none")
             color = SIM_COLORS[index % len(SIM_COLORS)]
