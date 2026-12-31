@@ -75,6 +75,11 @@ def label_region(nodes, triangles, regions, item, labels, conductors=CONDUCTORS)
     wanted = conductor_regions(triangles, regions, conductors) if auto else {i for i, r in regions.items() if r.mat_id in materials}
     hits = {t.region for t in triangles if t.region in wanted
             and min(nodes[n].x for n in t.nodes) <= x <= max(nodes[n].x for n in t.nodes)}
+    if not hits and auto and not SILICIDES <= set(conductors):
+        # With resistive silicides, fall back to a directly exposed silicide when no metal pad sits above it.
+        sil_wanted = {i for i, r in regions.items() if r.mat_id in SILICIDES}
+        hits = {t.region for t in triangles if t.region in sil_wanted
+                and min(nodes[n].x for n in t.nodes) <= x <= max(nodes[n].x for n in t.nodes)}
     if len(hits) > 1 and auto:
         points = {region: {n for t in triangles if t.region == region for n in t.nodes} for region in hits}
         group, frontier = set(), [next(iter(hits))]
@@ -244,6 +249,12 @@ def resolve_contacts(nodes, triangles, regions, recipe, labels=None, conductors=
                     top_reg = min(cands, key=lambda idx: extents[idx][2])
                     result.append(ContactSpec(item["name"], "gate", "region", region=top_reg, work_function=wf))
                     continue
+                if wanted_mat is None and not SILICIDES <= set(conductors):
+                    sil_cands = [r.idx for r in regions.values() if r.mat_id in SILICIDES and r.idx in extents]
+                    if sil_cands:
+                        top_reg = min(sil_cands, key=lambda idx: extents[idx][2])
+                        result.append(ContactSpec(item["name"], "gate", "region", region=top_reg, work_function=wf))
+                        continue
                 if wanted_mat is None and 4 not in conductors:
                     poly_edges = find_top_edges(nodes, regions, owners, numbers, {4}, 1e-6)
                     if poly_edges:
@@ -275,6 +286,16 @@ def resolve_contacts(nodes, triangles, regions, recipe, labels=None, conductors=
             if touching_cond:
                 # pick the topmost conductor connected to silicon (or resistive silicide on silicon)
                 top_reg = min(touching_cond, key=lambda idx: extents[idx][2])
+                result.append(ContactSpec(item["name"], top_kind, "region", region=top_reg, work_function=wf))
+                continue
+            touching_sil = {
+                other for shared in owners.values()
+                if shared & si_ids
+                for other in shared
+                if other in sil_ids and other in extents
+            }
+            if touching_sil:
+                top_reg = min(touching_sil, key=lambda idx: extents[idx][2])
                 result.append(ContactSpec(item["name"], top_kind, "region", region=top_reg, work_function=wf))
                 continue
             top_si = find_top_edges(nodes, regions, owners, numbers, {3}, 1e-6)

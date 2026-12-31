@@ -520,9 +520,89 @@ quit
         print(f"  PASS regrid device under CoSi2 FUSI gate: first Si row = {first_step_nm:.2f} nm")
 
 
+def test_resistive_tisi2_exposed_and_buried_gate_genius():
+    """Resistive TiSi2 flows without Al pads (CMOS161/CMOS180 style) and with a buried gate under ILD (RIT 100 nm style)."""
+    from implant_study import label_region
+    base = """
+line x loc=-0.6 spac=0.05 tag=left
+line x loc=-0.2 spac=0.02
+line x loc=0.0 spac=0.05
+line x loc=0.2 spac=0.02
+line x loc=0.6 spac=0.05 tag=right
+line y loc=0.0 spac=0.003 tag=top
+line y loc=0.15 spac=0.02
+line y loc=0.6 spac=0.1 tag=bot
+region silicon xlo=left xhi=right ylo=top yhi=bot
+bound exposed xlo=left xhi=right ylo=top yhi=top
+bound backside xlo=left xhi=right ylo=bot yhi=bot
+initialize boron conc=2e17 orient=100
+deposit oxide thick=0.01 divisions=2
+deposit poly thick=0.2 divisions=5 phosphorus conc=2e20
+etch poly right p1.x=0.2
+etch poly left p1.x=-0.2
+etch oxide right p1.x=0.2
+etch oxide left p1.x=-0.2
+implant arsenic dose=2e13 energy=20 pearson
+deposit oxide thick=0.08 divisions=4
+etch oxide dry thick=0.085
+implant arsenic dose=3e15 energy=40 pearson
+diffuse time=0.5 temp=950 nitrogen
+""" + TITANIUM
+    labels = {"S": {"x_um": (-0.55, -0.45)}, "G": {"x_um": (-0.05, 0.05)}, "D": {"x_um": (0.45, 0.55)}}
+    sweep = """
+SOLVE Type=DCSWEEP VScan=drain VStart=0 VStep=0.025 VStop=0.05 out.prefix=d
+SOLVE Type=DCSWEEP VScan=gate VStart=0 VStep=0.5 VStop=1.5 out.prefix=iv
+END
+"""
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        # 1. Directly exposed TiSi2 on S, G, D (no Al), with gate depletion
+        run_suprem(base + "structure outfile=exposed.str\n"
+                   # 2. Buried poly+TiSi2 gate under ILD oxide, with contact cuts and Al pads on S/D only
+                   "deposit oxide thick=0.15 divisions=3\n"
+                   "etch oxide start x=-0.58 y=-0.6\netch continue x=-0.38 y=-0.6\netch continue x=-0.38 y=0.05\netch done x=-0.58 y=0.05\n"
+                   "etch oxide start x=0.38 y=-0.6\netch continue x=0.58 y=-0.6\netch continue x=0.58 y=0.05\netch done x=0.38 y=0.05\n"
+                   "deposit aluminum thick=0.08 divisions=2\n"
+                   "etch aluminum start x=-0.35 y=-0.6\netch continue x=0.35 y=-0.6\netch continue x=0.35 y=0.05\netch done x=-0.35 y=0.05\n"
+                   "structure outfile=buried.str\nquit\n", root)
+
+        for name, depletion in (("exposed", True), ("buried", False)):
+            nodes, tris, regions, codes, rows = parse_suprem(root / f"{name}.str", auto_name_electrodes=False)
+            _, numbers, owners = contact_export.build_edges(tris)
+            body = find_body_edges(nodes, regions, owners, numbers, 1e-6)
+            ids = {}
+            for resistive in (False, True):
+                models = contact_export.DeviceModels(mobility="IALM", damping=True, fermi=True,
+                                                     silicide_resistive=resistive, poly_depletion=depletion)
+                conds = contact_export.active_conductors(models)
+                s_reg = label_region(nodes, tris, regions, {"name": "source", "label": "S", "material": None}, labels, conds)
+                g_reg = label_region(nodes, tris, regions, {"name": "gate", "label": "G", "material": None}, labels, conds)
+                d_reg = label_region(nodes, tris, regions, {"name": "drain", "label": "D", "material": None}, labels, conds)
+                contacts = [
+                    ContactSpec("source", "ohmic", "region", region=s_reg),
+                    ContactSpec("drain", "ohmic", "region", region=d_reg),
+                    ContactSpec("gate", "gate", "region", region=g_reg, work_function=4.17),
+                    ContactSpec("body", "ohmic", "boundary", edges=body),
+                ]
+                work = root / f"{name}_{resistive}"
+                work.mkdir()
+                deck, _ = contact_export.export_device(work, root / f"{name}.str", nodes, tris, regions, codes, rows, contacts, models)
+                txt = deck.read_text(encoding="utf-8")
+                if resistive:
+                    assert "ResistiveMetal=true" in txt
+                if resistive and name == "buried":
+                    assert "CONTACT  Type=GateContact  ID=gate" in txt
+                deck.write_text(classical_start(txt).replace("\nEND\n", sweep), encoding="utf-8")
+                run_genius(deck)
+                ids[resistive] = parse_iv_last(deck.parent / "iv.dat", "drain")[1]
+            ratio = ids[True] / ids[False]
+            assert 0.98 <= ratio <= 1.02, f"{name} resistive/ideal Id ratio {ratio:.4f}"
+            print(f"  PASS resistive TiSi2 ({name}): Id(1.5V)={ids[False]:.2e} A/um, resistive/ideal={ratio:.4f}")
+
+
 PARTS = {
     "specs": (test_parsers_and_specs, test_fusi_gate_device_mesh, test_schottky_diode_genius, test_schottky_capacitance_genius),
-    "bars": (test_resistive_silicide_bars_genius, test_tisi2_contacts_genius, test_tisi2_transistor_genius),
+    "bars": (test_resistive_silicide_bars_genius, test_tisi2_contacts_genius, test_tisi2_transistor_genius, test_resistive_tisi2_exposed_and_buried_gate_genius),
     "contacts": (test_schottky_barrier_physics_genius, test_schottky_source_drain_doping_genius, test_contact_current_and_mesh_genius),
 }
 

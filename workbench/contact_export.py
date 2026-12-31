@@ -227,6 +227,9 @@ def contact_mesh(triangles, regions, contacts, conductors=CONDUCTORS):
             raise ValueError(f"Enter a positive work function for {contact.name}.")
         if contact.target == "region":
             group = group_of.get(contact.region)
+            if group is None and contact.region in regions and regions[contact.region].mat_id in SILICIDES:
+                # A directly contacted resistive silicide (no metal pad above it) stays an unmerged region.
+                group = contact.region
             if group is None:
                 raise ValueError(f"Select a metal or polysilicon region for {contact.name}. "
                                  "Use exposed edges for a direct semiconductor contact."
@@ -349,7 +352,7 @@ def write_model_deck(deck, tif, triangles, contacts, models, regions=None):
                     for sc_id in sorted(adj[s_id] & semi_ids):
                         pair = sorted((sil_name, names[sc_id][1]))
                         sil_schottky_ifaces.append(f"{pair[0]}_to_{pair[1]}")
-            elif contact.kind == "gate" and not models.poly_depletion and reg_id in names and contact.work_function > 0:
+            elif contact.kind == "gate" and contact.target == "boundary" and not models.poly_depletion and reg_id in names and contact.work_function > 0:
                 sil_affinities[names[reg_id][1]] = contact.work_function
     lines = [f"{ENV_DIRECTIVE} GENIUS_VANDORT=1"] if models.vandort and not models.density_gradient else []
     rm_flag = " ResistiveMetal=true" if resistive_sil else ""
@@ -426,15 +429,25 @@ def export_device(destination, source, nodes, triangles, regions, codes, rows, c
         r.mat_id in SILICIDES for r in regions.values()
     )
     triangles, regions, contacts = contact_mesh(triangles, regions, contacts, active_conductors(models))
+    region_materials = {}
     if resistive:
-        # In Genius ResistiveMetal=true mode, material "Elec" is disallowed: export conductors as
-        # Resistance materials (Al, TiSi2, CoSi2, NiSi, NiSi2) and place SolderPad terminals on the
-        # exposed outer boundary edges of each contacted metal region.
+        # In Genius ResistiveMetal=true mode, material "Elec" cannot touch a Resistance metal region:
+        # export conductors as Resistance materials (Al, TiSi2, CoSi, CoSi2, NiSi, NiSi2) and place
+        # SolderPad terminals on the exposed outer boundary edges of each contacted metal/silicide
+        # region.  A buried electrode that has no exposed outer boundary and touches no other metal or
+        # silicide (e.g. a poly+TiSi2 gate encapsulated under ILD) stays an "Elec" CONTACT region.
         _, edge_numbers, edge_owners = build_edges(triangles)
         node_regions: dict[int, set[int]] = {}
         for tri in triangles:
             for nid in tri.nodes:
                 node_regions.setdefault(nid, set()).add(tri.region)
+        reg_adj: dict[int, set[int]] = {idx: set() for idx in regions}
+        for owners in edge_owners.values():
+            if len(owners) == 2:
+                a, b = tuple(owners)
+                reg_adj[a].add(b)
+                reg_adj[b].add(a)
+        metal_mats = CONDUCTORS - ({4} if depletion else set())
         converted = []
         for contact in contacts:
             if contact.target == "region":
@@ -450,9 +463,13 @@ def export_device(destination, source, nodes, triangles, regions, codes, rows, c
                     and all(node_regions[nid] == {contact.region} for nid in edge)
                 )
                 exposed = clean_exposed or all_exposed
-                if not exposed:
+                if exposed:
+                    converted.append(replace(contact, target="boundary", edges=exposed))
+                elif not any(regions[nb].mat_id in metal_mats for nb in reg_adj.get(contact.region, ())):
+                    region_materials[contact.region] = "Elec"
+                    converted.append(contact)
+                else:
                     raise ValueError(f"Contact {contact.name}: no exposed outer boundary on resistive metal region.")
-                converted.append(replace(contact, target="boundary", edges=exposed))
             else:
                 converted.append(contact)
         contacts = converted
@@ -468,7 +485,8 @@ def export_device(destination, source, nodes, triangles, regions, codes, rows, c
         if depletion or resistive:
             write_tif(tif, nodes, triangles, regions, codes, rows, body_tol=1e-6, contacts=contacts,
                       material_map=mat_map,
-                      doping_cap={4: models.poly_active_max} if (depletion and models.poly_active_max) else None)
+                      doping_cap={4: models.poly_active_max} if (depletion and models.poly_active_max) else None,
+                      region_materials=region_materials or None)
         else:
             write_tif(tif, nodes, triangles, regions, codes, rows, body_tol=1e-6, contacts=contacts)
         if models is None:

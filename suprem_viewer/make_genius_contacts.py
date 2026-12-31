@@ -540,12 +540,15 @@ def write_tif(
     contacts: list[ContactSpec] | None = None,
     material_map: dict[int, str] | None = None,
     doping_cap: dict[int, float] | None = None,
+    region_materials: dict[int, str] | None = None,
 ) -> dict[str, int]:
     """material_map: SUPREM material id -> TIF material for this export (default SUPREM_MATERIAL_TO_TIF;
     pass a copy instead of changing the module map).  doping_cap: SUPREM material id -> cap (cm^-3) on
     the exported Accept + Donor of its nodes, both scaled (e.g. inactive poly dopant).
+    region_materials: optional region id -> TIF material override (e.g. a buried Elec gate in ResistiveMetal mode).
     (2026-12-02, audits G4/G5)"""
     mm = dict(SUPREM_MATERIAL_TO_TIF if material_map is None else material_map)
+    rm = dict(region_materials or {})
     quality = check_mesh_quality(nodes, tris)
 
     # dense 1-based ids (the TIF reader indexes by them) (2026-12-02, audit G5); identity for the
@@ -561,6 +564,7 @@ def write_tif(
         tris = [Tri(tri_id[t.idx], region_id[t.region], tuple(node_id[n] for n in t.nodes),
                     tuple(tri_id.get(m, -1024) if m > 0 else m for m in t.neigh)) for t in tris]
         regions = {region_id[k]: Region(region_id[k], r.mat_id, r.name) for k, r in regions.items()}
+        rm = {region_id[k]: v for k, v in rm.items() if k in region_id}
         if contacts is not None:
             contacts = [ContactSpec(c.name, c.kind, c.target,
                                     region_id[c.region] if c.region is not None else None,
@@ -629,7 +633,8 @@ def write_tif(
         for idx in sorted(regions):
             region = regions[idx]
             name = region_contact_names.get(idx, region.name)
-            fout.write(f"r {idx:4d} {mm.get(region.mat_id, 'Vacuum'):<14s} {name}\n")
+            reg_mat = rm.get(idx, mm.get(region.mat_id, "Vacuum"))
+            fout.write(f"r {idx:4d} {reg_mat:<14s} {name}\n")
             for eidx in by_region.get(idx, []):
                 fout.write(f"b {eidx:8d}\n")
 
