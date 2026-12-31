@@ -579,6 +579,9 @@ int SolverControl::set_model ( const Parser::Card & c )
     }
   }
 
+  // trap-assisted tunneling: the field shortens the SRH lifetimes
+  model.TrapAssistedTunneling = c.is_parameter_exist("tat") && c.is_enum_value("tat", "hurkx");
+
   // fermi statistics and incomplete ionization
   model.Fermi                 = c.get_bool("fermi", false);
   model.IncompleteIonization  = c.get_bool("incompleteionization", false);

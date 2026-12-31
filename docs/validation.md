@@ -63,7 +63,7 @@ The NMOS thresholds in UCB's Fig. 15 and Table 8 were measured on a 2.5 µm wide
 - Sheet resistances remain high for N+ S/D (`58` vs. `40 Ω/sq`) and n-well (`989` vs. `770 Ω/sq`); P+ S/D is within 8 % (`74` vs. `80 Ω/sq`).
 - NMOS $V_t$ rolls off by **57 mV** from $L = 2$ to $0.4\,\mu\text{m}$, whereas Berkeley's measured wafers remain nearly flat.
 - Gate $C$–$V$ matches accumulation within 2 % (`4.22` vs. `4.14 fF/µm²`) and inversion within 2 % (`3.71` vs. `3.63 fF/µm²` at 2.8 V), but turns on **0.21–0.31 V early** on the rising inversion edge. In 1D checks with the same doping, simulating at 1 MHz (the measurement frequency is not stated in UCB's report) closes this shift to within 14 mV.
-- Simulated off-state leakage (`~9e-14 A/µm`) omits defect-assisted junction leakage (`1.2e-11 A/µm` measured).
+- Simulated off-state leakage (`~9e-14 A/µm`) lies far below the measured junction leakage (`1.2e-11 A/µm`). The deck leaves trap-assisted tunneling off (`physics tat=on`), and it has not been rerun with it.
 
 ## 8. Device Mesh, Mobility & Cross-Process Transfer (UCB CMOS 180)
 
@@ -134,3 +134,18 @@ All five silicide materials ($\text{TiSi}_2$, $\text{CoSi}$, $\text{CoSi}_2$, $\
 - $\text{NiSi}_2$ defaults to Si(111) (`WorkFunction=4.83`); on Si(100), set `WorkFunction=4.71` or simulated currents will be ~100× too low.
 - $\text{CoSi}$'s growth prefactor is only lower-bounded and its 0.68 eV barrier is an unchecked handbook value; dopant diffusivities in $\text{CoSi}$, $\text{NiSi}$, and $\text{NiSi}_2$ are estimates.
 - Snowplow push-out (7 nm decay length) was calibrated only on As in $\text{NiSi}$ and reused for other dopants and Co silicides.
+
+## 11. Trap-Assisted Tunneling
+
+`physics tat=on` (Hurkx 1992) against published diode currents. "Fitted" values were adjusted to that data set; "predicted" ones were not. Details: `suprem4/doc/tat_leakage_20261231.md`; test: `suprem4/tests/test_genius_leakage.py`.
+
+| Data | Simulated / measured | Status |
+|---|---|---|
+| Reverse diode, 295 K, 0.1–1.9 V (Klaassen 1991, Fig. 4) | 0.93–1.07 | Fitted (doping, lifetime) |
+| Same diode, 311–392 K, 0.1–1.9 V | mean 0.96–1.02, range 0.66–1.22 | Predicted; too low at 0.1 V |
+| Same diode, 295 K, 3.3 V, with `bbt=hurkx` / `bbt=local` | 0.28 / 0.96 | Predicted; `bbt=hurkx` too low |
+| Reverse diode, 0.7–5 V, stated doping $2.5\times10^{17}$ (arXiv:1712.03011, AB5) | 0.34 at 5 V | Lifetime fitted; too low above 2 V |
+| Same diode with doping $3.5\times10^{17}$, impact ionization on | 0.88–1.11 | Fitted (doping, lifetime) |
+| Diodes at $1.5$ and $3.6\times10^{18}$ (same paper, AB3, AB1), with band-to-band tunneling | up to 2200 and 13 times (`bbt=hurkx`), 35000 and 8200 times (`bbt=local`) too high | **Fails**: default band-to-band constants with an abrupt junction |
+
+Without tunneling, SRH alone is 10 to over 100 times too low on the 295 K diode.

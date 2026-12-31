@@ -58,6 +58,7 @@ struct AdvancedModel
     TunnelingSelfConsistently = false;
     BandBandTunneling = false;
     BandBandHurkx = false;
+    TrapAssistedTunneling = false;
 
     ImpactIonization = false;
     II_Force = ModelSpecify::GradQf;
@@ -164,6 +165,11 @@ struct AdvancedModel
    * multiply the local band band tunneling rate by the Hurkx factor (no net tunneling in equilibrium)
    */
   bool    BandBandHurkx;
+
+  /**
+   * specify if the electric field should shorten the Shockley-Read-Hall lifetimes (Hurkx's trap-assisted tunneling)
+   */
+  bool    TrapAssistedTunneling;
 
 
   //-----------------------------------------------------------

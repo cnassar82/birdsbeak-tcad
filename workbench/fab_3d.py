@@ -302,28 +302,13 @@ def mesh_argv(state: Path, deck: Path, layout: Path, device: str, options: dict,
     return argv
 
 
-def _keep_models(head: str, test: str) -> str:
-    """A MODEL card resets the settings it does not name, so the test's own MODEL cards (impact
-    ionization) repeat the header's for their region."""
-    base = {}
-    for card in re.findall(r"^MODEL\s+(.*)$", head, flags=re.M):
-        words = dict(word.split("=", 1) for word in card.split() if "=" in word)
-        base[words.pop("Region", "")] = words
-
-    def merged(match):
-        words = dict(word.split("=", 1) for word in match[1].split() if "=" in word)
-        have = {key.casefold() for key in words}
-        more = [f"{k}={v}" for k, v in base.get(words.get("Region", ""), {}).items() if k.casefold() not in have]
-        return " ".join([match[0], *more])
-    return re.sub(r"^MODEL\s+(.*)$", merged, test, flags=re.M)
-
-
 def test_decks(case_dir: Path, genius_text: str, genius_name: str) -> list[tuple[str, str, str, Path, Path]]:
     """[(kind, prefix, deck text, header deck, mesh)]: the Genius deck of each `test` card of a 3D
     wafer's Genius file: the device mesh's header (process3d.device: import, contacts from the
     labels, interfaces, models, method), then the test's sweeps as in 2D (electrical.measurement_cards)."""
     import device_deck
-    from electrical import measurement_cards, quantum_start
+    from contact_export import add_leakage
+    from electrical import keep_models, measurement_cards, quantum_start
     spec = device_deck.parse(genius_text, genius_name)
     if not spec.tests:
         return []
@@ -345,6 +330,7 @@ def test_decks(case_dir: Path, genius_text: str, genius_name: str) -> list[tuple
                 break
             if words[:1] in (["p"], ["t"]):
                 break
+    head = add_leakage(head, silicon, spec.models)
     if spec.method_card:
         head = re.sub(r"^METHOD\b.*$", lambda _: spec.method_card, head, count=1, flags=re.M)
     # a metal gate region takes the work function of its CONTACT card, so one mesh serves every value
@@ -361,7 +347,7 @@ def test_decks(case_dir: Path, genius_text: str, genius_name: str) -> list[tuple
         test = "SOLVE Type=Equilibrium" if kind == device_deck.CUSTOM else measurement_cards(kind, item)
         if extra:
             test += "\n" + "\n".join(extra)
-        test = _keep_models(head, test)
+        test = keep_models(head + options, test)
         runs.append((kind, item["prefix"], quantum_start(f"{head}{options}\n{test}\nEND\n"), header, mesh))
     return runs
 

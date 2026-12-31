@@ -122,8 +122,52 @@ def first_solve():
     assert classical_start(loaded) == loaded                                            # no equilibrium solve first
 
 
+def leakage():
+    """Every leakage switch of the physics card: form -> card -> models -> Genius cards, and back into the form."""
+    from contact_export import SRH_OFF, DeviceModels, add_leakage, leakage_cards
+    import genius_specs
+    from electrical import keep_models
+    form = {field['name']: field['default'] for field in genius_specs.physics_form({})}
+    assert genius_specs.physics_card(form) == 'physics'                 # the defaults write nothing
+    assert leakage_cards('si', ['ox_to_si'], DeviceModels()) == ([], [])
+    switched = {'srh': 'off', 'srh_tau': '1e-06', 'auger': 'off', 'tat': 'on', 'bbt': 'hurkx', 'impact': 'on', 'dit': '1e+11',
+                'surface_recomb': '100', 'gate_tunneling': 'direct', 'hot_carrier': 'on', 'schottky_tunneling': 'off'}
+    assert switched.keys() <= form.keys(), switched.keys() - form.keys()
+    for name, value in switched.items():
+        if name == 'tat':
+            assert 'TAT=hurkx' in leakage_cards('si', [], device_deck.parse('physics tat=on').models)[1]
+        card = genius_specs.physics_card(dict(form, **{name: value}))
+        assert card.startswith(f'physics {name}='), card
+        back = {f['name']: f['default'] for f in genius_specs.physics_form(genius_specs.file_physics(card))}
+        changed = {key for key in form if back[key] != form[key]}
+        assert changed == {name}, (card, changed)
+        models = device_deck.parse(card).models
+        if name not in ('dit', 'schottky_tunneling'):                   # those two are written with traps and contacts
+            assert leakage_cards('si', ['ox_to_si'], models) != ([], []), card
+    assert f'{SRH_OFF:g}' in leakage_cards('si', [], DeviceModels(srh=False))[0][0]
+    # the header of the 3D route gets the same settings, once
+    head = ('BOUNDARY Type=InsulatorInterface ID=ox_to_si QF=1e10\nMODEL Region=si Fermi=false BBT=hurkx\n'
+            'MODEL Region=poly Fermi=false\n')
+    models = device_deck.parse('physics tat=on bbt=hurkx impact=on surface_recomb=100').models
+    full = add_leakage(head, 'si', models)
+    assert add_leakage(full, 'si', models) == full and add_leakage(head, 'si', DeviceModels()) == head
+    line = next(line for line in full.splitlines() if line.startswith('MODEL Region=si'))
+    assert 'TAT=hurkx' in line and line.count('BBT=') == 1 and 'MODEL Region=poly Fermi=false' in full.splitlines()
+    # a test's own MODEL card must not reset the header's settings
+    kept = keep_models(full, 'MODEL Region=si II=Local II.Force=GradQf')
+    assert 'TAT=hurkx' in kept and 'BBT=hurkx' in kept and kept.lower().count('ii=local') == 1, kept
+    expect_error('physics tat=on srh=off', 'needs srh=on')
+    expect_error('physics gate_tunneling=yes', 'gate_tunneling= is one of')
+    expect_error('physics srh_tau=0', 'SRH lifetime')
+    expect_error('physics gate_tunneling=fn poly_depletion=on', 'poly_depletion=on')
+    expect_error('physics hot_carrier=on poly_depletion=on', 'poly_depletion=on')
+    expect_error('CONTACT Type=OhmicContact ID=d\ntest bvdss vds.stop=3 impact=nonlocal', 'local or existing')
+    print('leakage switches: form, card and Genius cards OK')
+
+
 if __name__ == '__main__':
     parsing()
     lookup()
     examples()
     first_solve()
+    leakage()

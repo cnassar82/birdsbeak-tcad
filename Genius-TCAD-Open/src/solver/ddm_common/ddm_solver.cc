@@ -126,7 +126,7 @@ void DDMSolverBase::hook_ksp_post_solve()
 
 int DDMSolverBase::create_solver()
 {
-  // the Hurkx factor is in the DDML1 and density-gradient equations only: do not solve with the plain local rate instead
+  // the Hurkx factor and trap-assisted tunneling are in the DDML1 and density-gradient equations only: do not solve without them
   const SolverSpecify::SolverType type = this->solver_type();
   if( type == SolverSpecify::DDML2 || type == SolverSpecify::EBML3 || type == SolverSpecify::HALLDDML1 )
     for(unsigned int n=0; n<_system.n_regions(); n++)
@@ -135,6 +135,11 @@ int DDMSolverBase::create_solver()
       if( region->type() == SemiconductorRegion && region->get_advanced_model()->BandBandHurkx )
       {
         MESSAGE<<"ERROR: Region "<<region->name()<<": BBT=hurkx works with METHOD Type=DDML1 and QDDM only. Use BBT=local with this solver."<<std::endl; RECORD();
+        genius_error();
+      }
+      if( region->type() == SemiconductorRegion && region->get_advanced_model()->TrapAssistedTunneling )
+      {
+        MESSAGE<<"ERROR: Region "<<region->name()<<": TAT=hurkx works with METHOD Type=DDML1 and QDDM only."<<std::endl; RECORD();
         genius_error();
       }
     }

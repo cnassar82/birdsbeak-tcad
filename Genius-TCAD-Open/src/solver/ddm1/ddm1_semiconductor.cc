@@ -23,6 +23,7 @@
 
 #include "elem.h"
 #include "bbt_hurkx.h"
+#include "tat_hurkx.h"
 #include "simulation_system.h"
 #include "semiconductor_region.h"
 #include "solver_specify.h"
@@ -606,6 +607,27 @@ void SemiconductorSimulationRegion::DDM1_Function(PetscScalar * x, Vec f, Insert
             ibbt.push_back( n2_global_offset + 2);
             bbt.push_back ( 0.5*GBTBT2*truncated_partial_volume );
           }
+        }
+
+        if (get_advanced_model()->TrapAssistedTunneling && SolverSpecify::Type!=SolverSpecify::EQUILIBRIUM)
+        {
+          const PetscScalar F = E.size();
+          mt->mapping(fvm_n1->root_node(), n1_data, SolverSpecify::clock);
+          const PetscScalar RTAT1 = tat_hurkx_recombination<PetscScalar>(mt->band, p1, n1, F, T);
+          mt->mapping(fvm_n2->root_node(), n2_data, SolverSpecify::clock);
+          const PetscScalar RTAT2 = tat_hurkx_recombination<PetscScalar>(mt->band, p2, n2, F, T);
+          if( fvm_n1->on_processor() )
+            for(int c=1; c<3; ++c)
+            {
+              ibbt.push_back( n1_global_offset + c );
+              bbt.push_back ( -0.5*RTAT1*truncated_partial_volume );
+            }
+          if( fvm_n2->on_processor() )
+            for(int c=1; c<3; ++c)
+            {
+              ibbt.push_back( n2_global_offset + c );
+              bbt.push_back ( -0.5*RTAT2*truncated_partial_volume );
+            }
         }
 
         if (get_advanced_model()->ImpactIonization && SolverSpecify::Type!=SolverSpecify::EQUILIBRIUM)
@@ -1306,6 +1328,27 @@ void SemiconductorSimulationRegion::DDM1_Jacobian(PetscScalar * x, SparseMatrix<
           }
         }
 
+        if (get_advanced_model()->TrapAssistedTunneling && SolverSpecify::Type!=SolverSpecify::EQUILIBRIUM)
+        {
+          const AutoDScalar F = E.size();
+          mt->mapping(fvm_n1->root_node(), n1_data, SolverSpecify::clock);
+          const AutoDScalar RTAT1 = tat_hurkx_recombination<AutoDScalar>(mt->band, p1, n1, F, T);
+          mt->mapping(fvm_n2->root_node(), n2_data, SolverSpecify::clock);
+          const AutoDScalar RTAT2 = tat_hurkx_recombination<AutoDScalar>(mt->band, p2, n2, F, T);
+          if( fvm_n1->on_processor() )
+          {
+            const AutoDScalar continuity = -0.5*RTAT1*truncated_partial_volume;
+            for(int c=1; c<3; ++c)
+              jac->add_row(  row[c],  cell_col.size(),  &cell_col[0],  continuity.getADValue() );
+          }
+          if( fvm_n2->on_processor() )
+          {
+            const AutoDScalar continuity = -0.5*RTAT2*truncated_partial_volume;
+            for(int c=1; c<3; ++c)
+              jac->add_row(  row[3+c],  cell_col.size(),  &cell_col[0],  continuity.getADValue() );
+          }
+        }
+
         if (get_advanced_model()->ImpactIonization && SolverSpecify::Type!=SolverSpecify::EQUILIBRIUM)
         {
           // consider impact-ionization
@@ -1783,15 +1826,19 @@ void SemiconductorSimulationRegion::DDM1_Update_Solution(PetscScalar *lxx)
     node_data->Eqc() = node_data->Ec();
     node_data->Eqv() = node_data->Ev();
 
+    // the band edges of the fluxes: with the shifts of strain and of the van Dort correction. Without them the
+    // quasi-Fermi levels were not flat in equilibrium (2026-12-31)
+    const PetscScalar Ec_flux = node_data->Ec() + node_data->dEcStrain();
+    const PetscScalar Ev_flux = node_data->Ev() + node_data->dEvStrain();
     if(get_advanced_model()->Fermi)
     {
-      node_data->qFn() = node_data->Ec() + inv_fermi_half(fabs(n/node_data->Nc()))*kb*T;
-      node_data->qFp() = node_data->Ev() - inv_fermi_half(fabs(p/node_data->Nv()))*kb*T;
+      node_data->qFn() = Ec_flux + inv_fermi_half(fabs(n/node_data->Nc()))*kb*T;
+      node_data->qFp() = Ev_flux - inv_fermi_half(fabs(p/node_data->Nv()))*kb*T;
     }
     else
     {
-      node_data->qFn() = node_data->Ec() + log(fabs(n/node_data->Nc()))*kb*T;
-      node_data->qFp() = node_data->Ev() - log(fabs(p/node_data->Nv()))*kb*T;
+      node_data->qFn() = Ec_flux + log(fabs(n/node_data->Nc()))*kb*T;
+      node_data->qFp() = Ev_flux - log(fabs(p/node_data->Nv()))*kb*T;
     }
 
     node_data->Recomb() = mt->band->Recomb(p, n, T);

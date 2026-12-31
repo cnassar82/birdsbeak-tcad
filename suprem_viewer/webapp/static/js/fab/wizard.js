@@ -37,12 +37,15 @@ function control(field, value, onChange) {
 }
 
 export function form(fields, values, onChange) {
-  return h("div", { class: "wz-form" }, fields.map((f) => {
+  let section = null;
+  return h("div", { class: "wz-form" }, fields.flatMap((f) => {
     if (!(f.name in values)) values[f.name] = f.default ?? "";
-    return h("div", { class: "wz-row" },
+    const heading = f.section && f.section !== section ? [h("h4", { class: "wz-section" }, f.section)] : [];
+    section = f.section ?? null;
+    return [...heading, h("div", { class: "wz-row" },
       h("label", { for: "wz-" + f.name.replace(/\W/g, "_") }, f.label),
       h("div", { class: "wz-ctl" }, control(f, values[f.name], (v) => { values[f.name] = v; onChange(f); })),
-      h("div", { class: "wz-hint" }, f.hint || ""));
+      h("div", { class: "wz-hint" }, f.hint || ""))];
   }));
 }
 

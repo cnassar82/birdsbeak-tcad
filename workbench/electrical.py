@@ -82,6 +82,22 @@ def quantum_start(deck: str) -> str:
     return deck[:card.start()] + stages + rest
 
 
+def keep_models(head: str, test: str) -> str:
+    """A MODEL card resets the settings it does not name, so the test's own MODEL cards (impact
+    ionization) repeat the header's for their region."""
+    base = {}
+    for card in re.findall(r"^MODEL\s+(.*)$", head, flags=re.M):
+        words = dict(word.split("=", 1) for word in card.split() if "=" in word)
+        base[words.pop("Region", "")] = words
+
+    def merged(match):
+        words = dict(word.split("=", 1) for word in match[1].split() if "=" in word)
+        have = {key.casefold() for key in words}
+        more = [f"{k}={v}" for k, v in base.get(words.get("Region", ""), {}).items() if k.casefold() not in have]
+        return " ".join([match[0], *more])
+    return re.sub(r"^MODEL\s+(.*)$", merged, test, flags=re.M)
+
+
 def measurement_cards(kind, values):
     def number(name):
         try:

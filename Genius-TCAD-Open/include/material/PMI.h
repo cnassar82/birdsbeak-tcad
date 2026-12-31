@@ -780,6 +780,12 @@ public:
 
 
   /**
+   * @return tunneling mass of the trap-assisted tunneling model, in free electron masses (0.25: Hurkx 1992, silicon)
+   */
+  virtual PetscScalar TunnelMassTAT  () {return 0.25;}
+
+
+  /**
    * @return direct recombination rate
    */
   virtual PetscScalar R_Direct     (const PetscScalar &p, const PetscScalar &n, const PetscScalar &Tl) =0;

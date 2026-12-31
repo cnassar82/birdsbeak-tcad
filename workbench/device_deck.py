@@ -78,7 +78,7 @@ DEFAULTS = {
 REQUIRED = {"transfer": ("vds", "vgs.stop"), "output": ("vgs", "vds.stop"), "bvdss": ("vds.stop",),
             "cv": ("vg.start", "vg.stop"), "gummel": ("vce", "vbe.stop"), "icvce": ("ib", "vce.stop"),
             "diode": (), "custom": ("prefix",)}
-IMPACT = {"local": "Local", "nonlocal": "Nonlocal", "existing": "Existing model"}
+IMPACT = {"local": "Local", "existing": "Existing model"}
 MATERIALS = {"poly": 4, "polysilicon": 4, "aluminum": 6, "aluminium": 6, "al": 6, "titanium": 9, "ti": 9,
              "tisi2": 10, "silicide": 10, "molybdenum": 11, "mo": 11,
              "cobalt": 12, "co": 12, "cosi2": 13, "cosi": 17,
@@ -179,7 +179,7 @@ def physics(params: dict[str, str], line: int) -> DeviceModels:
             if not match:
                 raise ValueError(f"Line {line}: mobility= is one of {', '.join(MOBILITY_MODELS)}.")
             values[name] = match[0]
-        elif name == "bbt":
+        elif name in {"bbt", "gate_tunneling"}:
             values[name] = value.casefold()
         elif name == "quantum":
             values[name] = "holes" if value.casefold() == "holes" else "on" if flag(value, name) else "off"
@@ -287,7 +287,9 @@ def test(params: dict[str, str], line: int) -> dict:
     values = dict(DEFAULTS[name])
     for key, value in given.items():
         if keys[key] == "impact":
-            value = IMPACT.get(value.casefold(), value)
+            value = IMPACT.get(value.casefold().removesuffix(" model"))
+            if value is None:
+                raise ValueError(f"Line {line}: impact= is {' or '.join(IMPACT)}.")
         values[keys[key]] = value
     return {"kind": KINDS[name], "values": values, "cards": [], "line": line}
 

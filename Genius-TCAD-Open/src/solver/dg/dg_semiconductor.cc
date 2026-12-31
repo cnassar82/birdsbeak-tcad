@@ -24,6 +24,7 @@
 
 #include "elem.h"
 #include "bbt_hurkx.h"
+#include "tat_hurkx.h"
 #include "simulation_system.h"
 #include "semiconductor_region.h"
 #include "solver_specify.h"
@@ -616,6 +617,35 @@ void SemiconductorSimulationRegion::DG_Function(PetscScalar * x, Vec f, InsertMo
             iy.push_back( fvm_n2->global_offset() + 2);
             y.push_back ( 0.5*GBTBT2*truncated_partial_volume );
           }
+        }
+
+        if (get_advanced_model()->TrapAssistedTunneling && SolverSpecify::Type!=SolverSpecify::EQUILIBRIUM)
+        {
+          const PetscScalar F = E.size();
+          mt->mapping(fvm_n1->root_node(), n1_data, SolverSpecify::clock);
+          PetscScalar nc1 = n1, pc1 = p1;
+          // classical-equivalent densities (their product is nie^2 in equilibrium)
+          if(qn_offset != invalid_uint) nc1 = n1*exp((Ec1 - Ec1_cl)/(kb*T));
+          if(qp_offset != invalid_uint) pc1 = p1*exp((Ev1_cl - Ev1)/(kb*T));
+          const PetscScalar RTAT1 = tat_hurkx_recombination<PetscScalar>(mt->band, pc1, nc1, F, T);
+          mt->mapping(fvm_n2->root_node(), n2_data, SolverSpecify::clock);
+          PetscScalar nc2 = n2, pc2 = p2;
+          // classical-equivalent densities (their product is nie^2 in equilibrium)
+          if(qn_offset != invalid_uint) nc2 = n2*exp((Ec2 - Ec2_cl)/(kb*T));
+          if(qp_offset != invalid_uint) pc2 = p2*exp((Ev2_cl - Ev2)/(kb*T));
+          const PetscScalar RTAT2 = tat_hurkx_recombination<PetscScalar>(mt->band, pc2, nc2, F, T);
+          if( fvm_n1->root_node()->processor_id()==Genius::processor_id() )
+            for(int c=1; c<3; ++c)
+            {
+              iy.push_back( fvm_n1->global_offset() + c );
+              y.push_back ( -0.5*RTAT1*truncated_partial_volume );
+            }
+          if( fvm_n2->root_node()->processor_id()==Genius::processor_id() )
+            for(int c=1; c<3; ++c)
+            {
+              iy.push_back( fvm_n2->global_offset() + c );
+              y.push_back ( -0.5*RTAT2*truncated_partial_volume );
+            }
         }
 
         if (get_advanced_model()->ImpactIonization && SolverSpecify::Type!=SolverSpecify::EQUILIBRIUM)
@@ -1281,6 +1311,35 @@ void SemiconductorSimulationRegion::DG_Jacobian(PetscScalar * x, SparseMatrix<Pe
           }
         }
 
+        if (get_advanced_model()->TrapAssistedTunneling && SolverSpecify::Type!=SolverSpecify::EQUILIBRIUM)
+        {
+          const AutoDScalar F = E.size();
+          mt->mapping(fvm_n1->root_node(), n1_data, SolverSpecify::clock);
+          AutoDScalar nc1 = n1, pc1 = p1;
+          // classical-equivalent densities (their product is nie^2 in equilibrium)
+          if(qn_offset != invalid_uint) nc1 = n1*exp((Ec1 - Ec1_cl)/(kb*T));
+          if(qp_offset != invalid_uint) pc1 = p1*exp((Ev1_cl - Ev1)/(kb*T));
+          const AutoDScalar RTAT1 = tat_hurkx_recombination<AutoDScalar>(mt->band, pc1, nc1, F, T);
+          mt->mapping(fvm_n2->root_node(), n2_data, SolverSpecify::clock);
+          AutoDScalar nc2 = n2, pc2 = p2;
+          // classical-equivalent densities (their product is nie^2 in equilibrium)
+          if(qn_offset != invalid_uint) nc2 = n2*exp((Ec2 - Ec2_cl)/(kb*T));
+          if(qp_offset != invalid_uint) pc2 = p2*exp((Ev2_cl - Ev2)/(kb*T));
+          const AutoDScalar RTAT2 = tat_hurkx_recombination<AutoDScalar>(mt->band, pc2, nc2, F, T);
+          if( fvm_n1->root_node()->processor_id()==Genius::processor_id() )
+          {
+            const AutoDScalar continuity = -0.5*RTAT1*truncated_partial_volume;
+            for(int c=1; c<3; ++c)
+              jac->add_row(  row[c],  cell_col.size(),  &cell_col[0],  continuity.getADValue() );
+          }
+          if( fvm_n2->root_node()->processor_id()==Genius::processor_id() )
+          {
+            const AutoDScalar continuity = -0.5*RTAT2*truncated_partial_volume;
+            for(int c=1; c<3; ++c)
+              jac->add_row(  row[n_variables+c],  cell_col.size(),  &cell_col[0],  continuity.getADValue() );
+          }
+        }
+
         if (get_advanced_model()->ImpactIonization && SolverSpecify::Type!=SolverSpecify::EQUILIBRIUM)
         {
           // consider impact-ionization
@@ -1617,15 +1676,19 @@ void SemiconductorSimulationRegion::DG_Update_Solution(PetscScalar *lxx)
     else
       node_data->Eqv() = node_data->Ev();
 
+    // the band edges of the fluxes: the quantum potential where it is solved, else with the strain and van Dort
+    // shifts. Without them the quasi-Fermi levels were not flat in equilibrium (2026-12-31)
+    const PetscScalar Ec_flux = (qn_offset != invalid_uint) ? node_data->Eqc() : node_data->Ec() + node_data->dEcStrain();
+    const PetscScalar Ev_flux = (qp_offset != invalid_uint) ? node_data->Eqv() : node_data->Ev() + node_data->dEvStrain();
     if(get_advanced_model()->Fermi)
     {
-      node_data->qFn() = -(e*V + node_data->affinity()) + inv_fermi_half(fabs(n/node_data->Nc()))*kb*T;
-      node_data->qFp() = -(e*V + node_data->affinity() + mt->band->Eg(T)) - inv_fermi_half(fabs(p/node_data->Nv()))*kb*T;
+      node_data->qFn() = Ec_flux + inv_fermi_half(fabs(n/node_data->Nc()))*kb*T;
+      node_data->qFp() = Ev_flux - inv_fermi_half(fabs(p/node_data->Nv()))*kb*T;
     }
     else
     {
-      node_data->qFn() = -(e*V + node_data->affinity()) + log(fabs(n/node_data->Nc()))*kb*T;
-      node_data->qFp() = -(e*V + node_data->affinity() + mt->band->Eg(T)) - log(fabs(p/node_data->Nv()))*kb*T;
+      node_data->qFn() = Ec_flux + log(fabs(n/node_data->Nc()))*kb*T;
+      node_data->qFp() = Ev_flux - log(fabs(p/node_data->Nv()))*kb*T;
     }
 
     node_data->Recomb() = mt->band->Recomb(p, n, T);

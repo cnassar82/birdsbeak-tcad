@@ -22,6 +22,7 @@
 #include <numeric>
 
 #include "simulation_system.h"
+#include "solver_specify.h"
 #include "semiconductor_region.h"
 #include "insulator_region.h"
 #include "boundary_condition_is.h"
@@ -105,6 +106,10 @@ void InsulatorSemiconductorInterfaceBC::_gate_current()
     PetscScalar Ev_gate = bc_elem_face->interpolation(Ev_elem, point_injection);
     PetscScalar Efn_gate = bc_elem_face->interpolation(qfn_elem, point_injection);
     PetscScalar Efp_gate = bc_elem_face->interpolation(qfp_elem, point_injection);
+    // the levels of an ideal gate follow from the contact's work function, not from the affinity of the material it is
+    // drawn with: with 4.17 eV on poly (4.25 eV) both sides of the oxide were 0.08 eV apart at zero bias (2026-12-31)
+    if(bc->bc_type() == GateContact)
+      Ec_gate = Ev_gate = Efn_gate = Efp_gate = -e*(V_gate + bc->scalar("workfunction"));
     // Ec/Ev is meaning less for metal
     /*
     if(region->type() == MetalRegion ||  region->type() == ElectrodeRegion )
@@ -123,8 +128,13 @@ void InsulatorSemiconductorInterfaceBC::_gate_current()
     PetscScalar V_semi = semiconductor_node->node_data()->psi();
     PetscScalar n_semi = semiconductor_node->node_data()->n();
     PetscScalar p_semi = semiconductor_node->node_data()->p();
-    PetscScalar Ec_semi = semiconductor_node->node_data()->Ec();
-    PetscScalar Ev_semi = semiconductor_node->node_data()->Ev();
+    // the band edges that belong to n, p and the quasi-Fermi levels (2026-12-31): with the quantum potential or the
+    // van Dort shift; with the plain edges direct tunneling gave a current with every contact at 0 V
+    const bool dg_solver = SolverSpecify::Solver == SolverSpecify::DENSITY_GRADIENT;
+    PetscScalar Ec_semi = dg_solver && semiconductor_region->advanced_model().QNEnabled ? semiconductor_node->node_data()->Eqc()
+                          : semiconductor_node->node_data()->Ec() + semiconductor_node->node_data()->dEcStrain();
+    PetscScalar Ev_semi = dg_solver && semiconductor_region->advanced_model().QPEnabled ? semiconductor_node->node_data()->Eqv()
+                          : semiconductor_node->node_data()->Ev() + semiconductor_node->node_data()->dEvStrain();
     PetscScalar Affinity_semi = semiconductor_node->node_data()->affinity();
     PetscScalar Efn_semi = semiconductor_node->node_data()->qFn();
     PetscScalar Efp_semi = semiconductor_node->node_data()->qFp();
@@ -183,10 +193,13 @@ void InsulatorSemiconductorInterfaceBC::_gate_current()
       const VectorValue<Real> & _norm = semiconductor_node->norm(); // norm to insulator interface
       // stupid code... we can not dot point with VectorValue<PetscScalar> yet.
       VectorValue<PetscScalar> norm(_norm(0), _norm(1), _norm(2));
-      VectorValue<PetscScalar> E = -semiconductor_node->gradient(POTENTIAL, false);
+      // the field that heats the carriers is the gradient of their quasi-Fermi level along the interface. The gradient
+      // of the potential also holds the built-in field of the source and drain junctions, which heats nothing (2026-12-31)
+      VectorValue<PetscScalar> En = semiconductor_node->gradient(QFN, false)/e;
+      VectorValue<PetscScalar> Ep = semiconductor_node->gradient(QFP, false)/e;
 
-      PetscScalar   E_eff_n = (E - (E*norm)*norm).size();//
-      PetscScalar   E_eff_p = (E - (E*norm)*norm).size();//
+      PetscScalar   E_eff_n = (En - (En*norm)*norm).size();
+      PetscScalar   E_eff_p = (Ep - (Ep*norm)*norm).size();
 
       PetscScalar phi_barrier_n = insulator_region->material()->band->HCI_Barrier_n(Affinity_semi, Eg_semi, Affinity_ins, t, E_insulator);
       PetscScalar phi_barrier_p = insulator_region->material()->band->HCI_Barrier_p(Affinity_semi, Eg_semi, Affinity_ins, t, E_insulator);

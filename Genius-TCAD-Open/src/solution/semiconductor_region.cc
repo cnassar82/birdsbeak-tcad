@@ -531,7 +531,7 @@ void SemiconductorSimulationRegion::elem_on_insulator_interface(const Elem *elem
 
 bool SemiconductorSimulationRegion::highfield_mobility() const
 {
-  return ( _advanced_model.HighFieldMobility || _advanced_model.ImpactIonization || _advanced_model.BandBandTunneling) ;
+  return ( _advanced_model.HighFieldMobility || _advanced_model.ImpactIonization || _advanced_model.BandBandTunneling || _advanced_model.TrapAssistedTunneling) ;
 }
 
 

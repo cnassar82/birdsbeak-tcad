@@ -17,7 +17,7 @@ from deck_report import REPORT_FILES
 from contact_export import CONDUCTORS, SILICIDES, DeviceModels, active_conductors, build_edges, conductor_regions, export_device
 import device_deck
 import tcad_paths
-from electrical import BIPOLAR, DIODE, MEASUREMENTS, PREFIX, classical_start, measurement_cards, quantum_start
+from electrical import BIPOLAR, DIODE, MEASUREMENTS, PREFIX, classical_start, keep_models, measurement_cards, quantum_start
 from make_genius_contacts import (
     ContactSpec, find_body_edges, find_internal_edges, find_top_edges, parse_suprem, region_extents,
 )
@@ -711,6 +711,7 @@ def device_runs(project, current, values, flow=True):
         test = ("SOLVE Type=Equilibrium" if kind == device_deck.CUSTOM else measurement_cards(kind, item))
         if cards:
             test += "\n" + "\n".join(cards)
+        test = keep_models(head + options, test)
         # Keep the equilibrium export a true zero-bias artifact for new flow projects.
         if flow:
             body, _, _ = tail.rpartition("END")

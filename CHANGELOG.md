@@ -6,6 +6,9 @@ All notable changes in Bird's Beak TCAD (Open TCAD up to v0.46) relative to upst
 
 TiSi2, CoSi, CoSi2, NiSi and NiSi2 tested against published measurements and corrected. Both SUPREM-IV and Genius changed, so updating needs the full `./install.sh`. Report: `suprem4/doc/silicide_literature_validation_20261230.md`.
 
+- **Trap-assisted tunneling in Genius** (`physics tat=on`, off by default; Hurkx 1992), and one switch on the `physics` card for every leakage mechanism. Report: `suprem4/doc/tat_leakage_20261231.md`; test: `suprem4/tests/test_genius_leakage.py`.
+- **Gate current in Genius corrected:** direct tunneling at 0 V, hot-carrier current without a drain voltage. `gate_tunneling=` and `hot_carrier=on` are refused where Genius would add no gate current (`poly_depletion=on`, a gate drawn as a line).
+- **`impact=local` on a test** no longer resets the other models of the file; **`nonlocal`** is gone, because Genius had no such model.
 - **Schottky contacts in Genius:** tunnelling through the barrier (on by default; `physics schottky_tunneling=off`), so that one contact card covers diodes as well as silicide on source and drain doping. Corrected: current at 0 V on p-type silicon, drift at high doping (band-gap narrowing and Fermi statistics in the emission terms), the abort with `silicide_resistive=on`, `ACSWEEP`, and solves on source/drain doping that did not converge.
 - **Silicide resistivity rises with temperature** in resistive silicide regions.
 - **Cobalt forms CoSi first, then CoSi2** (new material `cosi`), so the usual two-step anneal with a strip in between gives the full CoSi2 thickness. NiSi growth is about 17 times as fast as before, CoSi2 and NiSi2 need time to nucleate, nickel films up to 4.8 nm form NiSi2 directly, and splitting an anneal into several cards changes the thickness by 6 % at most (before: down to 40 % of it).

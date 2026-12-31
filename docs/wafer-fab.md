@@ -187,7 +187,7 @@ Click **Electrical** in the Process recipe header (or **✎ Edit tests** / **Set
 - **Editor and card forms:** each Genius file opens in its own tab and is validated continuously as you type.
   - **+ Add test…** opens a guided form for transfer, output, BVDSS, C–V, diode I–V, Gummel, IC–VCE, or generic solve (`Equilibrium` / `DC sweep`), automatically setting bias polarities for p-type devices and pre-filling electrode names from the file's `CONTACT` cards.
   - **+ Contact…** inserts an `OhmicContact`, `GateContact`, or `SchottkyContact` card (with `WorkFunction=` and optional `Material=`) using a cut label, `top`, `backside`, or `internal`.
-  - **Physics…** edits the `physics` card (including mobility, interface charge/traps, `poly_depletion`, `vandort`, `quantum`, `bbt`, `silicide_resistive`, and Schottky tunneling options `schottky_tunneling`, `schottky_mn`, and `schottky_mp`).
+  - **Physics…** edits the `physics` card (including mobility, interface charge/traps, `poly_depletion`, `vandort`, `quantum`, `silicide_resistive`, one switch for each leakage mechanism under **Leakage and generation**, and Schottky tunneling options `schottky_tunneling`, `schottky_mn`, and `schottky_mp`).
   - Any numeric field accepts `{{name=value}}` to expose an electrical parameter as a DOE factor.
   - **Save** (`Ctrl+S`) writes the file with the same conflict and running-wafer guards as the process deck.
 

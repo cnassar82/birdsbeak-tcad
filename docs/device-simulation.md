@@ -46,10 +46,37 @@ The `physics` card generates the Genius `BOUNDARY`, `PMI`, and `MODEL` cards for
 | `vandort=` | `off` | `on` enables van Dort (1994) quantum-confinement bandgap widening in the inversion layer (via `GENIUS_VANDORT=1`), splitting $\Delta E_g$ symmetrically across $E_c$ ($+\Delta E_g/2$) and $E_v$ ($-\Delta E_g/2$). Automatically bypassed when `quantum=` is active. |
 | `quantum=` | `off` | Density-gradient quantum correction in silicon (switches `METHOD` to `QDDM` and replaces `vandort`): `on` for electrons (`DG.Elec=true`, NMOS), `holes` for holes (`DG.Hole=true`, PMOS). Intended for thin fins and films where multiple surfaces confine carriers. Validated in 3D; the 2D deck is generated but not yet validated. |
 | `bbt=` | `off` | Band-to-band tunneling (for gate-induced drain leakage): `local` uses the electric field alone, while `hurkx` multiplies by Hurkx's carrier occupation factor (which ensures zero net tunneling at equilibrium and can lower leakage by 100×). Genius evaluates $G = (A_{\text{BTBT}}/\sqrt{E_g})\, F^2 (F/(1\,\text{V/cm}))^{P_{\text{BTBT}}-2} \exp(-B_{\text{BTBT}} E_g^{3/2}/F)$ with defaults $P_{\text{BTBT}}=2.0$; override `A.BTBT`, `B.BTBT`, and `P.BTBT` via a `PMI … Type=Band` card (see `decks/rit_finfet10nm/genius/finfet.inp`). |
+| `srh=` | `on` | Shockley–Read–Hall recombination and generation at midgap traps. `off` removes it (and with it the ordinary junction leakage). |
+| `srh_tau=` | `1e-7` | SRH lifetime of both carriers at low doping, in s (range $10^{-15}$ to $1$); it falls as $\tau/(1 + N/5\times10^{16}\,\text{cm}^{-3})$. |
+| `auger=` | `on` | Auger recombination. |
+| `tat=` | `off` | Trap-assisted tunneling (Hurkx 1992): the electric field shortens the SRH lifetimes. See [Leakage models](#leakage-models). Needs `srh=on`. |
+| `impact=` | `off` | Valdinoci impact ionization in every test of the file. `impact=local` on a `bvdss` or `diode` test turns it on for that test alone. |
+| `surface_recomb=` | `0` | Surface recombination velocity of silicon under insulators, in cm/s, both carriers (range $0$ to $10^8$; `0` = off). |
+| `gate_tunneling=` | `off` | Current through the gate insulator: `direct` = tunneling at every oxide voltage; `fn` = the Fowler–Nordheim formula alone (thick oxide, high field). |
+| `hot_carrier=` | `off` | Gate current of channel carriers heated by the drain field (Fiegna's lucky-electron integral). |
 | `contact_res=` | `0` | Lumped series resistance on each ohmic region contact, in Ω·µm (range $0$ to $10^6$). |
 | `silicide_resistive=` | `off` | `on` exports `TiSi2`, `CoSi`, `CoSi2`, `NiSi`, and `NiSi2` as Genius `Resistance` regions with temperature-dependent bulk resistivity and sets `GLOBAL ResistiveMetal=true` instead of collapsing silicides into ideal `Elec` electrodes. See [Schottky Contacts and Resistive Silicides](#schottky-contacts-and-resistive-silicides). |
 | `schottky_tunneling=` | `on` | Unified WKB tunneling and image-force lowering on `SchottkyContact` and `MetalSchottkyInterface` cards. `off` leaves thermionic emission with image-force lowering only. |
 | `schottky_mn=`, `schottky_mp=` | `0.19`, `0.16` | Electron and hole tunneling masses through Schottky barriers, in units of $m_0$ (range `0.01` to `5`). |
+
+### Leakage models
+
+Every leakage mechanism has its own switch on the `physics` card, and in Wafer Fab under **Physics… → Leakage and generation**: `srh`, `auger`, `tat`, `bbt`, `impact`, `surface_recomb`, `dit`, `gate_tunneling`, `hot_carrier`, and `schottky_tunneling`. A file that names none of them gives the same terminal currents as before.
+
+**Trap-assisted tunneling (`tat=on`)** divides both SRH lifetimes by $1 + \Gamma(F)$, where $\Gamma$ is Hurkx's integral for a trap in the middle of the gap and a tunneling mass of $0.25\,m_0$:
+
+$$\Gamma = \int_0^{\Delta E/kT} \exp\left(u - K u^{3/2}\right) du, \qquad K = \frac{4}{3}\,\frac{\sqrt{2m(kT)^3}}{q\hbar F}$$
+
+Change the mass with `PMI Region=<silicon> Type=Band Model=Default real<M.TAT>=0.25`. Fit `srh_tau` to a measured junction first: TAT multiplies the SRH rate, so its current is only as good as the lifetime.
+
+Limits:
+
+- **Solvers:** drift-diffusion (`DDML1`) and density gradient (`quantum=on`). Genius stops with an error for the others.
+- **Mesh:** in junctions doped above about $10^{18}\,\text{cm}^{-3}$ the current needs 0.5–1 nm rows through the depletion region (up to 60 % too high at 2 nm, forward bias at $3.5\times10^{18}\,\text{cm}^{-3}$).
+- **Temperature and current:** the generation stops where $pn$ reaches $n_{ie}^2$, so the current density saturates at the order of $q v_{sat} n_{ie}$ (0.06–0.09 A/cm² in a $3.5\times10^{18}\,\text{cm}^{-3}$ junction at 300 K). Below about 250 K, strongly tunneling junctions come out far too low.
+- **Run time:** TAT, like `bbt` and `impact`, uses Genius's slower assembly. An off-state and on-state sweep of a small 2D transistor took 174 s with it and 28 s without.
+
+**Gate current (`gate_tunneling=`, `hot_carrier=on`)** is computed after each bias point and added to the gate terminal; it does not feed back into the solution or appear at source, drain, or body. It needs the gate as a conductor region within 30 nm of the silicon. With `poly_depletion=on`, a gate drawn as a line, or a silicided gate with `silicide_resistive=on`, Genius would add no gate current, so Wafer Fab stops with a message. These two models have not been compared with measured gate currents.
 
 ### Schottky Contacts and Resistive Silicides
 
@@ -170,9 +197,9 @@ Each `test` card launches one self-contained Genius run and writes a `<prefix>.m
 |---|---|---|
 | `test transfer` | $I_D$–$V_{GS}$ at linear `vds`, optional high `vds.high` (DIBL, $I_{\text{on}}$, $I_{\text{off}}$), and optional body biases (`vbs`) for $\gamma$ | **`vds`**, **`vgs.stop`**, `vgs.start` (`0`), `vgs.step` (`0.05`), `vds.high`, `body`, `vbs`, `criterion`, `phi_b`, `ramp` (`0.1`) |
 | `test output` | $I_D$–$V_{DS}$ family over a comma-separated list of gate biases | **`vgs`**, **`vds.stop`**, `vds.step` (`0.1`), `ramp` (`0.1`) |
-| `test bvdss` | Off-state drain curve tracer (`SOLVE Type=TRACE`) through the breakdown knee, optionally enabling Valdinoci impact ionization (`GradQf`) | **`vds.stop`**, `vds.step` (`0.1`), `criterion` (`2.5e-4`), `impact` (`existing`, `local`, `nonlocal`), `region` (`Silicon`) |
+| `test bvdss` | Off-state drain curve tracer (`SOLVE Type=TRACE`) through the breakdown knee, optionally enabling Valdinoci impact ionization (`GradQf`) | **`vds.stop`**, `vds.step` (`0.1`), `criterion` (`2.5e-4`), `impact` (`existing`, `local`), `region` (`Silicon`) |
 | `test cv` | Quasi-static gate $C$–$V$ and surface carrier densities vs. $V_G$ (swept through 0 V, `vg.start < 0 < vg.stop`) | **`vg.start`**, **`vg.stop`**, `vg.step` (`0.1`), `x_center`, `half_width` (`0.2` µm) |
-| `test diode` | Forward and/or reverse P–N diode $I$–$V$ (set either voltage to `0` to skip that leg; optional reverse impact ionization with curve tracer) | `v.forward` (`1.2`), `v.reverse` (`-5`), `v.step` (`0.05`), `reverse.step` (`0.2`), `criterion` (`1e-5`), `rev.criterion` (`2.5e-4`), `impact` (`existing`, `local`, `nonlocal`), `region` (`Silicon`) |
+| `test diode` | Forward and/or reverse P–N diode $I$–$V$ (set either voltage to `0` to skip that leg; optional reverse impact ionization with curve tracer) | `v.forward` (`1.2`), `v.reverse` (`-5`), `v.step` (`0.05`), `reverse.step` (`0.2`), `criterion` (`1e-5`), `rev.criterion` (`2.5e-4`), `impact` (`existing`, `local`), `region` (`Silicon`) |
 | `test gummel` | Bipolar $I_C$ and $I_B$ vs. $V_{BE}$ at fixed $V_{CE}$ | **`vce`**, **`vbe.stop`**, `vbe.start` (`0`), `vbe.step` (`0.02`), `ramp` (`0.1`) |
 | `test icvce` | Bipolar $I_C$–$V_{CE}$ family at fixed base currents (current-driven base `IScan`) | **`ib`**, **`vce.stop`**, `vce.step` (`0.1`) |
 | `test custom` | Runs your own Genius `SOLVE` / `EXPORT` / `HOOK` cards that follow it (no automatic extraction) | **`prefix`** |
@@ -239,14 +266,14 @@ SOLVE Type=DCSWEEP VScan=drain VStart=0 VStep=-0.5 VStop=-10 out.prefix=breakdow
 
 Summary of device-file rules:
 
-- **`physics`** (at most one per file): accepts `mobility` (`default`, `IALM`, `Lucent`, `Philips`, `Lombardi`, `HP`, `Constant`), `qf` (cm⁻²), `dit` (cm⁻² eV⁻¹), `nint` (cm⁻², `IALM` only), `fermi` (`on`/`off`), `damping` (`on`/`off`), `poly_depletion` (`on`/`off`), `poly_active_max` (cm⁻³), `vandort` (`on`/`off`), `quantum` (`off`/`on`/`holes`), `bbt` (`off`/`local`/`hurkx`), `contact_res` (Ω·µm), `silicide_resistive` (`on`/`off`), `schottky_tunneling` (`on`/`off`), `schottky_mn`, and `schottky_mp` (electron masses). See [Physical Models](#physical-models).
+- **`physics`** (at most one per file): accepts `mobility` (`default`, `IALM`, `Lucent`, `Philips`, `Lombardi`, `HP`, `Constant`), `qf` (cm⁻²), `dit` (cm⁻² eV⁻¹), `nint` (cm⁻², `IALM` only), `fermi` (`on`/`off`), `damping` (`on`/`off`), `poly_depletion` (`on`/`off`), `poly_active_max` (cm⁻³), `vandort` (`on`/`off`), `quantum` (`off`/`on`/`holes`), `bbt` (`off`/`local`/`hurkx`), `srh` (`on`/`off`), `srh_tau` (s), `auger` (`on`/`off`), `tat` (`on`/`off`), `impact` (`on`/`off`), `surface_recomb` (cm/s), `gate_tunneling` (`off`/`direct`/`fn`), `hot_carrier` (`on`/`off`), `contact_res` (Ω·µm), `silicide_resistive` (`on`/`off`), `schottky_tunneling` (`on`/`off`), `schottky_mn`, and `schottky_mp` (electron masses). See [Physical Models](#physical-models).
 - **`CONTACT`** (must appear before the first `test` card, with unique `ID=`): accepts `Type=GateContact|OhmicContact|SchottkyContact`, `ID=<name>`, `WorkFunction=<eV>` (required for `GateContact` and `SchottkyContact`, 2.0 to 7.0 eV), `Label=<gds-label>|top|topside|backside|internal|<a+b>`, `Material=poly|aluminum|titanium|tisi2|molybdenum|cobalt|cosi|cosi2|nickel|nisi|nisi2`, and for `Label=internal` (`OhmicContact` only) `Depth=<µm>` or `Y=<µm>` plus `Side=both|left|right`.
 - **`test`** (up to 12 tests per device, each with a unique `prefix=`):
     - `transfer`: `vds`, `vgs.stop`, and optionally `vgs.start`, `vgs.step`, `ramp`, `criterion`, `vds.high`, `body`, `vbs`, `phi_b`.
     - `output`: `vgs` (comma-separated), `vds.stop`, and optionally `vds.step`, `ramp`.
-    - `bvdss`: `vds.stop`, and optionally `vds.step`, `criterion`, `impact` (`existing`/`local`/`nonlocal`), `region`.
+    - `bvdss`: `vds.stop`, and optionally `vds.step`, `criterion`, `impact` (`existing`/`local`), `region`.
     - `cv`: `vg.start`, `vg.stop`, and optionally `vg.step`, `x_center`, `half_width`.
-    - `diode`: optionally `v.forward`, `v.reverse`, `v.step`, `reverse.step`, `criterion`, `rev.criterion`, `impact` (`existing`/`local`/`nonlocal`), `region`.
+    - `diode`: optionally `v.forward`, `v.reverse`, `v.step`, `reverse.step`, `criterion`, `rev.criterion`, `impact` (`existing`/`local`), `region`.
     - `gummel`: `vce`, `vbe.stop`, and optionally `vbe.start`, `vbe.step`, `ramp`.
     - `icvce`: `ib` (comma-separated, A), `vce.stop`, and optionally `vce.step`.
     - `custom`: `prefix=`, followed by your own Genius `SOLVE`, `EXPORT`, or `HOOK` cards.

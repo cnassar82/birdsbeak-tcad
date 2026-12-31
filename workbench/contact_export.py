@@ -3,6 +3,7 @@
 from dataclasses import asdict, dataclass, fields, replace
 from math import isfinite
 from pathlib import Path
+import re
 import shutil
 import sys
 import tempfile
@@ -57,6 +58,8 @@ def conductor_regions(triangles, regions, conductors=CONDUCTORS):
 
 
 BBT_MODELS = ("off", "local", "hurkx")
+GATE_TUNNELING = ("off", "direct", "fn")
+SRH_OFF = 1e30       # lifetime (s) that turns Shockley-Read-Hall off
 QUANTUM_MODELS = ("off", "on", "holes")
 MOBILITY_MODELS = ("Genius default", "IALM", "Lucent", "Philips", "Lombardi", "HP", "Constant")
 # A deck line "# @env NAME=VALUE" sets NAME in that Genius job's environment (runner.deck_environment);
@@ -115,6 +118,19 @@ class DeviceModels:
     schottky_tunneling: bool = True
     schottky_mn: float = 0.19
     schottky_mp: float = 0.16
+    # Leakage and generation in silicon, one switch each (bbt, dit and schottky_tunneling above are the others).
+    # The defaults are Genius' own, so a deck without them is unchanged.
+    srh: bool = True             # Shockley-Read-Hall recombination and generation at midgap traps
+    srh_tau: float = 1e-7        # its lifetime at low doping (s, both carriers): tau / (1 + N / 5e16 cm^-3)
+    auger: bool = True
+    # Trap-assisted tunneling: the field shortens the SRH lifetimes (Hurkx 1992; Genius TAT=hurkx, 2026-12-31)
+    tat: bool = False
+    impact: bool = False         # impact ionization (Valdinoci) in every test; a test's impact= turns it on for that test
+    surface_recomb: float = 0.0  # recombination velocity of the silicon surface under insulators (cm/s, both carriers)
+    # Current through the gate insulator. direct = tunneling at every oxide voltage, Fowler-Nordheim included;
+    # fn = the Fowler-Nordheim formula alone; hot_carrier = lucky electrons and holes from the channel.
+    gate_tunneling: str = "off"
+    hot_carrier: bool = False
 
     def __post_init__(self):
         if isinstance(self.quantum, bool):          # projects saved before holes were an option
@@ -151,6 +167,18 @@ class DeviceModels:
             raise ValueError("Enter a contact resistance between 0 and 1e6 ohm um.")
         if not isfinite(self.dit) or not 0 <= self.dit <= 1e14:
             raise ValueError("Enter an interface trap density between 0 and 1e14 cm^-2 eV^-1.")
+        if self.gate_tunneling not in GATE_TUNNELING:
+            raise ValueError(f"gate_tunneling= is one of {', '.join(GATE_TUNNELING)}.")
+        if self.poly_depletion and (self.gate_tunneling != "off" or self.hot_carrier):
+            # with the poly solved as a semiconductor, Genius computes no current through the oxide (checked 2026-12-31)
+            raise ValueError("gate_tunneling= and hot_carrier=on need the ideal gate electrode: with poly_depletion=on "
+                             "Genius adds no gate current. Turn one of them off.")
+        if not isfinite(self.srh_tau) or not 1e-15 <= self.srh_tau <= 1:
+            raise ValueError("Enter an SRH lifetime (srh_tau) between 1e-15 and 1 s.")
+        if not isfinite(self.surface_recomb) or not 0 <= self.surface_recomb <= 1e8:
+            raise ValueError("Enter a surface recombination velocity between 0 (off) and 1e8 cm/s.")
+        if self.tat and not self.srh:
+            raise ValueError("tat=on shortens the SRH lifetimes: it needs srh=on.")
         if self.nint is not None:
             if not isfinite(self.nint) or not 0 <= self.nint <= 1e14:
                 raise ValueError("Enter a scattering charge (nint) between 0 and 1e14 cm^-2.")
@@ -312,6 +340,52 @@ def trap_lines(region, interfaces, dit):
     return lines
 
 
+def leakage_cards(region, interfaces, models):
+    """(PMI cards, MODEL words) of the leakage and generation mechanisms in one Si region, as far as they differ
+    from Genius' defaults."""
+    band = []
+    if not models.srh or models.srh_tau != 1e-7:
+        tau = models.srh_tau if models.srh else SRH_OFF
+        band += [f"real<TAUN0>={tau:g}", f"real<TAUP0>={tau:g}"]
+    if not models.auger:
+        band += ["real<AUGN>=0", "real<AUGP>=0"]
+    if models.surface_recomb > 0:
+        band += [f"real<STAUN>={models.surface_recomb:g}", f"real<STAUP>={models.surface_recomb:g}"]
+    cards = trap_lines(region, interfaces, models.dit)
+    if band:
+        cards.append(f"PMI Region={region} Type=Band Model=Default {' '.join(band)}")
+    if models.impact:
+        cards.append(f"PMI Region={region} Type=Impact Model=Valdinoci")
+    words = ["Trap=true"] if models.dit > 0 else []
+    if models.density_gradient:
+        words.append(models.density_gradient)
+    if models.bbt != "off":
+        words.append(f"BBT={models.bbt}")
+    if models.tat:
+        words.append("TAT=hurkx")
+    if models.impact:
+        words += ["II=Local", "II.Force=GradQf"]
+    if models.gate_tunneling != "off":
+        words.append({"direct": "Dir.Tunneling=true", "fn": "FN.Tunneling=true"}[models.gate_tunneling])
+    if models.hot_carrier:
+        words.append("HotCarrier=true")
+    return cards, words
+
+
+def add_leakage(head, region, models):
+    """A Genius deck header with the leakage settings of a Si region, where it does not have them yet: the 3D device
+    mesh writes its own header (process3d.device), which knows only band-to-band tunneling."""
+    interfaces = re.findall(r"^BOUNDARY\s+Type=InsulatorInterface\s+ID=(\S+)", head, flags=re.M)
+    cards, words = leakage_cards(region, interfaces, models)
+    cards = [card for card in cards if card not in head]
+
+    def model(match):
+        have = {word.split("=", 1)[0].casefold() for word in match[0].split()}
+        return " ".join([match[0].rstrip(), *(w for w in words if w.split("=", 1)[0].casefold() not in have)])
+    head = re.sub(rf"^MODEL\s+Region={re.escape(region)}\b.*$", model, head, flags=re.M)
+    return re.sub(rf"^MODEL\s+Region={re.escape(region)}\b", lambda m: "\n".join([*cards, m[0]]), head, count=1, flags=re.M)
+
+
 def write_model_deck(deck, tif, triangles, contacts, models, regions=None):
     """the equilibrium deck with the chosen models (Genius interface IDs are the sorted region names)"""
     models.check()
@@ -396,6 +470,12 @@ def write_model_deck(deck, tif, triangles, contacts, models, regions=None):
                 lines.append(f"BOUNDARY Type=OhmicContact ID={contact.name} Majority.Only=true Res=0 Cap=0 Ind=0")
             else:
                 lines.append(f"BOUNDARY Type={contact.genius_type} ID={contact.name} Res=0 Cap=0 Ind=0")
+    if models.gate_tunneling != "off" or models.hot_carrier:
+        # Genius looks for the electrode opposite the channel among the conductor regions (checked 2026-12-31)
+        for contact in contacts:
+            if contact.kind == "gate" and contact.target != "region":
+                raise ValueError(f"gate_tunneling= and hot_carrier=on need contact {contact.name} on a gate conductor drawn "
+                                 "in the structure, without silicide_resistive=on: on a line of the mesh Genius adds no gate current.")
     for iface in dict.fromkeys(sil_schottky_ifaces):
         lines.append(f"BOUNDARY Type=MetalSchottkyInterface ID={iface}{models.schottky_options}")
     for sil_name, wf in sil_affinities.items():
@@ -408,10 +488,9 @@ def write_model_deck(deck, tif, triangles, contacts, models, regions=None):
         if models.mobility != "Genius default":
             charge = "" if models.nint is None else f" real<NINT>={models.nint:g}"
             lines.append(f"PMI Region={region} Type=Mobility Model={models.mobility}{charge}")
-        lines += trap_lines(region, interfaces, models.dit)
-        trap = " Trap=true" if models.dit > 0 else ""
-        extra = (f" {models.density_gradient}" if models.density_gradient else "") + (f" BBT={models.bbt}" if models.bbt != "off" else "")
-        lines.append(f"MODEL Region={region} Fermi={'true' if models.fermi else 'false'}{trap}{extra}")
+        cards, words = leakage_cards(region, interfaces, models)
+        lines += cards
+        lines.append(" ".join([f"MODEL Region={region} Fermi={'true' if models.fermi else 'false'}", *words]))
     # Heavily doped polysilicon gates (~1e19-4e19 cm^-3) are degenerate: always use Fermi-Dirac
     # statistics in PolySi so gate workfunction and poly depletion are accurate even when the Si
     # channel uses Boltzmann statistics.

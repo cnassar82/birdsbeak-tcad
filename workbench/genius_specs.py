@@ -20,7 +20,7 @@ import json
 from pathlib import Path
 import re
 
-from contact_export import BBT_MODELS, QUANTUM_MODELS, MOBILITY_MODELS, DeviceModels
+from contact_export import BBT_MODELS, GATE_TUNNELING, QUANTUM_MODELS, MOBILITY_MODELS, DeviceModels
 import device_deck
 import device_specs
 
@@ -70,7 +70,7 @@ TEST_FORMS = {
         _f("stop", "VDS stop (V)", "VGS is held at 0 V. Breakdown is where |ID| reaches the criterion.", "20"),
         _f("sweep_step", "VDS step (V)", "", "0.1"),
         _f("criterion", "Drain current criterion (A)", "Current of the simulated mesh: per µm of width for a 2D device, the device's own in 3D.", "2.5e-4"),
-        _f("impact", "Impact ionization", "", "Existing model", ["Existing model", "Local", "Nonlocal"]),
+        _f("impact", "Impact ionization", "", "Existing model", ["Existing model", "Local"]),
     ],
     "cv": [
         _f("start", "VG start (V)", "Accumulation end for an NMOS.", "-3"),
@@ -86,7 +86,7 @@ TEST_FORMS = {
         _f("reverse_step", "Reverse step (V)", "", "0.2"),
         _f("criterion", "Forward Vf current criterion (A/µm)", "Optional. Current at which turn-on voltage Vf is extracted.", "1e-5"),
         _f("rev_criterion", "Reverse breakdown criterion (A/µm)", "Optional. Current at which breakdown Vbr is extracted.", "2.5e-4"),
-        _f("impact", "Reverse impact ionization", "Optional. Enables avalanche on the reverse leg only.", "Existing model", ["Existing model", "Local", "Nonlocal"]),
+        _f("impact", "Reverse impact ionization", "Optional. Enables avalanche on the reverse leg only.", "Existing model", ["Existing model", "Local"]),
     ],
     "gummel": [
         _f("collector_bias", "Fixed VCE (V)", "", "2"),
@@ -298,6 +298,16 @@ def contact_card(values: dict) -> str:
     return card
 
 
+# The Physics form's last section: every mechanism that carries leakage current, each with its own switch.
+LEAKAGE = {
+    "srh": "SRH generation (thermal)", "srh_tau": "SRH lifetime (s)", "tat": "Trap-assisted tunneling",
+    "bbt": "Band-to-band tunneling", "impact": "Impact ionization", "auger": "Auger recombination",
+    "surface_recomb": "Surface recombination (cm/s)", "dit": "Interface traps (cm⁻² eV⁻¹)",
+    "gate_tunneling": "Gate tunneling", "hot_carrier": "Hot-carrier injection", "schottky_tunneling": "Schottky tunneling",
+    "schottky_mn": "Schottky electron mass (m₀)", "schottky_mp": "Schottky hole mass (m₀)",
+}
+
+
 def physics_form(current: dict | None = None) -> list[dict]:
     current = current or {}
     defaults = DeviceModels()
@@ -305,11 +315,19 @@ def physics_form(current: dict | None = None) -> list[dict]:
              "qf": "Fixed charge on every Si/insulator interface (cm⁻²).",
              "vandort": "van Dort quantum correction in the inversion layer (raises |VT| about 0.1 V at 10 nm oxide).",
              "contact_res": "Lumped resistance of each source/drain contact (Ω·µm).",
-             "dit": "Interface traps (cm⁻² eV⁻¹, uniform over the gap).",
+             "dit": "Traps at every silicon/insulator interface, uniform over the gap. 0: off.",
+             "srh": "Thermal generation and recombination at midgap traps: the ordinary junction leakage.",
+             "srh_tau": "At low doping, both carriers; τ/(1 + N/5e16). Junction leakage goes as 1/τ. Genius's default is 1e-7.",
+             "tat": "The junction field shortens the SRH lifetime (Hurkx 1992): leakage of junctions above about 1e17 cm⁻³. Needs SRH.",
+             "impact": "Avalanche in every test (Valdinoci). For a breakdown sweep, use the test's own impact ionization instead: it traces the curve.",
+             "auger": "Matters at high densities: heavily doped regions and forward bias.",
+             "surface_recomb": "Recombination velocity of the silicon surface under insulators. 0: off.",
+             "gate_tunneling": "direct: tunneling through the gate oxide at every voltage; fn: the Fowler-Nordheim formula alone (thick oxide, high field).",
+             "hot_carrier": "Channel carriers that the drain field lifts over the oxide barrier, as gate current.",
              "nint": "Interface charge that scatters the channel carriers (cm⁻², IALM only). A property of the process: "
                      "use one value for its NMOS and PMOS. Empty: Genius's default; 0: none.",
              "quantum": "Density gradient in silicon (thin fins and films): on for electrons (NMOS), holes for a PMOS; replaces van Dort.",
-             "bbt": "Band-to-band tunneling (gate-induced drain leakage). local: the field alone; hurkx: with the carrier factor.",
+             "bbt": "Gate-induced drain leakage and heavily doped junctions. local: the field alone; hurkx: with the carrier factor.",
              "fermi": "Fermi-Dirac statistics.", "poly_depletion": "Poly gate as a doped semiconductor.",
              "poly_active_max": "Cap on the active poly doping (cm⁻³; 0 = none).", "damping": "Potential damping.",
              "silicide_resistive": "Solve silicide regions (TiSi₂, CoSi, CoSi₂, NiSi, NiSi₂) with finite bulk resistivity (Genius ResistiveMetal).",
@@ -317,12 +335,15 @@ def physics_form(current: dict | None = None) -> list[dict]:
              "schottky_mn": "Electron tunneling mass of Schottky contacts (m₀).",
              "schottky_mp": "Hole tunneling mass of Schottky contacts (m₀)."}
     out = []
-    for item in fields(DeviceModels):
+    known = {item.name: item for item in fields(DeviceModels)}
+    for item in [i for i in known.values() if i.name not in LEAKAGE] + [known[name] for name in LEAKAGE]:
         value = current.get(item.name, getattr(defaults, item.name))
         if item.name == "mobility":
             out.append(_f("mobility", "Mobility", hints["mobility"], value, list(MOBILITY_MODELS)))
         elif item.name == "bbt":
             out.append(_f("bbt", "bbt", hints["bbt"], value, list(BBT_MODELS)))
+        elif item.name == "gate_tunneling":
+            out.append(_f("gate_tunneling", "", hints["gate_tunneling"], value, list(GATE_TUNNELING)))
         elif item.name == "quantum":
             out.append(_f("quantum", "quantum", hints["quantum"], value, list(QUANTUM_MODELS)))
         elif isinstance(getattr(defaults, item.name), bool):
@@ -331,7 +352,9 @@ def physics_form(current: dict | None = None) -> list[dict]:
         elif value is None:         # not set: Genius's default
             out.append(_f(item.name, item.name, hints.get(item.name, ""), ""))
         else:
-            out.append(_f(item.name, item.name.replace("_", " "), hints.get(item.name, ""), f"{value:g}".replace("e+", "e")))
+            out.append(_f(item.name, item.name.replace("_", " "), hints.get(item.name, ""), f"{value:g}".replace("e+", "e").replace("e-0", "e-")))
+        if item.name in LEAKAGE:
+            out[-1].update(label=LEAKAGE[item.name], section="Leakage and generation")
     return out
 
 
@@ -346,7 +369,7 @@ def physics_card(values: dict) -> str:
         if item.name == "mobility":
             if value != default:
                 words.append(f"mobility={'default' if value == 'Genius default' else value}")
-        elif item.name in ("bbt", "quantum"):
+        elif item.name in ("bbt", "quantum", "gate_tunneling"):
             if value != default:
                 words.append(f"{item.name}={value}")
         elif isinstance(default, bool):

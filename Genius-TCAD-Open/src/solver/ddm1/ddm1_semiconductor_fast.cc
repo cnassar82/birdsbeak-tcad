@@ -133,7 +133,7 @@ bool SemiconductorSimulationRegion::ddm1_fast_usable() const
   if(ddm1_assembly_mode() == AssemblyLegacy) return false;
   if(SolverSpecify::Type == SolverSpecify::EQUILIBRIUM) return true;
   const AdvancedModel * model = get_advanced_model();
-  if(model->BandBandTunneling || model->ImpactIonization) return false;
+  if(model->BandBandTunneling || model->TrapAssistedTunneling || model->ImpactIonization) return false;
   return !highfield_mobility() || model->Mob_Force == ModelSpecify::ESimple;
 }
 
