@@ -2,6 +2,14 @@
 
 All notable changes in Bird's Beak TCAD (Open TCAD up to v0.46) relative to upstream **SUPREM-IV.GS (9433)** and **Genius Open-Source Edition (1.7.4)**.
 
+## [Unreleased]
+
+Genius changed, so updating needs the full `./install.sh`.
+
+- **Leakage and breakdown runs in Genius are 2.4 to 4.7 times as fast**, with the same currents: `tat=on`, `bbt=`, `impact=local` and the mobility forces `EJ`/`EQF` now use the fast DDML1 assembly. A small 2D transistor with `tat=on` takes 34 s in place of 130 s. Report: `suprem4/doc/genius_fast_leakage_20261231.md`; test: `suprem4/tests/test_genius_assembly.py`.
+- **Corrected in Genius:** a small false field on quadrilateral elements (up to 2.5e-13 V per element), and the mobility with `II.Force=EdotJ` together with `Mob.Force=EJ` or `EQF`.
+- **`GENIUS_ASSEMBLY=check`** also prints the largest difference that is not explained by rounding.
+
 ## [0.6.0] — 2026-12-31
 
 TiSi2, CoSi, CoSi2, NiSi and NiSi2 tested against published measurements and corrected; Schottky barrier tunneling, resistive silicides, Hurkx trap-assisted tunneling, per-mechanism leakage switches, and corrected gate currents in Genius. Both SUPREM-IV and Genius changed, so updating needs the full `./install.sh` (not `./install.sh --update`). Reports: `suprem4/doc/silicide_literature_validation_20261230.md`, `suprem4/doc/tat_leakage_20261231.md`.

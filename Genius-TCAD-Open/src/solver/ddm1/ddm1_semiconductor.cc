@@ -650,18 +650,18 @@ void SemiconductorSimulationRegion::DDM1_Function(PetscScalar * x, Vec f, Insert
           PetscScalar Eg = 0.5* ( n1_data->Eg() + n2_data->Eg() );
 
           VectorValue<Real> ev = (elem->point(edge_nodes.second) - elem->point(edge_nodes.first));
-          PetscScalar riin1 = 0.5 + 0.5* (ev.unit()).dot(Jnv.unit(true));
+          const PetscScalar cosn = (ev.unit()).dot(Jnv.unit(true)), cosp = (ev.unit()).dot(Jpv.unit(true));
+          PetscScalar riin1 = 0.5 + 0.5*cosn;
           PetscScalar riin2 = 1.0 - riin1;
-          PetscScalar riip2 = 0.5 + 0.5* (ev.unit()).dot(Jpv.unit(true));
+          PetscScalar riip2 = 0.5 + 0.5*cosp;
           PetscScalar riip1 = 1.0 - riip2;
 
           switch (get_advanced_model()->II_Force)
           {
               case ModelSpecify::IIForce_EdotJ:
-              Epn = std::max(E.dot(Jnv.unit(true)), 0.0);
-              Epp = std::max(E.dot(Jpv.unit(true)), 0.0);
-              IIn = mt->gen->ElecGenRate(T,Epn,Eg);
-              IIp = mt->gen->HoleGenRate(T,Epp,Eg);
+              // not Epn and Epp: the mobility of the element's next edges uses them
+              IIn = mt->gen->ElecGenRate(T,std::max(E.dot(Jnv.unit(true)), 0.0),Eg);
+              IIp = mt->gen->HoleGenRate(T,std::max(E.dot(Jpv.unit(true)), 0.0),Eg);
               break;
               case ModelSpecify::EVector:
               IIn = mt->gen->ElecGenRate(T,E.size(),Eg);
@@ -684,8 +684,8 @@ void SemiconductorSimulationRegion::DDM1_Function(PetscScalar * x, Vec f, Insert
           // alpha*|J| over the cell from the edge currents: sum_e area_e*length_e*|J_e|*|cos(e,J)| = volume*|J| for a
           // current in any direction. The edge volume of a scalar (area*length/dim) counted only half of it in 2D.
           const double ii_volume = truncated_partial_area*length;
-          GIIn = IIn * fabs(Jn*(2.0*riin1 - 1.0))/e;
-          GIIp = IIp * fabs(Jp*(2.0*riip2 - 1.0))/e;
+          GIIn = IIn * fabs(Jn*cosn)/e;
+          GIIp = IIp * fabs(Jp*cosp)/e;
 
           if( fvm_n1->on_processor() )
           {
@@ -1384,18 +1384,18 @@ void SemiconductorSimulationRegion::DDM1_Jacobian(PetscScalar * x, SparseMatrix<
           VectorValue<Real> ev0 = (elem->point(edge_nodes.second) - elem->point(edge_nodes.first));
           VectorValue<AutoDScalar> ev;
           ev(0)=ev0(0); ev(1)=ev0(1); ev(2)=ev0(2);
-          AutoDScalar riin1 = 0.5 + 0.5* (ev.unit()).dot(Jnv.unit(true));
+          const AutoDScalar cosn = (ev.unit()).dot(Jnv.unit(true)), cosp = (ev.unit()).dot(Jpv.unit(true));
+          AutoDScalar riin1 = 0.5 + 0.5*cosn;
           AutoDScalar riin2 = 1.0 - riin1;
-          AutoDScalar riip2 = 0.5 + 0.5* (ev.unit()).dot(Jpv.unit(true));
+          AutoDScalar riip2 = 0.5 + 0.5*cosp;
           AutoDScalar riip1 = 1.0 - riip2;
 
           switch (get_advanced_model()->II_Force)
           {
               case ModelSpecify::IIForce_EdotJ:
-              Epn = adtl::fmax(E.dot(Jnv.unit(true)), 0.0);
-              Epp = adtl::fmax(E.dot(Jpv.unit(true)), 0.0);
-              IIn = mt->gen->ElecGenRate(T,Epn,Eg);
-              IIp = mt->gen->HoleGenRate(T,Epp,Eg);
+              // not Epn and Epp: the mobility of the element's next edges uses them
+              IIn = mt->gen->ElecGenRate(T,adtl::fmax(E.dot(Jnv.unit(true)), 0.0),Eg);
+              IIp = mt->gen->HoleGenRate(T,adtl::fmax(E.dot(Jpv.unit(true)), 0.0),Eg);
               break;
               case ModelSpecify::EVector:
               IIn = mt->gen->ElecGenRate(T,E.size(),Eg);
@@ -1418,8 +1418,8 @@ void SemiconductorSimulationRegion::DDM1_Jacobian(PetscScalar * x, SparseMatrix<
           // alpha*|J| over the cell from the edge currents: sum_e area_e*length_e*|J_e|*|cos(e,J)| = volume*|J| for a
           // current in any direction. The edge volume of a scalar (area*length/dim) counted only half of it in 2D.
           const double ii_volume = truncated_partial_area*length;
-          GIIn = IIn * fabs(Jn*(2.0*riin1 - 1.0))/e;
-          GIIp = IIp * fabs(Jp*(2.0*riip2 - 1.0))/e;
+          GIIn = IIn * fabs(Jn*cosn)/e;
+          GIIp = IIp * fabs(Jp*cosp)/e;
 
           if( fvm_n1->on_processor() )
           {

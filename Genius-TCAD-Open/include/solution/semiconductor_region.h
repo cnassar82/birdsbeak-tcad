@@ -334,6 +334,7 @@ private:
    */
   struct DDM1Fast;
   struct DDM1Field;
+  struct DDM1Tunnel;
   DDM1Fast * _ddm1_fast;
 
   /// Mob_Evaluation is due, for a solution of this solve type
@@ -346,6 +347,11 @@ private:
   void ddm1_fast_mobility(const PetscScalar * x);
   void ddm1_fast_interface_field(const PetscScalar * x, int k, DDM1Field & F, bool derivative) const;
   bool ddm1_fast_slots(Mat mat);
+  void ddm1_fast_fermi(const PetscScalar * x);
+  void ddm1_fast_tunnel(const PetscScalar * x, DDM1Tunnel & t);
+  bool ddm1_fast_tunnel_field(DDM1Tunnel & t, PetscScalar F, bool derivative) const;
+  PetscScalar ddm1_fast_tunnel_rate(const DDM1Tunnel & t, int i, PetscScalar * d) const;
+  PetscScalar ddm1_fast_ionization(int carrier, PetscScalar F, PetscScalar Eg, PetscScalar * d) const;
   void DDM1_Function_fast(PetscScalar * x, Vec f, InsertMode &add_value_flag);
   bool DDM1_Jacobian_fast(PetscScalar * x, SparseMatrix<PetscScalar> *jac, InsertMode &add_value_flag);
 

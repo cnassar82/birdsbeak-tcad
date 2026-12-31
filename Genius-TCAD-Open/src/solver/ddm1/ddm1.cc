@@ -901,60 +901,47 @@ namespace
     return choice;
   }
 
-  /// largest difference of two matrices and residuals, each row in units of sum_j |J_ij x_j|
-  void assembly_difference(Mat J, Mat Jref, Vec r, Vec rref, Vec x, double d[2])
+  /// for each row of a matrix and residual: the largest difference from the reference, and the size of the row's own terms,
+  /// sum_j |J_ij x_j| + |r_i| of the reference (r_i for the terms without x, as the generation where there are no carriers)
+  struct RowDifference
   {
-    PetscInt first, last, nx;
-    Vec xs;
-    VecScatter all;
-    const PetscScalar * xx, * rr, * rf;
-    VecScatterCreateToAll(x, &all, &xs);
-    VecScatterBegin(all, x, xs, INSERT_VALUES, SCATTER_FORWARD);
-    VecScatterEnd(all, x, xs, INSERT_VALUES, SCATTER_FORWARD);
-    VecGetSize(xs, &nx);
-    VecGetArrayRead(xs, &xx);  VecGetArrayRead(r, &rr);  VecGetArrayRead(rref, &rf);
-    MatGetOwnershipRange(J, &first, &last);
-    d[0] = d[1] = 0.0;
-    for(PetscInt i=first; i<last; ++i)
+    std::vector<double> jacobian, residual, sum;
+
+    RowDifference(Mat J, Mat Jref, Vec r, Vec rref, Vec x)
     {
-      PetscInt n, m;
-      const PetscInt * c, * cr;
-      const PetscScalar * v, * vr;
-      MatGetRow(Jref, i, &m, &cr, &vr);
-      MatGetRow(J, i, &n, &c, &v);
-      double sum = 0.0, dj = 0.0;
-      for(PetscInt k=0; k<m; ++k) sum += std::abs(vr[k]*xx[cr[k]]);
-      PetscInt worst = 0;
-      for(PetscInt k=0; k<m; ++k)
+      PetscInt first, last;
+      Vec xs;
+      VecScatter all;
+      const PetscScalar * xx, * rr, * rf;
+      VecScatterCreateToAll(x, &all, &xs);
+      VecScatterBegin(all, x, xs, INSERT_VALUES, SCATTER_FORWARD);
+      VecScatterEnd(all, x, xs, INSERT_VALUES, SCATTER_FORWARD);
+      VecGetArrayRead(xs, &xx);  VecGetArrayRead(r, &rr);  VecGetArrayRead(rref, &rf);
+      MatGetOwnershipRange(J, &first, &last);
+      for(PetscInt i=first; i<last; ++i)
       {
-        const double dk = n == m && c[k] == cr[k] ? std::abs((v[k]-vr[k])*xx[cr[k]]) : 1e300;
-        if(dk > dj) { dj = dk;  worst = k; }
+        PetscInt n, m;
+        const PetscInt * c, * cr;
+        const PetscScalar * v, * vr;
+        MatGetRow(Jref, i, &m, &cr, &vr);
+        MatGetRow(J, i, &n, &c, &v);
+        double s = 0.0, d = 0.0;
+        for(PetscInt k=0; k<m; ++k)
+        {
+          s += std::abs(vr[k]*xx[cr[k]]);
+          d = std::max(d, n == m && c[k] == cr[k] ? std::abs((v[k]-vr[k])*xx[cr[k]]) : 1e300);
+        }
+        MatRestoreRow(J, i, &n, &c, &v);
+        MatRestoreRow(Jref, i, &m, &cr, &vr);
+        jacobian.push_back(d);
+        residual.push_back(std::abs(rr[i-first]-rf[i-first]));
+        sum.push_back(s + std::abs(rf[i-first]));
       }
-      if(m > 0 && dj > 1e-9*sum)
-      {
-        std::cerr<<"assembly check: row "<<i<<" column "<<cr[worst]<<": "<<(n == m ? v[worst] : 0.0)<<", reference "<<vr[worst]
-                 <<", x "<<xx[i]<<" and "<<xx[cr[worst]]<<", row sum "<<sum<<std::endl;
-      }
-      const double dr = std::abs(rr[i-first]-rf[i-first]);
-      if(sum > 0.0)
-      {
-        d[0] = std::max(d[0], dj/sum);
-        d[1] = std::max(d[1], dr/sum);
-      }
-      else
-      {
-        if(dj > 0.0) d[0] = std::max(d[0], dj);
-        if(dr > 0.0) d[1] = std::max(d[1], dr);
-      }
-      MatRestoreRow(J, i, &n, &c, &v);
-      MatRestoreRow(Jref, i, &m, &cr, &vr);
+      VecRestoreArrayRead(xs, &xx);  VecRestoreArrayRead(r, &rr);  VecRestoreArrayRead(rref, &rf);
+      VecScatterDestroy(&all);
+      VecDestroy(&xs);
     }
-    VecRestoreArrayRead(xs, &xx);  VecRestoreArrayRead(r, &rr);  VecRestoreArrayRead(rref, &rf);
-    VecScatterDestroy(&all);
-    VecDestroy(&xs);
-    Parallel::max(d[0]);
-    Parallel::max(d[1]);
-  }
+  };
 }
 
 
@@ -1067,24 +1054,65 @@ void DDM1Solver::build_petsc_sens_jacobian(Vec x, Mat *, Mat *)
   static bool checking = false;
   if(assembly_choice() == ASSEMBLY_CHECK && !checking)
   {
+    // Both assemblies at x, each row in units of its own terms. A flat quasi-Fermi potential has a gradient whose direction
+    // is rounding; models that use it then have arbitrary derivatives, in both assemblies. To tell this from an error, the
+    // reference is also compared with itself, at x changed in the last digit: a difference less than ROUNDING times that is
+    // not counted in the second line. Not needed when all differences are below the limits anyway.
+    const int SAMPLES = 5;
+    const double ROUNDING = 100.0, LIMIT_J = 1e-9, LIMIT_R = 1e-12;
     checking = true;
-    Mat J1;
-    Vec r1, r2;
+    Mat J1, J2;
+    Vec r1, r2, r3, y;
     build_petsc_sens_jacobian(x, 0, 0);
     MatDuplicate(J, MAT_COPY_VALUES, &J1);
-    VecDuplicate(x, &r1);
-    VecDuplicate(x, &r2);
+    VecDuplicate(x, &r1);  VecDuplicate(x, &r2);  VecDuplicate(x, &r3);  VecDuplicate(x, &y);
     build_petsc_sens_residual(x, r1);
     SemiconductorSimulationRegion::ddm1_assembly = SemiconductorSimulationRegion::AssemblyLegacy;
     build_petsc_sens_residual(x, r2);
     build_petsc_sens_jacobian(x, 0, 0);
+    const RowDifference D(J1, J, r1, r2, x);
+    int large = 0;
+    for(size_t i=0; i<D.sum.size(); ++i) if(D.jacobian[i] > LIMIT_J*D.sum[i] || D.residual[i] > LIMIT_R*D.sum[i]) large = 1;
+    Parallel::max(large);
+    MatDuplicate(J, MAT_COPY_VALUES, &J2);
+    std::vector<double> nj(D.sum.size(), 0.0), nr(D.sum.size(), 0.0);
+    for(int k=0; k<SAMPLES && large; ++k)
+    {
+      PetscScalar * yy;
+      PetscInt first, last;
+      VecCopy(x, y);
+      VecGetOwnershipRange(y, &first, &last);
+      VecGetArray(y, &yy);
+      // +1, 0 or -1 units in the last place, the same in every run
+      for(PetscInt i=first; i<last; ++i) yy[i-first] *= 1.0 + 2.2e-16*(static_cast<int>((2654435761u*static_cast<unsigned int>(i+1+k*7919)) >> 16) % 3 - 1);
+      VecRestoreArray(y, &yy);
+      build_petsc_sens_residual(y, r3);
+      build_petsc_sens_jacobian(y, 0, 0);
+      const RowDifference N(J, J2, r3, r2, x);
+      for(size_t i=0; i<nj.size(); ++i) { nj[i] = std::max(nj[i], N.jacobian[i]);  nr[i] = std::max(nr[i], N.residual[i]); }
+    }
+    MatCopy(J2, J, SAME_NONZERO_PATTERN);
     SemiconductorSimulationRegion::ddm1_assembly = SemiconductorSimulationRegion::AssemblyDefault;
-    double d[2];
-    assembly_difference(J1, J, r1, r2, x, d);
-    MESSAGE<<"assembly check: largest difference, Jacobian "<<d[0]<<", residual "<<d[1]<<std::endl; RECORD();
-    MatDestroy(&J1);
-    VecDestroy(&r1);
-    VecDestroy(&r2);
+
+    double d[4] = {0.0, 0.0, 0.0, 0.0};
+    PetscInt first, last;
+    MatGetOwnershipRange(J, &first, &last);
+    for(size_t i=0; i<nj.size(); ++i)
+    {
+      const double s = D.sum[i] > 0.0 ? D.sum[i] : 1.0, dj = D.jacobian[i]/s, dr = D.residual[i]/s;
+      d[0] = std::max(d[0], dj);
+      d[1] = std::max(d[1], dr);
+      if(D.jacobian[i] > ROUNDING*nj[i]) d[2] = std::max(d[2], dj);
+      if(D.residual[i] > ROUNDING*nr[i]) d[3] = std::max(d[3], dr);
+      if((dj > LIMIT_J && D.jacobian[i] > ROUNDING*nj[i]) || (dr > LIMIT_R && D.residual[i] > ROUNDING*nr[i]))
+        std::cerr<<"assembly check: row "<<first+static_cast<PetscInt>(i)<<": Jacobian "<<dj<<" (rounding "<<nj[i]/s<<"), residual "<<dr
+                 <<" (rounding "<<nr[i]/s<<"), sum "<<D.sum[i]<<std::endl;
+    }
+    for(int k=0; k<4; ++k) Parallel::max(d[k]);
+    MESSAGE<<"assembly check: largest difference, Jacobian "<<d[0]<<", residual "<<d[1]<<std::endl;
+    MESSAGE<<"assembly check: beyond rounding, Jacobian "<<d[2]<<", residual "<<d[3]<<std::endl; RECORD();
+    MatDestroy(&J1);  MatDestroy(&J2);
+    VecDestroy(&r1);  VecDestroy(&r2);  VecDestroy(&r3);  VecDestroy(&y);
     checking = false;
     return;
   }

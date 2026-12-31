@@ -13,7 +13,8 @@ Genius now has trap-assisted tunneling (`MODEL TAT=hurkx`, `physics tat=on`), an
 - **Current near zero bias at 338-392 K** is a third too low (0.66-0.67 at 0.1 V).
 - **Gate currents** (`gate_tunneling=`, `hot_carrier=on`) are checked for zero bias and sign only, not against measurements.
 - **The measured UCB CMOS161 junction leakage** (1.2e-11 A/µm) has not been simulated with TAT.
-- **Speed:** a small 2D transistor took 174 s with TAT and 28 s without (Genius's slower element-by-element assembly).
+- **Speed in v0.6.0:** a small 2D transistor took 174 s with TAT and 28 s without. Since then TAT has the fast assembly and takes about
+  1.6 times as long as without (`genius_fast_leakage_20261231.md`).
 
 ## Model
 

@@ -86,7 +86,7 @@ For regression comparisons against v0.48 (SUPREM-IV) and v0.49 (Genius):
 - `SUPREM4_FE_SOLVER=umfpack` restores UMFPACK in place of the v0.49 dense-block LU flow/oxidation solver.
 - `SUPREM4_CORE_TEXT=1` restores text mesh hand-over to the geometry core in place of binary transfer. (Text transfer is also selected automatically whenever `SUPREM4_CORE_DUMP_EVERY`, `SUPREM4_DEPOSIT_DUMP`, or `SUPREM4_DIAG_LIVE_TRIANGLES` is enabled.)
 - `GENIUS_ASSEMBLY=legacy` restores the original per-element DDML1 semiconductor assembly in place of the v0.5 table-driven fast path.
-- `GENIUS_ASSEMBLY=check` runs both the v0.5 fast assembly and legacy assembly on every DDML1 solve and compares residual and Jacobian entries.
+- `GENIUS_ASSEMBLY=check` runs both the v0.5 fast assembly and legacy assembly on every DDML1 solve and compares residual and Jacobian entries. The first line it prints is the largest difference, the second the largest one that rounding of the solution does not explain.
 
 ### Disabling Switches
 

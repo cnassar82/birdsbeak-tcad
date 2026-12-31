@@ -74,7 +74,7 @@ Limits:
 - **Solvers:** drift-diffusion (`DDML1`) and density gradient (`quantum=on`). Genius stops with an error for the others.
 - **Mesh:** in junctions doped above about $10^{18}\,\text{cm}^{-3}$ the current needs 0.5–1 nm rows through the depletion region (up to 60 % too high at 2 nm, forward bias at $3.5\times10^{18}\,\text{cm}^{-3}$).
 - **Temperature and current:** the generation stops where $pn$ reaches $n_{ie}^2$, so the current density saturates at the order of $q v_{sat} n_{ie}$ (0.06–0.09 A/cm² in a $3.5\times10^{18}\,\text{cm}^{-3}$ junction at 300 K). Below about 250 K, strongly tunneling junctions come out far too low.
-- **Run time:** TAT, like `bbt` and `impact`, uses Genius's slower assembly. An off-state and on-state sweep of a small 2D transistor took 174 s with it and 28 s without.
+- **Run time:** an off-state and on-state sweep of a small 2D transistor takes 34 s with TAT, 22 s with `bbt`, 31 s with `impact`, and 21 s without any of them. In v0.6.0 and earlier these models used a slower assembly (93–130 s).
 
 **Gate current (`gate_tunneling=`, `hot_carrier=on`)** is computed after each bias point and added to the gate terminal; it does not feed back into the solution or appear at source, drain, or body. It needs the gate as a conductor region within 30 nm of the silicon. With `poly_depletion=on`, a gate drawn as a line, or a silicided gate with `silicide_resistive=on`, Genius would add no gate current, so Wafer Fab stops with a message. These two models have not been compared with measured gate currents.
 
