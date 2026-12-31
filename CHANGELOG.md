@@ -2,9 +2,9 @@
 
 All notable changes in Bird's Beak TCAD (Open TCAD up to v0.46) relative to upstream **SUPREM-IV.GS (9433)** and **Genius Open-Source Edition (1.7.4)**.
 
-## [Unreleased]
+## [0.6.0] — 2026-12-31
 
-TiSi2, CoSi, CoSi2, NiSi and NiSi2 tested against published measurements and corrected. Both SUPREM-IV and Genius changed, so updating needs the full `./install.sh`. Report: `suprem4/doc/silicide_literature_validation_20261230.md`.
+TiSi2, CoSi, CoSi2, NiSi and NiSi2 tested against published measurements and corrected; Schottky barrier tunneling, resistive silicides, Hurkx trap-assisted tunneling, per-mechanism leakage switches, and corrected gate currents in Genius. Both SUPREM-IV and Genius changed, so updating needs the full `./install.sh` (not `./install.sh --update`). Reports: `suprem4/doc/silicide_literature_validation_20261230.md`, `suprem4/doc/tat_leakage_20261231.md`.
 
 - **Trap-assisted tunneling in Genius** (`physics tat=on`, off by default; Hurkx 1992), and one switch on the `physics` card for every leakage mechanism. Report: `suprem4/doc/tat_leakage_20261231.md`; test: `suprem4/tests/test_genius_leakage.py`.
 - **Gate current in Genius corrected:** direct tunneling at 0 V, hot-carrier current without a drain voltage. `gate_tunneling=` and `hot_carrier=on` are refused where Genius would add no gate current (`poly_depletion=on`, a gate drawn as a line).

@@ -2,10 +2,12 @@
 
 This page records notable changes in each release of Bird's Beak TCAD, including model changes that affect simulation results and upgrade notes when a full rebuild is required.
 
-## Unreleased (Silicides & Schottky Contacts)
+## Bird's Beak TCAD v0.6
+
+Released on 31 December 2026.
 
 !!! warning "Upgrade with a full installation"
-    Both SUPREM-IV and Genius changed for the silicide and Schottky contact models. Updating requires a full `./install.sh` (not `./install.sh --update`).
+    Run `./install.sh`, not `./install.sh --update`. Both SUPREM-IV and Genius changed in v0.6 (silicide kinetics, Schottky barrier tunneling, trap-assisted tunneling, and gate currents), while `--update` keeps the previously compiled simulators. Your projects and settings remain intact. With Docker, pulling the new image is sufficient.
 
 - **Cobalt and nickel silicides in SUPREM-IV and Genius:** Added `cobalt`, `cosi`, `cosi2`, `nickel`, `nisi`, and `nisi2` alongside `titanium` and `tisi2` ([Process Modeling](process-modeling.md#silicide)). Cobalt grows two-step `Co` → `CoSi` → `CoSi2` with nucleation kinetics; nickel grows `Ni` → `NiSi` → `NiSi2` (with nucleation kinetics on crystalline Si, low-temperature growth on amorphous Si, and direct `NiSi2` formation for Ni films $\le 4.8\,\text{nm}$). Growing Co and Ni silicides push dopants ahead of the interface with dose conservation; boron and arsenic diffuse in $\text{CoSi}_2$ at published rates, and ramps crossing 700 °C with $\text{CoSi}_2$ preserve active silicon doping.
 - **Corrected $\text{TiSi}_2$ kinetics, transport, and device parameters:** $\text{TiSi}_2$ now shares the sub-nm carryover and restart bookkeeping of Co and Ni silicides (so split anneals and mid-anneal restarts conserve metal budget and dopant dose while keeping the 25.5 nm UCB CMOS161/CMOS180 step unchanged), fixes its interface dopant transport coefficient (`Trn.0=1.667 cm/s`), and uses physical Genius material properties (4.77 eV affinity, 16 µΩ·cm C54 resistivity with 0.38 %/K TCR, and 634 J/(kg·K) specific heat).
