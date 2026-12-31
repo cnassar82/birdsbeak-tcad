@@ -1322,6 +1322,46 @@ public:
    */
   virtual void Update(const bool flag_bulk, const PetscScalar &p, const PetscScalar &n, const PetscScalar &ni, const PetscScalar &Tl) = 0;
 
+  /**
+   * Small-signal response at the angular frequency omega, minus the quasi-static one that ChargeAD, ElectronTrapRate
+   * and HoleTrapRate give: derivatives of the trapped charge and of the two trapping rates to the n_dir variables
+   * of the AD number. One should call Calculate() with AD numbers first.
+   *
+   * The occupancy follows  (A + j omega) dn_t = A dn_t0,  A: sum of the four capture and emission rates, dn_t0: the
+   * quasi-static change. So the traps freeze above A/(2 pi).
+   * @return false when the material does not have it: its traps are then quasi-static at every frequency
+   */
+  virtual bool Dynamic(const bool, const PetscScalar & /*p*/, const PetscScalar & /*n*/, const PetscScalar & /*ni*/, const PetscScalar & /*Tl*/,
+                       const PetscScalar & /*omega*/, const unsigned int /*n_dir*/,
+                       std::complex<PetscScalar> * /*charge*/, std::complex<PetscScalar> * /*electron*/, std::complex<PetscScalar> * /*hole*/) { return false; }
+
+protected:
+
+  /**
+   * Dynamic() for the traps of one location, in the form in which the materials store them
+   */
+  template <class Traps, class Specs>
+  void dynamic_response(const Traps & traps, const Specs & specs, const PetscScalar &p, const PetscScalar &n, const PetscScalar &ni, const PetscScalar &Tl,
+                        const PetscScalar &omega, const unsigned int n_dir,
+                        std::complex<PetscScalar> * charge, std::complex<PetscScalar> * electron, std::complex<PetscScalar> * hole) const
+  {
+    const PetscScalar theta = 1.0e7*cm/s * sqrt(Tl/300/K);      // thermal velocity, as in Calculate()
+    for(typename Traps::const_iterator t=traps.begin(); t!=traps.end(); ++t)
+    {
+      const typename Specs::value_type & spec = specs[t->spec];
+      const PetscScalar An = spec.sigma_n * theta * (n + ni/spec.g_n*exp( spec.E_t/kb/Tl));
+      const PetscScalar Ap = spec.sigma_p * theta * (p + ni/spec.g_p*exp(-spec.E_t/kb/Tl));
+      const std::complex<PetscScalar> lag = -std::complex<PetscScalar>(0, omega)/std::complex<PetscScalar>(An+Ap, omega);
+      for(unsigned int i=0; i<n_dir; ++i)
+      {
+        const std::complex<PetscScalar> dnt = lag*t->n_t_AD.getADValue(i);
+        if(spec.charge_type == Acceptor || spec.charge_type == Donor) charge[i] -= e*dnt;
+        electron[i] -= An*dnt;
+        hole[i]     += Ap*dnt;
+      }
+    }
+  }
+
 };
 
 

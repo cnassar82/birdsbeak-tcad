@@ -21,6 +21,7 @@
 
 
 // Local includes
+#include "ddm_ac/ddmac_utils.h"
 #include "simulation_system.h"
 #include "semiconductor_region.h"
 #include "conductor_region.h"
@@ -59,6 +60,9 @@ void NeumannBC::DDMAC_Fill_Matrix_Vector( Mat A, Vec b, const Mat J, const Petsc
     const FVM_Node * fvm_node = (*region_node_begin(*node_it)).second.second;
 
     region->DDMAC_Fill_Nodal_Matrix_Vector(fvm_node, A, b, J, omega, add_value_flag);
+
+    if( region->type() == SemiconductorRegion && this->flag("surface.recombination") )
+      DDMAC::add_surface_recombination(A, dynamic_cast<const SemiconductorSimulationRegion *>(region), fvm_node, T_external());
 
     // process heat flow out of neumann boundary
     if(region->get_advanced_model()->enable_Tl())

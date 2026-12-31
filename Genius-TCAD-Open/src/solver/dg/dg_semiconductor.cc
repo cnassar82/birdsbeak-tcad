@@ -254,8 +254,8 @@ void SemiconductorSimulationRegion::DG_Function(PetscScalar * x, Vec f, InsertMo
 
         psi_vertex[nd] = V;
         //fermi potential
-        phin_vertex[nd] = V - Vt*log(n/fvm_node_data->ni());
-        phip_vertex[nd] = V + Vt*log(p/fvm_node_data->ni());
+        phin_vertex[nd] = V - Vt*log(n/fvm_node_data->ni()) - fvm_node_data->dEcStrain()/e;
+        phip_vertex[nd] = V + Vt*log(p/fvm_node_data->ni()) - fvm_node_data->dEvStrain()/e;
       }
 
       // compute the gradient
@@ -946,8 +946,8 @@ void SemiconductorSimulationRegion::DG_Jacobian(PetscScalar * x, SparseMatrix<Pe
 
         psi_vertex.push_back  ( V );
         //fermi potential
-        phin_vertex.push_back ( V - Vt*log(n/fvm_node_data->ni()) );
-        phip_vertex.push_back ( V + Vt*log(p/fvm_node_data->ni()) );
+        phin_vertex.push_back ( V - Vt*log(n/fvm_node_data->ni()) - fvm_node_data->dEcStrain()/e );
+        phip_vertex.push_back ( V + Vt*log(p/fvm_node_data->ni()) - fvm_node_data->dEvStrain()/e );
       }
 
       // compute the gradient

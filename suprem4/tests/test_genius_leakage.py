@@ -136,7 +136,7 @@ def diodes(folder, pool):
     runs |= {(295, plain): dict(T=295, cards=diode_cards(plain)), (295, "TAT=no"): dict(T=295, cards=diode_cards("TAT=no")),
              (295, "QDDM"): dict(T=295, cards=diode_cards(tat, "DG.Elec=true"), solver="QDDM"),
              (295, "DDML2"): dict(T=295, cards=diode_cards(tat), solver="DDML2"),
-             (295, "DDMAC"): dict(T=295, cards=diode_cards(tat),
+             (295, "DDMAC"): dict(T=295, cards=diode_cards(tat, "EB.Level=Tl"),
                                   solve="METHOD Type=DDMAC LS=MUMPS\nSOLVE Type=ACSWEEP ACScan=Cathode VAC=0.001 F.Start=1e6 F.Multiple=10 F.Stop=1e6 out.prefix=ac"),
              (295, "M.TAT=0.5"): dict(T=295, cards=f"PMI Region=Silicon Type=Band Model=Default real<TAUN0>={TAU} real<TAUP0>={TAU} real<M.TAT>=0.5\nMODEL Region=Silicon {tat}")}
     runs |= {(295, w): dict(T=295, cards=diode_cards(w)) for w in ("II=nonlocal", "BBT=nonlocal")}
@@ -167,7 +167,7 @@ def diodes(folder, pool):
     assert off[-1] < 0.02 * on[-1], "without tunneling the diode must leak far less"
     quantum = current((295, "QDDM"))[1]
     assert np.allclose(quantum[1:], on[1:], rtol=0.02), f"density gradient: {quantum[1:] / on[1:]}"
-    for key, text in (((295, "DDML2"), "TAT=hurkx works with"), ((295, "DDMAC"), "TAT=hurkx works with"),
+    for key, text in (((295, "DDML2"), "TAT=hurkx works with"), ((295, "DDMAC"), "does not work with the temperature equations"),
                       ((295, "II=nonlocal"), "[ii]"), ((295, "BBT=nonlocal"), "[bbt]")):
         work, log, code = results[key]
         assert code != 0 and text in log and not (work / "iv.dat").is_file(), f"{key} must stop with an error:\n{log[-600:]}"
@@ -176,7 +176,7 @@ def diodes(folder, pool):
     with_auger, without = (current((300, f"auger {a}"))[1][-1] for a in (True, False))
     assert with_auger > 1.005 * without, f"auger=off does not change a forward junction: {with_auger:.4e} {without:.4e}"
     print(f"  forward junction at 0.8 V: {with_auger:.1f} A/cm2 with Auger recombination, {without:.1f} without")
-    print("  no current at 0 V; TAT=no unchanged; density gradient within 2 %; DDML2 and nonlocal stop with an error")
+    print("  no current at 0 V; TAT=no unchanged; density gradient within 2 %; DDML2, AC with temperature and nonlocal stop with an error")
 
 
 def switches(folder, pool):

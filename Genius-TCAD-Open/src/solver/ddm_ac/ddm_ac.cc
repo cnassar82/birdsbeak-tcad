@@ -21,6 +21,8 @@
 
 #include <iomanip>
 #include "petsc_matrix.h"
+#include "parallel.h"
+#include "van_dort.h"
 #include "ddm_ac/ddm_ac.h"
 #include "parallel.h"
 #include "mathfunc.h"  // for PI
@@ -75,20 +77,27 @@ int DDMACSolver::create_solver()
     genius_error();
   }
 
-  // DDMAC builds its Jacobian with EBM3_Jacobian, which does not include TAT=hurkx or BBT=hurkx
+  // the quantum potential of a density-gradient solution (QDDM) has no small-signal equation here
   for(unsigned int n=0; n<_system.n_regions(); n++)
   {
     const SimulationRegion * region = _system.region(n);
-    if( region->type() == SemiconductorRegion && region->get_advanced_model()->BandBandHurkx )
-    {
-      MESSAGE<<"ERROR: Region "<<region->name()<<": BBT=hurkx works with METHOD Type=DDML1 and QDDM only. Use BBT=local with this solver."<<std::endl; RECORD();
-      genius_error();
-    }
-    if( region->type() == SemiconductorRegion && region->get_advanced_model()->TrapAssistedTunneling )
-    {
-      MESSAGE<<"ERROR: Region "<<region->name()<<": TAT=hurkx works with METHOD Type=DDML1 and QDDM only."<<std::endl; RECORD();
-      genius_error();
-    }
+    if( region->type() != SemiconductorRegion ) continue;
+    if( !region->get_advanced_model()->QNEnabled && !region->get_advanced_model()->QPEnabled ) continue;
+    MESSAGE<<"ERROR: Region "<<region->name()<<": the AC solver does not work with the density gradient (DG.Elec, DG.Hole). "
+           <<"The van Dort correction (GENIUS_VANDORT=1) works."<<std::endl; RECORD();
+    genius_error();
+  }
+
+  // without temperature equations the Jacobian is that of DDML1; EBM3_Jacobian does not have TAT=hurkx or BBT=hurkx
+  for(unsigned int n=0; n<_system.n_regions() && !isothermal(); n++)
+  {
+    const SimulationRegion * region = _system.region(n);
+    if( region->type() != SemiconductorRegion ) continue;
+    const char * model = region->get_advanced_model()->BandBandHurkx ? "BBT=hurkx" :
+                         region->get_advanced_model()->TrapAssistedTunneling ? "TAT=hurkx" : 0;
+    if( !model ) continue;
+    MESSAGE<<"ERROR: Region "<<region->name()<<": "<<model<<" does not work with the temperature equations (EBM3)."<<std::endl; RECORD();
+    genius_error();
   }
 
   // set ac variables for each region
@@ -246,8 +255,11 @@ int DDMACSolver::pre_solve_process ( bool /*load_solution*/ )
   VecAssemblyEnd ( L );
 
   /*
-   * fill Matrix J with function EBM3_Jacobian
+   * the Jacobian of the regions at the DC solution
    */
+
+  // the van Dort shifts belong to the operating point
+  DDMVanDortState * vandort = isothermal() ? VanDort::begin(_system, s, ls, scatter) : 0;
 
   // scatte global solution vector s to local vector ls
   VecScatterBegin ( scatter, s, ls, INSERT_VALUES, SCATTER_FORWARD );
@@ -260,16 +272,25 @@ int DDMACSolver::pre_solve_process ( bool /*load_solution*/ )
   // flag for indicate ADD_VALUES operator.
   InsertMode add_value_flag = NOT_SET_VALUES;
 
-  // evaluate Jacobian matrix of governing equations of EBM in all the regions
+  // psi, n and p have the same place in DDML1 and in the energy balance model without temperature equations
   PetscMatrix<PetscScalar> *Jac = new PetscMatrix<PetscScalar>(n_global_dofs, n_global_dofs, n_local_dofs, n_local_dofs);
   for ( unsigned int n=0; n<_system.n_regions(); n++ )
   {
     SimulationRegion * region = _system.region(n);
-    region->EBM3_Jacobian(lss, Jac, add_value_flag);
+    if( isothermal() )
+      region->DDM1_Jacobian(lss, Jac, add_value_flag);
+    else
+      region->EBM3_Jacobian(lss, Jac, add_value_flag);
   }
   Jac->close(true);
-  copy_matrix(Jac->mat(), J_);
+  build_jacobian(Jac->mat());
   delete Jac;
+
+  if( vandort )
+  {
+    add_vandort_derivative(*vandort, lss);
+    VanDort::end(vandort);
+  }
 
   // restore array back to Vec
   VecRestoreArray ( ls, &lss );
@@ -305,6 +326,189 @@ int DDMACSolver::pre_solve_process ( bool /*load_solution*/ )
 
 
 
+
+
+/*------------------------------------------------------------------
+ * true without lattice and carrier temperature equations
+ */
+bool DDMACSolver::isothermal() const
+{
+  for ( unsigned int n=0; n<_system.n_regions(); n++ )
+  {
+    const SimulationRegion * region = _system.region(n);
+    if( region->ebm_n_variables() > 0 && region->get_advanced_model()->EB_Level != ModelSpecify::NONE ) return false;
+  }
+  return true;
+}
+
+
+/*------------------------------------------------------------------
+ * J_ = the DC Jacobian for the real part, and again for the imaginary part.
+ * The number of variables between the two parts belongs to the node of a column, not to the row: rows of the
+ * silicon hold potentials of the oxide when the mobility depends on the field across the interface
+ */
+void DDMACSolver::build_jacobian(Mat Jac)
+{
+  std::vector<PetscInt> imag_row(n_local_dofs, -1);
+  std::map<PetscInt, PetscInt> imag_col;
+  PetscInt first, last;
+  MatGetOwnershipRange(J_, &first, &last);
+  for ( unsigned int n=0; n<_system.n_regions(); n++ )
+  {
+    const SimulationRegion * region = _system.region(n);
+    const PetscInt n_var = region->ebm_n_variables();
+    SimulationRegion::const_local_node_iterator it = region->on_local_nodes_begin();
+    for(; it != region->on_local_nodes_end(); ++it)
+      for(PetscInt v=0; v<n_var; ++v)
+      {
+        const PetscInt re = (*it)->global_offset() + v;
+        imag_col[re] = re + n_var;
+        if( re >= first && re < last ) imag_row[re-first] = re + n_var;
+      }
+  }
+
+  MatZeroEntries(J_);
+  std::vector<PetscInt> cols_im;
+  for(PetscInt re=first; re<last; ++re)
+  {
+    const PetscInt im = imag_row[re-first];
+    if( im < 0 ) continue;
+    PetscInt ncols;
+    const PetscInt * cols;
+    const PetscScalar * vals;
+    MatGetRow(Jac, re, &ncols, &cols, &vals);
+    cols_im.resize(ncols);
+    for(PetscInt i=0; i<ncols; ++i)
+    {
+      std::map<PetscInt, PetscInt>::const_iterator c = imag_col.find(cols[i]);
+      genius_assert( c != imag_col.end() );
+      cols_im[i] = c->second;
+    }
+    MatSetValues(J_, 1, &re, ncols, cols, vals, ADD_VALUES);
+    MatSetValues(J_, 1, &im, ncols, cols_im.data(), vals, ADD_VALUES);
+    MatRestoreRow(Jac, re, &ncols, &cols, &vals);
+  }
+  MatAssemblyBegin(J_, MAT_FINAL_ASSEMBLY);
+  MatAssemblyEnd(J_, MAT_FINAL_ASSEMBLY);
+}
+
+
+/*------------------------------------------------------------------
+ * The DC solver finds the van Dort shifts in a loop outside Newton's, so the DDML1 Jacobian does not contain
+ * them; in the small-signal response they follow the field at the interface:
+ * J += dF/dshift * dshift/dpsi, the first factor from differences of the residual (nodes that share no
+ * equation are moved together), the second in closed form.
+ */
+void DDMACSolver::add_vandort_derivative(DDMVanDortState & vd, PetscScalar * lss)
+{
+  std::vector<std::map<PetscInt, double> > D;
+  if( !VanDort::derivative(vd, lss, D) )
+  {
+    MESSAGE<<"Warning: GENIUS_VANDORT_FIELD=lsq: the van Dort shifts are kept constant in the AC analysis."<<std::endl; RECORD();
+    return;
+  }
+
+  // shifted nodes by their global offset, and those each equation depends on: the nodes of a common element
+  std::map<PetscInt, unsigned int> node_of;
+  for(unsigned int k=0; k<vd.nodes.size(); ++k) node_of[vd.nodes[k].node->global_offset()] = k;
+  std::map<const FVM_Node *, std::set<PetscInt> > touch;
+  for ( unsigned int n=0; n<_system.n_regions(); n++ )
+  {
+    const SimulationRegion * region = _system.region(n);
+    if( region->type() != SemiconductorRegion ) continue;
+    SimulationRegion::const_element_iterator it = region->elements_begin();
+    for(; it != region->elements_end(); ++it)
+    {
+      const Elem * elem = *it;
+      std::vector<PetscInt> moved;
+      for(unsigned int i=0; i<elem->n_nodes(); ++i)
+      {
+        const FVM_Node * node = elem->get_fvm_node(i);
+        if( node->on_local() && node_of.count(node->global_offset()) ) moved.push_back(node->global_offset());
+      }
+      if( moved.empty() ) continue;
+      for(unsigned int i=0; i<elem->n_nodes(); ++i)
+        if( elem->get_fvm_node(i)->on_processor() ) touch[elem->get_fvm_node(i)].insert(moved.begin(), moved.end());
+    }
+  }
+
+  // colour the shifted nodes, the same way on every processor
+  std::vector<int> groups;
+  for(std::map<const FVM_Node *, std::set<PetscInt> >::const_iterator it=touch.begin(); it!=touch.end(); ++it)
+  {
+    groups.push_back(it->second.size());
+    groups.insert(groups.end(), it->second.begin(), it->second.end());
+  }
+  Parallel::allgather(groups);
+  std::map<PetscInt, std::set<PetscInt> > conflict;
+  for(size_t g=0; g<groups.size(); g+=groups[g]+1)
+    for(int a=1; a<=groups[g]; ++a)
+      for(int b=1; b<=groups[g]; ++b) conflict[groups[g+a]].insert(groups[g+b]);
+  std::map<PetscInt, int> color;
+  int n_color = 0;
+  for(std::map<PetscInt, std::set<PetscInt> >::const_iterator it=conflict.begin(); it!=conflict.end(); ++it)
+  {
+    std::set<int> used;
+    for(std::set<PetscInt>::const_iterator nb=it->second.begin(); nb!=it->second.end(); ++nb)
+      if( color.count(*nb) ) used.insert(color[*nb]);
+    int c = 0;
+    while( used.count(c) ) ++c;
+    color[it->first] = c;
+    n_color = std::max(n_color, c+1);
+  }
+
+  const double h = 1e-5;       // eV; the error of the central difference is (h/kT)^2/6
+  PetscInt first, last;
+  Vec f[2];
+  VecDuplicate(s, &f[0]);
+  VecDuplicate(s, &f[1]);
+  VecGetOwnershipRange(f[0], &first, &last);
+  for(int c=0; c<n_color; ++c)
+  {
+    PetscScalar * ff[2];
+    for(int side=0; side<2; ++side)
+    {
+      for(unsigned int k=0; k<vd.nodes.size(); ++k)
+      {
+        std::map<PetscInt, int>::const_iterator it = color.find(vd.nodes[k].node->global_offset());
+        const bool move = it != color.end() && it->second == c;
+        VanDort::offset(vd, k, vd.nodes[k].shift + (move ? (side ? -h : h) : 0.0));
+      }
+      VecZeroEntries(f[side]);
+      InsertMode flag = NOT_SET_VALUES;
+      for ( unsigned int n=0; n<_system.n_regions(); n++ )
+        if( _system.region(n)->type() == SemiconductorRegion ) _system.region(n)->DDM1_Function(lss, f[side], flag);
+      VecAssemblyBegin(f[side]);
+      VecAssemblyEnd(f[side]);
+      VecGetArray(f[side], &ff[side]);
+    }
+
+    for(std::map<const FVM_Node *, std::set<PetscInt> >::const_iterator it=touch.begin(); it!=touch.end(); ++it)
+      for(std::set<PetscInt>::const_iterator m=it->second.begin(); m!=it->second.end(); ++m)
+      {
+        if( color[*m] != c ) continue;
+        const std::map<PetscInt, double> & d = D[node_of[*m]];
+        for(int v=0; v<3; ++v)   // psi, n and p; no thermal equations here
+        {
+          const PetscInt row = it->first->global_offset() + v;
+          const PetscScalar dF = (ff[0][row-first] - ff[1][row-first])/(2*h);
+          if( dF == 0.0 ) continue;
+          for(std::map<PetscInt, double>::const_iterator q=d.begin(); q!=d.end(); ++q)
+          {
+            MatSetValue(J_, row,   q->first,   dF*q->second, ADD_VALUES);
+            MatSetValue(J_, row+3, q->first+3, dF*q->second, ADD_VALUES);
+          }
+        }
+      }
+    VecRestoreArray(f[0], &ff[0]);
+    VecRestoreArray(f[1], &ff[1]);
+  }
+  for(unsigned int k=0; k<vd.nodes.size(); ++k) VanDort::offset(vd, k, vd.nodes[k].shift);
+  VecDestroy(PetscDestroyObject(f[0]));
+  VecDestroy(PetscDestroyObject(f[1]));
+  MatAssemblyBegin(J_, MAT_FINAL_ASSEMBLY);
+  MatAssemblyEnd(J_, MAT_FINAL_ASSEMBLY);
+}
 
 
 /*------------------------------------------------------------------
@@ -383,12 +587,21 @@ int DDMACSolver::post_solve_process()
     region->DDMAC_Update_Solution ( lxx );
   }
 
+  // small-signal conduction current out of each node, both parts (s and ls are free after pre_solve_process)
+  MatMult ( J_, x, s );
+  VecScatterBegin ( scatter, s, ls, INSERT_VALUES, SCATTER_FORWARD );
+  VecScatterEnd ( scatter, s, ls, INSERT_VALUES, SCATTER_FORWARD );
+  PetscScalar *lJx;
+  VecGetArray ( ls, &lJx );
+
   //update solution for all bcs
   for ( unsigned int n=0; n<_system.get_bcs()->n_bcs(); ++n )
   {
     BoundaryCondition * bc = _system.get_bcs()->get_bc ( n );
-    bc->DDMAC_Update_Solution ( lxx, J_, omega );
+    bc->DDMAC_Update_Solution ( lxx, lJx, omega );
   }
+
+  VecRestoreArray ( ls, &lJx );
 
   VecRestoreArray ( lx, &lxx );
 

@@ -1664,11 +1664,11 @@ public:
    * @brief virtual function for update solution value for ddm ac solver
    *
    * @param PetscScalar*     local solution vector
-   * @param Mat              petsc global jacobian matrix
+   * @param PetscScalar*     Jacobian matrix of the regions times the solution, local vector: flux out of each node
    *
    * @note each derived boundary condition can override it
    */
-  virtual void DDMAC_Update_Solution(const PetscScalar * , const Mat, const PetscScalar omega) {}
+  virtual void DDMAC_Update_Solution(const PetscScalar * , const PetscScalar *, const PetscScalar omega) {}
 
 
 #ifdef COGENDA_COMMERCIAL_PRODUCT

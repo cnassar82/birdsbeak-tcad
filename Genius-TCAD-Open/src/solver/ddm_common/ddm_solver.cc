@@ -385,36 +385,13 @@ PetscReal DDMSolverBase::common_model_voltage() const
  *    Shifts of the previous solver are reused as a starting guess only (keyed by region and node id, same system
  *    and node count); the first update of every bias point replaces them in full (relax 1).
  *  - not done: dEc/dEv are not in the Newton Jacobian (non-local coupling through the surface field; the outer
- *    fixed point is kept).
+ *    fixed point is kept).  The AC solver does need them: VanDort::derivative (2026-12-31).
  */
 #include <set>
 #include <cstdlib>
 #include "simulation_region.h"
 #include "semiconductor_region.h"
-
-struct DDMVanDortState
-{
-  // sa/sb: mesh node ids of the nearest interface side point (the side may live on another processor)
-  struct Node { FVM_Node * node; unsigned int sa; unsigned int sb; double t; double G; double base_c; double base_v; double shift; };
-  // faces of the elements this processor owns (their field is computed here)
-  struct Face { const Elem * elem; double n[3]; double w; std::vector<FVM_Node *> fnodes; };
-  // every processor's faces, same order on all processors (2026-12-17, MPI): weight and node ids
-  struct GFace { double w; std::vector<unsigned int> ids; };
-  bool on; bool lsq; int strict; double beta, lambda, tol, e0, kT; int maxit; double where_x, where_y;
-  unsigned int unconverged, solves;
-  std::vector<Node> nodes;
-  std::vector<Face> faces;
-  std::vector<GFace> gfaces;
-  // converged shifts of the last three DC sweep points (s.nodes order), newest first (2026-12-17)
-  std::vector<double> hist[3];
-  unsigned int n_hist = 0;
-  // [begin, end) of each region's own sides in faces; gfaces holds the regions in the same order, each region's
-  // sides gathered over all processors, so update must gather En region by region too (2026-12-17, audit G0.1)
-  std::vector<std::pair<unsigned int, unsigned int> > franges;
-  std::vector<FVM_Node *> surf;
-  DDMVanDortState(): on(false), lsq(false), strict(0), beta(4.1e-8), lambda(2.5e-7), tol(1e-3), e0(1e2), kT(0.025852), maxit(8),
-    where_x(0), where_y(0), unconverged(0), solves(0) {}
-};
+#include "van_dort.h"
 
 namespace
 {
@@ -611,6 +588,13 @@ namespace
     return sp;
   }
 
+  // dEg = factor |Es|^(2/3): eV (V/cm)^(-2/3)
+  double vandort_factor(const DDMVanDortState & s)
+  {
+    const double eps_si = 11.7 * 8.854187817e-14, q = 1.602176634e-19;   // F/cm, C
+    return 13.0 / 9.0 * s.beta * std::pow(eps_si / (q * 4.0 * s.kT), 1.0 / 3.0);
+  }
+
   // update the shifts from the solution in x; returns the largest change (eV)
   double vandort_update(DDMVanDortState & s, Vec x, Vec lx, VecScatter scatter, double relax)
   {
@@ -672,8 +656,7 @@ namespace
     }
     VecRestoreArray(lx, &lxx);
 
-    const double eps_si = 11.7 * 8.854187817e-14, q = 1.602176634e-19;   // F/cm, C
-    const double K = 13.0 / 9.0 * s.beta * std::pow(eps_si / (q * 4.0 * s.kT), 1.0 / 3.0);      // eV (V/cm)^(-2/3)
+    const double K = vandort_factor(s);
     double dmax = 0;
     for(unsigned int k = 0; k < s.nodes.size(); ++k)
     {
@@ -714,6 +697,111 @@ namespace
       v.node->node_data()->dEvStrain() = v.base_v - v.shift * PhysicalUnit::eV;
     }
   }
+}
+
+
+/* ----------------------------------------------------------------------------
+ * the shifts for the AC solver (2026-12-31). The DC solvers take them out of the band offsets when they end;
+ * here they are put back at the same operating point.
+ */
+DDMVanDortState * VanDort::begin(SimulationSystem & system, Vec x, Vec lx, VecScatter scatter)
+{
+  const char * on = getenv("GENIUS_VANDORT");
+  if(!on || atoi(on) == 0) return 0;
+  const VanDortWarm & warm = vandort_warm();
+  const bool known = warm.sys == (const void *)&system && warm.n_nodes == count_nodes(system) && !warm.shift.empty();
+  DDMVanDortState * s = vandort_init(system);
+  // no DC solution of this run (e.g. an imported one): the shifts follow from its potential
+  if(!known) vandort_update(*s, x, lx, scatter, 1.0);
+  return s;
+}
+
+
+void VanDort::offset(DDMVanDortState & s, unsigned int k, double shift)
+{
+  DDMVanDortState::Node & v = s.nodes[k];
+  v.node->node_data()->dEcStrain() = v.base_c + shift * PhysicalUnit::eV;
+  v.node->node_data()->dEvStrain() = v.base_v - shift * PhysicalUnit::eV;
+}
+
+
+bool VanDort::derivative(const DDMVanDortState & s, const PetscScalar * lxx, std::vector<std::map<PetscInt, double> > & D)
+{
+  if(s.lsq) return false;
+  const double Vcm = PhysicalUnit::V / PhysicalUnit::cm;
+  // normal field of each side and its derivative to the element's potentials: En, count, columns, values.
+  // Gathered region by region, the order of s.gfaces (see vandort_update)
+  const unsigned int MAXN = 8, REC = 2 + 2*MAXN;
+  std::vector<double> rec;
+  for(unsigned int r = 0; r < s.franges.size(); ++r)
+  {
+    std::vector<double> part;
+    for(unsigned int k = s.franges[r].first; k < s.franges[r].second; ++k)
+    {
+      const DDMVanDortState::Face & f = s.faces[k];
+      const unsigned int nn = f.elem->n_nodes();
+      genius_assert(nn <= MAXN);
+      std::vector<double> q(REC, 0.0);
+      q[1] = nn;
+      for(unsigned int nd = 0; nd < nn; ++nd)
+      {
+        std::vector<PetscScalar> unit(nn, 0.0);
+        unit[nd] = 1.0;
+        const VectorValue<PetscScalar> E = - f.elem->gradient(unit);
+        const double c = E(0)*f.n[0] + E(1)*f.n[1] + E(2)*f.n[2];
+        const FVM_Node * node = f.elem->get_fvm_node(nd);
+        q[0] += c * lxx[node->local_offset()];
+        q[2+nd] = node->global_offset();
+        q[2+MAXN+nd] = c;
+      }
+      part.insert(part.end(), q.begin(), q.end());
+    }
+    Parallel::allgather(part);
+    rec.insert(rec.end(), part.begin(), part.end());
+  }
+  genius_assert(rec.size() == REC*s.gfaces.size());
+
+  struct Surface { double En, w; std::map<PetscInt, double> d; Surface(): En(0), w(0) {} };
+  std::map<unsigned int, Surface> surface;      // by mesh node
+  for(unsigned int k = 0; k < s.gfaces.size(); ++k)
+  {
+    const DDMVanDortState::GFace & g = s.gfaces[k];
+    const double * q = &rec[REC*k];
+    for(unsigned int i = 0; i < g.ids.size(); ++i)
+    {
+      Surface & a = surface[g.ids[i]];
+      a.En += g.w * q[0]; a.w += g.w;
+      for(unsigned int nd = 0; nd < (unsigned int)q[1]; ++nd) a.d[(PetscInt)q[2+nd]] += g.w * q[2+MAXN+nd];
+    }
+  }
+
+  const double K = vandort_factor(s);
+  D.assign(s.nodes.size(), std::map<PetscInt, double>());
+  for(unsigned int k = 0; k < s.nodes.size(); ++k)
+  {
+    const DDMVanDortState::Node & v = s.nodes[k];
+    const Surface * side[2] = { &surface[v.sa], &surface[v.sb] };
+    const double t[2] = { 1.0 - v.t, v.t };
+    double Es = 0;
+    for(int i = 0; i < 2; ++i) Es += t[i] * std::fabs(side[i]->En / side[i]->w) / Vcm;
+    const double dshift = 0.5 * K * v.G * 2.0*Es / (3.0 * std::pow(Es*Es + s.e0*s.e0, 2.0/3.0));
+    for(int i = 0; i < 2; ++i)
+    {
+      const double c = dshift * t[i] * (side[i]->En < 0 ? -1.0 : 1.0) / (side[i]->w * Vcm);
+      if(c == 0) continue;
+      for(std::map<PetscInt, double>::const_iterator it = side[i]->d.begin(); it != side[i]->d.end(); ++it)
+        D[k][it->first] += c * it->second;
+    }
+  }
+  return true;
+}
+
+
+void VanDort::end(DDMVanDortState * s)
+{
+  if(!s) return;
+  for(unsigned int k = 0; k < s->nodes.size(); ++k) offset(*s, k, 0.0);
+  delete s;
 }
 
 
@@ -1121,7 +1209,7 @@ int DDMSolverBase::solve_dcsweep()
     VecDuplicate ( x,&xs3 );
 
     // main loop
-    for ( SolverSpecify::DC_Cycles=0;  (Vscan*SolverSpecify::VStep) <= SolverSpecify::VStop*SolverSpecify::VStep* ( 1.0+1e-7 ); )
+    for ( SolverSpecify::DC_Cycles=0;  (Vscan-SolverSpecify::VStop)*SolverSpecify::VStep <= 1e-7*std::abs(SolverSpecify::VStop*SolverSpecify::VStep); )
     {
       // show current vscan value
       MESSAGE << "DC Scan: V("  << SolverSpecify::Electrode_VScan[0];
@@ -1299,7 +1387,7 @@ int DDMSolverBase::solve_dcsweep()
     VecDuplicate ( x,&xs3 );
 
     // main loop
-    for ( SolverSpecify::DC_Cycles=0;  (Iscan*SolverSpecify::IStep) <= SolverSpecify::IStop*SolverSpecify::IStep* ( 1.0+1e-7 ); )
+    for ( SolverSpecify::DC_Cycles=0;  (Iscan-SolverSpecify::IStop)*SolverSpecify::IStep <= 1e-7*std::abs(SolverSpecify::IStop*SolverSpecify::IStep); )
     {
       // show current iscan value
       MESSAGE << "DC Scan: I("  << SolverSpecify::Electrode_IScan[0];

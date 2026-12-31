@@ -110,8 +110,8 @@ void SemiconductorSimulationRegion::Mob_Evaluation()
 
         psi_vertex[nd] = V;
         //fermi potential
-        phin_vertex[nd] = V - kb*T/e*log(n/fvm_node_data->ni());
-        phip_vertex[nd] = V + kb*T/e*log(p/fvm_node_data->ni());
+        phin_vertex[nd] = V - kb*T/e*log(n/fvm_node_data->ni()) - fvm_node_data->dEcStrain()/e;
+        phip_vertex[nd] = V + kb*T/e*log(p/fvm_node_data->ni()) - fvm_node_data->dEvStrain()/e;
       }
 
       // compute the gradient
@@ -403,8 +403,8 @@ void SemiconductorSimulationRegion::Mob_Evaluation( std::vector< std::pair<unsig
 
         psi_vertex[nd] = V;
         //fermi potential
-        phin_vertex[nd] = V - kb*T/e*log(n/fvm_node_data->ni());
-        phip_vertex[nd] = V + kb*T/e*log(p/fvm_node_data->ni());
+        phin_vertex[nd] = V - kb*T/e*log(n/fvm_node_data->ni()) - fvm_node_data->dEcStrain()/e;
+        phip_vertex[nd] = V + kb*T/e*log(p/fvm_node_data->ni()) - fvm_node_data->dEvStrain()/e;
       }
 
       // compute the gradient

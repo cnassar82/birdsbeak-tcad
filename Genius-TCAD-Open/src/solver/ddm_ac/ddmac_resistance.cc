@@ -21,6 +21,7 @@
 
 
 
+#include "petsc_utils.h"
 #include "simulation_system.h"
 #include "resistance_region.h"
 #include "solver_specify.h"
@@ -203,14 +204,7 @@ void MetalSimulationRegion::DDMAC_Fill_Nodal_Matrix_Vector(
 
   for(unsigned int n=0; n<indepedent_variable.size(); ++n)
   {
-    PetscInt ncols;
-    const PetscInt    * row_cols_pointer;
-    const PetscScalar * row_vals_pointer;
-
     PetscInt jacobian_row = fvm_node->global_offset() + this->ebm_variable_offset(indepedent_variable[n]);
-
-    // get derivative from Jacobian matrix
-    MatGetRow(J, jacobian_row, &ncols, &row_cols_pointer, &row_vals_pointer);
 
     PetscInt ac_real = fvm_node->global_offset() + this->ebm_variable_offset(indepedent_variable[n]);
     PetscInt ac_imag = fvm_node->global_offset() + this->ebm_n_variables() + this->ebm_variable_offset(indepedent_variable[n]);
@@ -220,21 +214,9 @@ void MetalSimulationRegion::DDMAC_Fill_Nodal_Matrix_Vector(
       ac_imag = adjacent_fvm_node->global_offset() + adjacent_region->ebm_n_variables() + adjacent_region->ebm_variable_offset(indepedent_variable[n]);
     }
 
-    std::vector<PetscInt> real_row_entry, imag_row_entry;
-    for(int n=0; n<ncols; ++n)
-    {
-      real_row_entry.push_back(row_cols_pointer[n]);
-      imag_row_entry.push_back(row_cols_pointer[n]+this->ebm_n_variables());
-    }
-
-    // fill real part to AC matrix
-    MatSetValues(A, 1, &ac_real, real_row_entry.size(), &real_row_entry[0], row_vals_pointer, ADD_VALUES );
-
-    // fill image part to AC matrix
-    MatSetValues(A, 1, &ac_imag, imag_row_entry.size(), &imag_row_entry[0], row_vals_pointer, ADD_VALUES );
-
-    // restore row pointers of Jacobian matrix
-    MatRestoreRow(J, jacobian_row, &ncols, &row_cols_pointer, &row_vals_pointer);
+    // fill both parts of the AC matrix from the rows of the Jacobian matrix
+    PetscUtils::MatAddRowToMat(J, jacobian_row, A, ac_real);
+    PetscUtils::MatAddRowToMat(J, jacobian_row + this->ebm_n_variables(), A, ac_imag);
   }
 
 
@@ -277,14 +259,7 @@ void MetalSimulationRegion::DDMAC_Fill_Nodal_Matrix_Vector(
   const FVM_NodeData * node_data = fvm_node->node_data();
   this->mt->mapping(fvm_node->root_node(), node_data, SolverSpecify::clock);
 
-  PetscInt ncols;
-  const PetscInt    * row_cols_pointer;
-  const PetscScalar * row_vals_pointer;
-
   PetscInt jacobian_row = fvm_node->global_offset() + this->ebm_variable_offset(var);
-
-  // get derivative from Jacobian matrix
-  MatGetRow(J, jacobian_row, &ncols, &row_cols_pointer, &row_vals_pointer);
 
   PetscInt ac_real = fvm_node->global_offset() + this->ebm_variable_offset(var);
   PetscInt ac_imag = fvm_node->global_offset() + this->ebm_n_variables() + this->ebm_variable_offset(var);
@@ -294,21 +269,9 @@ void MetalSimulationRegion::DDMAC_Fill_Nodal_Matrix_Vector(
     ac_imag = adjacent_fvm_node->global_offset() + adjacent_region->ebm_n_variables() + adjacent_region->ebm_variable_offset(var);
   }
 
-  std::vector<PetscInt> real_row_entry, imag_row_entry;
-  for(int n=0; n<ncols; ++n)
-  {
-    real_row_entry.push_back(row_cols_pointer[n]);
-    imag_row_entry.push_back(row_cols_pointer[n]+this->ebm_n_variables());
-  }
-
-  // fill real part to AC matrix
-  MatSetValues(A, 1, &ac_real, real_row_entry.size(), &real_row_entry[0], row_vals_pointer, ADD_VALUES );
-
-  // fill image part to AC matrix
-  MatSetValues(A, 1, &ac_imag, imag_row_entry.size(), &imag_row_entry[0], row_vals_pointer, ADD_VALUES );
-
-  // restore row pointers of Jacobian matrix
-  MatRestoreRow(J, jacobian_row, &ncols, &row_cols_pointer, &row_vals_pointer);
+  // fill both parts of the AC matrix from the rows of the Jacobian matrix
+  PetscUtils::MatAddRowToMat(J, jacobian_row, A, ac_real);
+  PetscUtils::MatAddRowToMat(J, jacobian_row + this->ebm_n_variables(), A, ac_imag);
 
 
   // process omega item of lattice temperature equ

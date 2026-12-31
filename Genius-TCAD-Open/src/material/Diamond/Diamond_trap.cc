@@ -742,6 +742,15 @@ public:
   // }}}
 
   // {{{ void Update(const bool flag_bulk, const PetscScalar &p, const PetscScalar &n, const PetscScalar &ni, const PetscScalar &Tl)
+  bool Dynamic(const bool flag_bulk, const PetscScalar &p, const PetscScalar &n, const PetscScalar &ni, const PetscScalar &Tl,
+               const PetscScalar &omega, const unsigned int n_dir,
+               std::complex<PetscScalar> * charge, std::complex<PetscScalar> * electron, std::complex<PetscScalar> * hole)
+  {
+    TrapStore_t::const_iterator it = TrapStore.find(TrapLocation((*pp_point)->x(), (*pp_point)->y(), (*pp_point)->z(), flag_bulk?Bulk:Interface));
+    if (it != TrapStore.end()) dynamic_response(it->second, TrapSpecs, p, n, ni, Tl, omega, n_dir, charge, electron, hole);
+    return true;
+  }
+
   /**
    * Converged results are obtained, so we should update the solution
    */

@@ -30,6 +30,24 @@
 
 namespace PetscUtils
 {
+
+  PetscErrorCode  MatAddRowToMat(Mat from, PetscInt src, Mat to, PetscInt dst, PetscScalar alpha)
+  {
+    PetscInt ncols;
+    const PetscInt * cols;
+    const PetscScalar * vals;
+    MatGetRow(from, src, &ncols, &cols, &vals);
+    if(alpha == 1.0)
+      MatSetValues(to, 1, &dst, ncols, cols, vals, ADD_VALUES);
+    else
+    {
+      std::vector<PetscScalar> scaled(vals, vals+ncols);
+      for(PetscInt i=0; i<ncols; ++i) scaled[i] *= alpha;
+      MatSetValues(to, 1, &dst, ncols, cols, scaled.data(), ADD_VALUES);
+    }
+    return MatRestoreRow(from, src, &ncols, &cols, &vals);
+  }
+
   /**
    * wrap to petsc MatZeroRows
    */

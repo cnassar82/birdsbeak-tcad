@@ -22,6 +22,8 @@
 
 
 
+#include "ddm_ac/ddmac_utils.h"
+#include "petsc_utils.h"
 #include "simulation_system.h"
 #include "semiconductor_region.h"
 #include "solver_specify.h"
@@ -267,12 +269,6 @@ void SemiconductorSimulationRegion::DDMAC_Fill_Nodal_Matrix_Vector (
   {
     PetscInt jacobian_row = fvm_node->global_offset() + this->ebm_variable_offset ( indepedent_variable[n] );
 
-    // get derivative from Jacobian matrix
-    PetscInt ncols;
-    const PetscInt    * row_cols_pointer;
-    const PetscScalar * row_vals_pointer;
-    MatGetRow ( J, jacobian_row, &ncols, &row_cols_pointer, &row_vals_pointer );
-
     PetscInt ac_real = fvm_node->global_offset() + this->ebm_variable_offset ( indepedent_variable[n] );
     PetscInt ac_imag = fvm_node->global_offset() + this->ebm_n_variables() + this->ebm_variable_offset ( indepedent_variable[n] );
     if ( adjacent_region!=NULL && adjacent_fvm_node!=NULL )
@@ -281,21 +277,9 @@ void SemiconductorSimulationRegion::DDMAC_Fill_Nodal_Matrix_Vector (
       ac_imag = adjacent_fvm_node->global_offset() + adjacent_region->ebm_n_variables() + adjacent_region->ebm_variable_offset ( indepedent_variable[n] );
     }
 
-    std::vector<PetscInt> real_row_entry, imag_row_entry;
-    for ( int n=0; n<ncols; ++n )
-    {
-      real_row_entry.push_back ( row_cols_pointer[n] );
-      imag_row_entry.push_back ( row_cols_pointer[n]+this->ebm_n_variables() );
-    }
-
-    // fill real part to AC matrix
-    MatSetValues ( A, 1, &ac_real, real_row_entry.size(), &real_row_entry[0], row_vals_pointer, ADD_VALUES );
-
-    // fill image part to AC matrix
-    MatSetValues ( A, 1, &ac_imag, imag_row_entry.size(), &imag_row_entry[0], row_vals_pointer, ADD_VALUES );
-
-    // restore row pointers of Jacobian matrix
-    MatRestoreRow ( J, jacobian_row, &ncols, &row_cols_pointer, &row_vals_pointer );
+    // fill both parts of the AC matrix from the rows of the Jacobian matrix
+    PetscUtils::MatAddRowToMat(J, jacobian_row, A, ac_real);
+    PetscUtils::MatAddRowToMat(J, jacobian_row + this->ebm_n_variables(), A, ac_imag);
   }
 
   // process omega item of electron continuity equ
@@ -323,6 +307,10 @@ void SemiconductorSimulationRegion::DDMAC_Fill_Nodal_Matrix_Vector (
     MatSetValue ( A, real_row, imag_row,  omega*fvm_node->volume(), ADD_VALUES );
     MatSetValue ( A, imag_row, real_row, -omega*fvm_node->volume(), ADD_VALUES );
   }
+
+  // bulk traps follow the carriers with a delay
+  if ( this->get_advanced_model()->Trap )
+    DDMAC::add_trap_response ( A, this, fvm_node, true, fvm_node->volume(), T_external(), omega, adjacent_region, adjacent_fvm_node );
 
   // process omega item of lattice temperature equ
   if ( this->get_advanced_model()->enable_Tl() )
@@ -363,7 +351,7 @@ void SemiconductorSimulationRegion::DDMAC_Fill_Nodal_Matrix_Vector (
   }
 
   // process omega item of hole temperature equ
-  if ( this->get_advanced_model()->enable_Tn() )
+  if ( this->get_advanced_model()->enable_Tp() )
   {
     PetscInt real_row = fvm_node->global_offset() + this->ebm_variable_offset ( H_TEMP );
     PetscInt imag_row = fvm_node->global_offset() + this->ebm_n_variables() + this->ebm_variable_offset ( H_TEMP ) ;
@@ -407,14 +395,7 @@ void SemiconductorSimulationRegion::DDMAC_Fill_Nodal_Matrix_Vector (
   const FVM_NodeData * node_data = fvm_node->node_data();
   this->mt->mapping ( fvm_node->root_node(), node_data, SolverSpecify::clock );
 
-  PetscInt ncols;
-  const PetscInt    * row_cols_pointer;
-  const PetscScalar * row_vals_pointer;
-
   PetscInt jacobian_row = fvm_node->global_offset() + this->ebm_variable_offset ( var );
-
-  // get derivative from Jacobian matrix
-  MatGetRow ( J, jacobian_row, &ncols, &row_cols_pointer, &row_vals_pointer );
 
   PetscInt ac_real = fvm_node->global_offset() + this->ebm_variable_offset ( var );
   PetscInt ac_imag = fvm_node->global_offset() + this->ebm_n_variables() + this->ebm_variable_offset ( var );
@@ -424,21 +405,9 @@ void SemiconductorSimulationRegion::DDMAC_Fill_Nodal_Matrix_Vector (
     ac_imag = adjacent_fvm_node->global_offset() + adjacent_region->ebm_n_variables() + adjacent_region->ebm_variable_offset ( var );
   }
 
-  std::vector<PetscInt> real_row_entry, imag_row_entry;
-  for ( int n=0; n<ncols; ++n )
-  {
-    real_row_entry.push_back ( row_cols_pointer[n] );
-    imag_row_entry.push_back ( row_cols_pointer[n]+this->ebm_n_variables() );
-  }
-
-  // fill real part to AC matrix
-  MatSetValues ( A, 1, &ac_real, real_row_entry.size(), &real_row_entry[0], row_vals_pointer, ADD_VALUES );
-
-  // fill image part to AC matrix
-  MatSetValues ( A, 1, &ac_imag, imag_row_entry.size(), &imag_row_entry[0], row_vals_pointer, ADD_VALUES );
-
-  // restore row pointers of Jacobian matrix
-  MatRestoreRow ( J, jacobian_row, &ncols, &row_cols_pointer, &row_vals_pointer );
+  // fill both parts of the AC matrix from the rows of the Jacobian matrix
+  PetscUtils::MatAddRowToMat(J, jacobian_row, A, ac_real);
+  PetscUtils::MatAddRowToMat(J, jacobian_row + this->ebm_n_variables(), A, ac_imag);
 
 
   // process omega item of electron continuity equ

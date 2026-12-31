@@ -23,6 +23,7 @@
 // C++ includes
 #include <numeric>
 
+#include "ddm_ac/ddmac_utils.h"
 #include "asinh.hpp" // for asinh
 
 // Local includes
@@ -34,7 +35,6 @@
 #include "parallel.h"
 #include "mathfunc.h"
 #include "petsc_utils.h"
-#include "TNT/tnt_cmat.h"
 
 using PhysicalUnit::kb;
 using PhysicalUnit::e;
@@ -297,11 +297,7 @@ void OhmicContactBC::DDMAC_Fill_Matrix_Vector( Mat A, Vec b, const Mat J, const 
   // we should set matrix entries related with obmic electrode current
   // which is required by external electrode circuit
   {
-    const std::complex<PetscScalar> mna_scaling = ext_circuit()->mna_ac_scaling(omega);
-
-    std::vector< std::vector<PetscInt> >    cols_re, cols_im;
-    std::vector< std::vector<PetscScalar> > current_jacobian_re, current_jacobian_im;
-
+    const std::complex<PetscScalar> scale = ext_circuit()->mna_ac_scaling(omega)*current_scale;
 
     BoundaryCondition::const_node_iterator node_it;
     BoundaryCondition::const_node_iterator end_it = nodes_end();
@@ -319,128 +315,25 @@ void OhmicContactBC::DDMAC_Fill_Matrix_Vector( Mat A, Vec b, const Mat J, const 
         const SimulationRegion * region = (*rnode_it).second.first;
         const FVM_Node *  fvm_node = (*rnode_it).second.second;
 
-        if ( region->type() == SemiconductorRegion)
+        switch( region->type() )
         {
-          const FVM_NodeData * node_data = fvm_node->node_data();
-
-          unsigned int n_node_var    = region->ebm_n_variables();
-          unsigned int node_n_offset = region->ebm_variable_offset(ELECTRON);
-          unsigned int node_p_offset = region->ebm_variable_offset(HOLE);
-
-          std::vector<PetscScalar> A1(n_node_var), A2(n_node_var);
-          std::vector<PetscScalar> BJ1(n_node_var), BJ2(n_node_var), BJ3(n_node_var), BJ4(n_node_var);
-          std::vector<PetscInt>    row_re(n_node_var), row_im(n_node_var);
-
-          for(unsigned int nv=0; nv<n_node_var; ++nv)
+          case SemiconductorRegion:
           {
-            row_re[nv] = fvm_node->global_offset() + nv;
-            row_im[nv] = fvm_node->global_offset() + n_node_var + nv;
+            // conduction current: electron flux minus hole flux
+            const PetscInt row_re = fvm_node->global_offset(), row_im = row_re + region->ebm_n_variables();
+            const PetscInt n = region->ebm_variable_offset(ELECTRON), p = region->ebm_variable_offset(HOLE);
+            DDMAC::add_row(J, row_re+n, row_im+n, A, bc_global_offset_re, bc_global_offset_im,  scale);
+            DDMAC::add_row(J, row_re+p, row_im+p, A, bc_global_offset_re, bc_global_offset_im, -scale);
           }
-
-          // get derivative item of obmic electrode current from Jacobian matrx
-          MatGetValues(J, 1, &row_re[node_n_offset], n_node_var, &row_re[0], &A1[0]);
-          MatGetValues(J, 1, &row_re[node_p_offset], n_node_var, &row_re[0], &A2[0]);
-
-          // build AC matrix items
-          for(unsigned int nv=0; nv<n_node_var; ++nv)
-          {
-            BJ1[nv] =  (mna_scaling*(A1[nv]-A2[nv])*current_scale).real(); // (real , real )
-            BJ2[nv] = -(mna_scaling*(A1[nv]-A2[nv])*current_scale).imag(); // (real , image)
-            BJ3[nv] =  (mna_scaling*(A1[nv]-A2[nv])*current_scale).imag(); // (image, real )
-            BJ4[nv] =  (mna_scaling*(A1[nv]-A2[nv])*current_scale).real(); // (image, image)
-          }
-
-          // the real equation location of ohmic bc in matrix entry
-          cols_re.push_back(row_re);
-          current_jacobian_re.push_back(BJ1);
-          cols_re.push_back(row_im);
-          current_jacobian_re.push_back(BJ2);
-
-          // the image equation location of ohmic bc in matrix entry
-          cols_im.push_back(row_re);
-          current_jacobian_im.push_back(BJ3);
-          cols_im.push_back(row_im);
-          current_jacobian_im.push_back(BJ4);
-
-          // get the derivative of electrode current to neighbors of ohmic node
-
-          FVM_Node::fvm_neighbor_node_iterator nb_it = fvm_node->neighbor_node_begin();
-          FVM_Node::fvm_neighbor_node_iterator nb_it_end = fvm_node->neighbor_node_end();
-          for(; nb_it != nb_it_end; ++nb_it)
-          {
-            const FVM_Node *  fvm_nb_node = (*nb_it).first;
-            std::vector<PetscInt>    col_re(n_node_var), col_im(n_node_var);
-            for(unsigned int i=0; i<n_node_var; ++i)
-            {
-              col_re[i] = fvm_nb_node->global_offset() + i;
-              col_im[i] = fvm_nb_node->global_offset() + n_node_var + i;
-            }
-
-            MatGetValues(J, 1, &row_re[node_n_offset], n_node_var, &col_re[0], &A1[0]);
-            MatGetValues(J, 1, &row_re[node_p_offset], n_node_var, &col_re[0], &A2[0]);
-
-            for(unsigned int nv=0; nv<n_node_var; ++nv)
-            {
-              BJ1[nv] =  (mna_scaling*(A1[nv]-A2[nv])*current_scale).real(); // (real , real )
-              BJ2[nv] = -(mna_scaling*(A1[nv]-A2[nv])*current_scale).imag(); // (real , image)
-              BJ3[nv] =  (mna_scaling*(A1[nv]-A2[nv])*current_scale).imag(); // (image, real )
-              BJ4[nv] =  (mna_scaling*(A1[nv]-A2[nv])*current_scale).real(); // (image, image)
-            }
-
-            // the real equation location of ohmic bc in matrix entry
-            cols_re.push_back(col_re);
-            current_jacobian_re.push_back(BJ1);
-            cols_re.push_back(col_im);
-            current_jacobian_re.push_back(BJ2);
-
-            // the image equation location of ohmic bc in matrix entry
-            cols_im.push_back(col_re);
-            current_jacobian_im.push_back(BJ3);
-            cols_im.push_back(col_im);
-            current_jacobian_im.push_back(BJ4);
-
-            // process displacement current. we can't neglect displacement current when frequency is high.
-            adtl::AutoDScalar::numdir =2;
-
-            // the psi of this node
-            AutoDScalar  V = node_data->psi(); V.setADValue(0, 1.0);
-            // the psi of neighbor node
-            AutoDScalar V_nb = fvm_nb_node->node_data()->psi(); V_nb.setADValue(1, 1.0);
-
-            // distance from nb node to this node
-            PetscScalar distance = fvm_node->distance(fvm_nb_node);
-
-            // area of out surface of control volume related with neighbor node
-            PetscScalar cv_boundary = fvm_node->cv_surface_area(fvm_nb_node);
-            AutoDScalar D = node_data->eps()*(V-V_nb)/distance;
-
-            // the 1/dt is replaced by j*omega.
-            std::complex <PetscScalar> dJdisp_dV  = mna_scaling*cv_boundary*D.getADValue(0)*j*omega*current_scale;
-            std::complex <PetscScalar> dJdisp_dVn = mna_scaling*cv_boundary*D.getADValue(1)*j*omega*current_scale;
-
-            // V
-            MatSetValue(A, bc_global_offset_re, fvm_node->global_offset(), dJdisp_dV.real(), ADD_VALUES);
-            MatSetValue(A, bc_global_offset_re, fvm_node->global_offset()+region->ebm_n_variables(), -dJdisp_dV.imag(), ADD_VALUES);
-
-            MatSetValue(A, bc_global_offset_im, fvm_node->global_offset(), dJdisp_dV.imag(), ADD_VALUES);
-            MatSetValue(A, bc_global_offset_im, fvm_node->global_offset()+region->ebm_n_variables(),  dJdisp_dV.real(), ADD_VALUES);
-
-            // V_nb
-            MatSetValue(A, bc_global_offset_re, fvm_nb_node->global_offset(), dJdisp_dVn.real(), ADD_VALUES);
-            MatSetValue(A, bc_global_offset_re, fvm_nb_node->global_offset()+region->ebm_n_variables(), -dJdisp_dVn.imag(), ADD_VALUES);
-
-            MatSetValue(A, bc_global_offset_im, fvm_nb_node->global_offset(), dJdisp_dVn.imag(), ADD_VALUES);
-            MatSetValue(A, bc_global_offset_im, fvm_nb_node->global_offset()+region->ebm_n_variables(),  dJdisp_dVn.real(), ADD_VALUES);
-          }
+          // displacement current, in every region with Poisson's equation: a contact's edge also lies in the oxide
+          case InsulatorRegion:
+          case ElectrodeRegion:
+            DDMAC::add_electric_flux(A, bc_global_offset_re, bc_global_offset_im, region, fvm_node, j*omega*scale);
+            break;
+          default: break;
         }
       }
     }
-    // d(current)/d(independent variables of bd node and its neighbors)
-    for(unsigned int n=0; n<cols_re.size(); ++n)
-      MatSetValues(A, 1, &bc_global_offset_re, cols_re[n].size(), &(cols_re[n])[0], &(current_jacobian_re[n])[0], ADD_VALUES);
-
-    for(unsigned int n=0; n<cols_im.size(); ++n)
-      MatSetValues(A, 1, &bc_global_offset_im, cols_im[n].size(), &(cols_im[n])[0], &(current_jacobian_im[n])[0], ADD_VALUES);
   }
 
 
@@ -465,7 +358,7 @@ void OhmicContactBC::DDMAC_Fill_Matrix_Vector( Mat A, Vec b, const Mat J, const 
 }
 
 
-void OhmicContactBC::DDMAC_Update_Solution(const PetscScalar * lxx, const Mat J, const PetscScalar omega)
+void OhmicContactBC::DDMAC_Update_Solution(const PetscScalar * lxx, const PetscScalar * lJx, const PetscScalar omega)
 {
 
   std::complex<PetscScalar> Iac(0.0, 0.0);
@@ -491,83 +384,19 @@ void OhmicContactBC::DDMAC_Update_Solution(const PetscScalar * lxx, const Mat J,
       const SimulationRegion * region = (*rnode_it).second.first;
       const FVM_Node *  fvm_node = (*rnode_it).second.second;
 
-      if ( region->type() == SemiconductorRegion)
+      switch( region->type() )
       {
-        const FVM_NodeData * node_data = fvm_node->node_data();
-
-        unsigned int n_node_var    = region->ebm_n_variables();
-        unsigned int node_n_offset = region->ebm_variable_offset(ELECTRON);
-        unsigned int node_p_offset = region->ebm_variable_offset(HOLE);
-
-        std::vector<PetscInt> row;
-        for(unsigned int i=0; i<n_node_var; ++i)
-          row.push_back(fvm_node->global_offset() + i);
-
-        std::vector<PetscScalar> Vec1(row.size()), Vec2(row.size()), M(row.size()*row.size());
-
-        PetscScalar V_re = lxx[fvm_node->local_offset() + region->ebm_variable_offset(POTENTIAL)];
-        PetscScalar V_im = lxx[fvm_node->local_offset() + region->ebm_n_variables() + region->ebm_variable_offset(POTENTIAL)];
-        std::complex<PetscScalar> V = std::complex<PetscScalar>(V_re, V_im);
-
-        // the neighbor node to ohmic bd node in semiconductor region
-        FVM_Node::fvm_neighbor_node_iterator nb_it = fvm_node->neighbor_node_begin();
-        FVM_Node::fvm_neighbor_node_iterator nb_it_end = fvm_node->neighbor_node_end();
-        for(; nb_it != nb_it_end; ++nb_it)
+        case SemiconductorRegion:
         {
-          const FVM_Node *  fvm_nb_node = (*nb_it).first;
-          std::vector<PetscInt> col;
-
-          for(unsigned int i=0; i<n_node_var; ++i)
-            col.push_back(fvm_nb_node->global_offset() + i);
-
-          MatGetValues(J, row.size(), &row[0], col.size(), &col[0], &M[0]);
-
-          for(unsigned int i=0; i<n_node_var; ++i)
-          {
-            Vec1[i] = lxx[fvm_nb_node->local_offset() + i];
-            Vec2[i] = lxx[fvm_nb_node->local_offset() + n_node_var + i];
-          }
-
-          TNT::Matrix<PetscScalar> A(row.size(), row.size(), &M[0]);
-          TNT::Vector<PetscScalar> v1(col.size(), &Vec1[0]);
-          TNT::Vector<PetscScalar> v2(col.size(), &Vec2[0]);
-
-          TNT::Vector<PetscScalar> b1 = A*v1;
-          TNT::Vector<PetscScalar> b2 = A*v2;
-
-          // conductance current
-          Iac += std::complex<PetscScalar>(b1[node_n_offset]-b1[node_p_offset], b2[node_n_offset]-b2[node_p_offset])*current_scale;
-
-          // displacement current
-
-          // distance from nb node to this node
-          PetscScalar distance = (*(fvm_node->root_node()) - *(fvm_nb_node->root_node())).size();
-
-          PetscScalar Vn_re = lxx[fvm_nb_node->local_offset() + region->ebm_variable_offset(POTENTIAL)];
-          PetscScalar Vn_im = lxx[fvm_nb_node->local_offset() + region->ebm_n_variables() + region->ebm_variable_offset(POTENTIAL)];
-          std::complex<PetscScalar> Vn = std::complex<PetscScalar>(Vn_re, Vn_im);
-
-          // area of out surface of control volume related with neighbor node
-          PetscScalar cv_boundary = fvm_node->cv_surface_area(fvm_nb_node);
-
-          Iac += node_data->eps()*(V-Vn)/distance*j*omega*cv_boundary*current_scale;
+          const PetscScalar * flux_re = lJx + fvm_node->local_offset(), * flux_im = flux_re + region->ebm_n_variables();
+          const unsigned int n = region->ebm_variable_offset(ELECTRON), p = region->ebm_variable_offset(HOLE);
+          Iac += std::complex<PetscScalar>(flux_re[n]-flux_re[p], flux_im[n]-flux_im[p])*current_scale;
         }
-
-        MatGetValues(J, row.size(), &row[0], row.size(), &row[0], &M[0]);
-        for(unsigned int i=0; i<n_node_var; ++i)
-        {
-          Vec1[i] = lxx[fvm_node->local_offset() + i];
-          Vec2[i] = lxx[fvm_node->local_offset() + n_node_var + i];
-        }
-
-        TNT::Matrix<PetscScalar> A(row.size(), row.size(), &M[0]);
-        TNT::Vector<PetscScalar> v1(row.size(), &Vec1[0]);
-        TNT::Vector<PetscScalar> v2(row.size(), &Vec2[0]);
-
-        TNT::Vector<PetscScalar> b1 = A*v1;
-        TNT::Vector<PetscScalar> b2 = A*v2;
-        // conductance current
-        Iac += std::complex<PetscScalar>(b1[node_n_offset]-b1[node_p_offset], b2[node_n_offset]-b2[node_p_offset])*current_scale;
+        case InsulatorRegion:
+        case ElectrodeRegion:
+          Iac += DDMAC::electric_flux(lxx, region, fvm_node)*j*omega*current_scale;
+          break;
+        default: break;
       }
     }
   }

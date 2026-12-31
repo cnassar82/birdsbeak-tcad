@@ -24,6 +24,7 @@
 #include <numeric>
 #include <vector>
 
+#include "ddm_ac/ddmac_utils.h"
 #include "asinh.hpp" // for asinh
 
 // Local includes
@@ -240,46 +241,9 @@ void IF_Metal_SchottkyBC::DDMAC_Fill_Matrix_Vector( Mat A, Vec b, const Mat J, c
       MatSetValue(A, resistance_node_psi_offset_re, col_im[node_p_offset], -wv, ADD_VALUES);
       MatSetValue(A, resistance_node_psi_offset_im, col_re[node_p_offset],  wv, ADD_VALUES);
     }
-    
-    
-    // compute displacement current
-    {
-      FVM_Node::fvm_neighbor_node_iterator nb_it = semiconductor_node->neighbor_node_begin();
-      for(; nb_it != semiconductor_node->neighbor_node_end(); ++nb_it)
-      {
-        const FVM_Node *nb_node = (*nb_it).first;
 
-        // the psi of this node
-        AutoDScalar  V = semiconductor_node_data->psi(); V.setADValue(0, 1.0);
-        // the psi of neighbor node
-        AutoDScalar V_nb = nb_node->node_data()->psi(); V_nb.setADValue(1, 1.0);
-
-        // distance from nb node to this node
-        PetscScalar distance = (*(semiconductor_node->root_node()) - *(nb_node->root_node())).size();
-
-        // area of out surface of control volume related with neighbor node
-        PetscScalar cv_boundary = semiconductor_node->cv_surface_area(nb_node);
-        AutoDScalar D = semiconductor_node_data->eps()*(V-V_nb)/distance;
-
-        // the 1/dt is replaced by j*omega.
-        std::complex <PetscScalar> dJdisp_dV  = -cv_boundary*D.getADValue(0)*j*omega;
-        std::complex <PetscScalar> dJdisp_dVn = -cv_boundary*D.getADValue(1)*j*omega;
-
-        // V
-        MatSetValue(A, resistance_node_psi_offset_re, semiconductor_node->global_offset(), dJdisp_dV.real(), ADD_VALUES);
-        MatSetValue(A, resistance_node_psi_offset_re, semiconductor_node->global_offset()+semiconductor_region->ebm_n_variables(), -dJdisp_dV.imag(), ADD_VALUES);
-
-        MatSetValue(A, resistance_node_psi_offset_im, semiconductor_node->global_offset(), dJdisp_dV.imag(), ADD_VALUES);
-        MatSetValue(A, resistance_node_psi_offset_im, semiconductor_node->global_offset()+semiconductor_region->ebm_n_variables(),  dJdisp_dV.real(), ADD_VALUES);
-
-        // V_nb
-        MatSetValue(A, resistance_node_psi_offset_re, nb_node->global_offset(), dJdisp_dVn.real(), ADD_VALUES);
-        MatSetValue(A, resistance_node_psi_offset_re, nb_node->global_offset()+semiconductor_region->ebm_n_variables(), -dJdisp_dVn.imag(), ADD_VALUES);
-
-        MatSetValue(A, resistance_node_psi_offset_im, nb_node->global_offset(), dJdisp_dVn.imag(), ADD_VALUES);
-        MatSetValue(A, resistance_node_psi_offset_im, nb_node->global_offset()+semiconductor_region->ebm_n_variables(),  dJdisp_dVn.real(), ADD_VALUES);
-      }
-    }
+    // displacement current
+    DDMAC::add_electric_flux(A, resistance_node_psi_offset_re, resistance_node_psi_offset_im, semiconductor_region, semiconductor_node, -j*omega);
 
     // if we have extra regions associated with this node?
 
@@ -291,6 +255,9 @@ void IF_Metal_SchottkyBC::DDMAC_Fill_Matrix_Vector( Mat A, Vec b, const Mat J, c
 
       // the psi of insulator region equals to metal region
       region->DDMAC_Force_equal(fvm_node, POTENTIAL, A, add_value_flag, resistance_region, resistance_node);
+      // and its displacement current flows into the metal
+      if(region->type() == InsulatorRegion)
+        DDMAC::add_electric_flux(A, resistance_node_psi_offset_re, resistance_node_psi_offset_im, region, fvm_node, -j*omega);
 
       if(region->get_advanced_model()->enable_Tl())
       {
@@ -304,7 +271,7 @@ void IF_Metal_SchottkyBC::DDMAC_Fill_Matrix_Vector( Mat A, Vec b, const Mat J, c
 
 }
 
-void IF_Metal_SchottkyBC::DDMAC_Update_Solution(const PetscScalar * lxx, const Mat, const PetscScalar omega)
+void IF_Metal_SchottkyBC::DDMAC_Update_Solution(const PetscScalar * lxx, const PetscScalar *, const PetscScalar omega)
 {}
 
 

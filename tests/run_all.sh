@@ -163,6 +163,8 @@ echo "  run  suprem4/tests/test_genius_leakage.py (trap-assisted tunneling again
 BIRDSBEAK_PREFIX="$PREFIX" "$PY" "$ROOT/suprem4/tests/test_genius_leakage.py"
 echo "  run  suprem4/tests/test_genius_assembly.py (assembly from tables against the reference)"
 BIRDSBEAK_PREFIX="$PREFIX" "$PY" "$ROOT/suprem4/tests/test_genius_assembly.py"
+echo "  run  suprem4/tests/test_genius_ac_mosfet.py (AC solver against DC slopes and theory)"
+BIRDSBEAK_PREFIX="$PREFIX" "$PY" "$ROOT/suprem4/tests/test_genius_ac_mosfet.py"
 echo "  run  suprem4/tests/test_genius_surface_distance.py (distance to the silicon surface)"
 BIRDSBEAK_PREFIX="$PREFIX" "$PY" "$ROOT/suprem4/tests/test_genius_surface_distance.py"
 echo "  run  suprem4/tests/test_genius_stress.py (mechanical stress)"

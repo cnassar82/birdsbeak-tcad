@@ -238,7 +238,7 @@ void GateContactBC::DDMAC_Fill_Matrix_Vector( Mat A, Vec b, const Mat J, const P
 /*---------------------------------------------------------------------
  * update electrode IV
  */
-void GateContactBC::DDMAC_Update_Solution(const PetscScalar * lxx, const Mat, const PetscScalar omega)
+void GateContactBC::DDMAC_Update_Solution(const PetscScalar * lxx, const PetscScalar *, const PetscScalar omega)
 {
 
   std::complex<PetscScalar> Vac(lxx[this->local_offset()], lxx[this->local_offset()+1]);

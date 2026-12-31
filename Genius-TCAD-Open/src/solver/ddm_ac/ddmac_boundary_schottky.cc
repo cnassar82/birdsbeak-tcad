@@ -23,6 +23,7 @@
 #include <numeric>
 
 // Local includes
+#include "ddm_ac/ddmac_utils.h"
 #include "simulation_system.h"
 #include "semiconductor_region.h"
 #include "conductor_region.h"
@@ -271,44 +272,9 @@ void SchottkyContactBC::DDMAC_Fill_Matrix_Vector( Mat A, Vec b, const Mat J, con
               MatSetValue(A, bc_global_offset_im, col_im[node_p_offset], -Cs.real(), ADD_VALUES);
             }
 
-            // compute displacement current
-
-            FVM_Node::fvm_neighbor_node_iterator nb_it = fvm_nodes[i]->neighbor_node_begin();
-            for(; nb_it != fvm_nodes[i]->neighbor_node_end(); ++nb_it)
-            {
-              const FVM_Node *nb_node = (*nb_it).first;
-
-              // the psi of this node
-              AutoDScalar  V = node_data->psi(); V.setADValue(0, 1.0);
-              // the psi of neighbor node
-              AutoDScalar V_nb = nb_node->node_data()->psi(); V_nb.setADValue(1, 1.0);
-
-              // distance from nb node to this node
-              PetscScalar distance = fvm_nodes[i]->distance(nb_node);
-
-              // area of out surface of control volume related with neighbor node
-              PetscScalar cv_boundary = fvm_nodes[i]->cv_surface_area(nb_node);
-              AutoDScalar dE = (V-V_nb)/distance;
-
-              // the 1/dt is replaced by j*omega.
-              std::complex <PetscScalar> mna_scaling = ext_circuit()->mna_ac_scaling(omega);
-              std::complex <PetscScalar> dJdisp_dV  = mna_scaling*cv_boundary*node_data->eps()*dE.getADValue(0)*j*omega*current_scale;
-              std::complex <PetscScalar> dJdisp_dVn = mna_scaling*cv_boundary*node_data->eps()*dE.getADValue(1)*j*omega*current_scale;
-
-              // V
-              MatSetValue(A, bc_global_offset_re, fvm_nodes[i]->global_offset(), dJdisp_dV.real(), ADD_VALUES);
-              MatSetValue(A, bc_global_offset_re, fvm_nodes[i]->global_offset()+regions[i]->ebm_n_variables(), -dJdisp_dV.imag(), ADD_VALUES);
-
-              MatSetValue(A, bc_global_offset_im, fvm_nodes[i]->global_offset(), dJdisp_dV.imag(), ADD_VALUES);
-              MatSetValue(A, bc_global_offset_im, fvm_nodes[i]->global_offset()+regions[i]->ebm_n_variables(),  dJdisp_dV.real(), ADD_VALUES);
-
-              // V_nb
-              MatSetValue(A, bc_global_offset_re, nb_node->global_offset(), dJdisp_dVn.real(), ADD_VALUES);
-              MatSetValue(A, bc_global_offset_re, nb_node->global_offset()+regions[i]->ebm_n_variables(), -dJdisp_dVn.imag(), ADD_VALUES);
-
-              MatSetValue(A, bc_global_offset_im, nb_node->global_offset(), dJdisp_dVn.imag(), ADD_VALUES);
-              MatSetValue(A, bc_global_offset_im, nb_node->global_offset()+regions[i]->ebm_n_variables(),  dJdisp_dVn.real(), ADD_VALUES);
-            }
+            // displacement current
+            DDMAC::add_electric_flux(A, bc_global_offset_re, bc_global_offset_im, regions[i], fvm_nodes[i],
+                                     ext_circuit()->mna_ac_scaling(omega)*j*omega*current_scale);
 
             break;
           }
@@ -318,6 +284,9 @@ void SchottkyContactBC::DDMAC_Fill_Matrix_Vector( Mat A, Vec b, const Mat J, con
           // the boundary for the corner point may be Schottky .
           case InsulatorRegion:
           {
+
+            DDMAC::add_electric_flux(A, bc_global_offset_re, bc_global_offset_im, regions[i], fvm_nodes[i],
+                                     ext_circuit()->mna_ac_scaling(omega)*j*omega*current_scale);
 
             //the indepedent variable number, we need 2 here.
             adtl::AutoDScalar::numdir=2;
@@ -418,7 +387,7 @@ void SchottkyContactBC::DDMAC_Fill_Matrix_Vector( Mat A, Vec b, const Mat J, con
 /*---------------------------------------------------------------------
  * update electrode potential
  */
-void SchottkyContactBC::DDMAC_Update_Solution(const PetscScalar * lxx, const Mat, const PetscScalar omega)
+void SchottkyContactBC::DDMAC_Update_Solution(const PetscScalar * lxx, const PetscScalar *, const PetscScalar omega)
 {
   PetscScalar IacRe = 0;
   PetscScalar IacIm = 0;
@@ -507,30 +476,14 @@ void SchottkyContactBC::DDMAC_Update_Solution(const PetscScalar * lxx, const Mat
         // boundary control-volume carrier storage j*omega*e*(dn - dp)*vol
         IacRe += -omega*e*(x_imag[0] - x_imag[1])*fvm_node->volume()*current_scale;
         IacIm +=  omega*e*(x_real[0] - x_real[1])*fvm_node->volume()*current_scale;
+      }
 
-        // displacement current
-
-        PetscScalar V_re = lxx[fvm_node->local_offset() + region->ebm_variable_offset(POTENTIAL)];
-        PetscScalar V_im = lxx[fvm_node->local_offset() + region->ebm_n_variables() + region->ebm_variable_offset(POTENTIAL)];
-
-        FVM_Node::fvm_neighbor_node_iterator nb_it = fvm_node->neighbor_node_begin();
-        for(; nb_it != fvm_node->neighbor_node_end(); ++nb_it)
-        {
-          const FVM_Node *nb_node = (*nb_it).first;
-
-          // distance from nb node to this node
-          PetscScalar distance = (*(fvm_node->root_node()) - *(nb_node->root_node())).size();
-
-          PetscScalar Vn_re = lxx[nb_node->local_offset() + region->ebm_variable_offset(POTENTIAL)];
-          PetscScalar Vn_im = lxx[nb_node->local_offset() + region->ebm_n_variables() + region->ebm_variable_offset(POTENTIAL)];
-
-          // area of out surface of control volume related with neighbor node
-          PetscScalar cv_boundary = fvm_node->cv_surface_area(nb_node);
-
-          IacRe += -omega*node_data->eps()*(V_im-Vn_im)/distance*cv_boundary*current_scale;
-          IacIm +=  omega*node_data->eps()*(V_re-Vn_re)/distance*cv_boundary*current_scale;
-        }
-
+      // displacement current, in every region with Poisson's equation
+      if ( region->type() == SemiconductorRegion || region->type() == InsulatorRegion || region->type() == ElectrodeRegion )
+      {
+        const std::complex<PetscScalar> I = DDMAC::electric_flux(lxx, region, fvm_node)*std::complex<PetscScalar>(0.0, omega*current_scale);
+        IacRe += I.real();
+        IacIm += I.imag();
       }
     }
   }

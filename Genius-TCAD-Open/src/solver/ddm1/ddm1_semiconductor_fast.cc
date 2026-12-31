@@ -608,7 +608,8 @@ void SemiconductorSimulationRegion::ddm1_fast_fermi(const PetscScalar * x)
       const FVM_NodeData * d = D.data[i];
       const PetscScalar q = x[D.loc[i]+1+c], low = truncation*d->ni();
       const PetscScalar density = current ? std::max(q, low) : (c == 0 ? d->n() : d->p()) + one;
-      D.phi[c][i]  = x[D.loc[i]] + s*log(density/d->ni());
+      // the band shift (stress, van Dort) belongs to it: without the shift its gradient would look like a driving force
+      D.phi[c][i]  = x[D.loc[i]] + s*log(density/d->ni()) - (c == 0 ? d->dEcStrain() : d->dEvStrain())/e;
       D.dphi[c][i] = current && q > low ? s/density : 0.0;
     }
   }

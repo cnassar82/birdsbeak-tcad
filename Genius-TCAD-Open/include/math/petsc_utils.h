@@ -36,6 +36,13 @@ namespace PetscUtils
 {
 
   /**
+   * to(dst,:) += alpha * from(src,:). src must be on this processor, dst may be anywhere;
+   * the caller assembles \p to. Used by the AC solver, which copies rows of the DC Jacobian.
+   */
+  extern PetscErrorCode  MatAddRowToMat(Mat from, PetscInt src, Mat to, PetscInt dst, PetscScalar alpha=1.0);
+
+
+  /**
    * wrap to petsc MatZeroRows
    */
   extern PetscErrorCode  MatZeroRows(Mat mat,PetscInt numRows,const PetscInt rows[],PetscScalar diag);

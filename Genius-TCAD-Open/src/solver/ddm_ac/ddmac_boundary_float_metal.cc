@@ -85,7 +85,7 @@ void ChargedContactBC::DDMAC_Fill_Matrix_Vector( Mat A, Vec b, const Mat J, cons
           PetscInt imag_col[2]={imag_row, this->global_offset()+1};
 
           MatSetValues(A, 1, &real_row, 2, real_col, ff1.getADValue(), ADD_VALUES);
-          MatSetValues(A, 1, &real_row, 2, imag_col, ff1.getADValue(), ADD_VALUES);
+          MatSetValues(A, 1, &imag_row, 2, imag_col, ff1.getADValue(), ADD_VALUES);
 
           if(regions[i]->get_advanced_model()->enable_Tl())
           {
