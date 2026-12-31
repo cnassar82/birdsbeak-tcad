@@ -128,7 +128,8 @@ int DDMSolverBase::create_solver()
 {
   // the Hurkx factor and trap-assisted tunneling are in the DDML1 and density-gradient equations only: do not solve without them
   const SolverSpecify::SolverType type = this->solver_type();
-  if( type == SolverSpecify::DDML2 || type == SolverSpecify::EBML3 || type == SolverSpecify::HALLDDML1 )
+  if( type != SolverSpecify::DDML1 && type != SolverSpecify::DENSITY_GRADIENT &&
+      type != SolverSpecify::DDML1MIX && type != SolverSpecify::DDML1MIXA )
     for(unsigned int n=0; n<_system.n_regions(); n++)
     {
       const SimulationRegion * region = _system.region(n);

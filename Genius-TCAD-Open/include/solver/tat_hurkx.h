@@ -57,12 +57,13 @@ namespace TATHurkx
     for(int i=0; i<Rule::N; ++i)
     {
       const double v = top*rule.x[i], v2 = v*v;
-      const double f = rule.w[i]*2.0*v*std::exp(v2*(1.0 - b*v));
+      // cap the exponent below double overflow (~709) so cryogenic T < 10 K cannot produce inf/NaN in AD
+      const double f = rule.w[i]*2.0*v*std::exp(std::min(v2*(1.0 - b*v), 650.0));
       g  += f;
       db -= f*v2*v;
     }
     g *= top;  db *= top;
-    da = std::exp(a*(1.0 - b*std::sqrt(a)));
+    da = std::exp(std::min(a*(1.0 - b*std::sqrt(a)), 650.0));
     return g;
   }
 

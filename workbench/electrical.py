@@ -86,16 +86,20 @@ def keep_models(head: str, test: str) -> str:
     """A MODEL card resets the settings it does not name, so the test's own MODEL cards (impact
     ionization) repeat the header's for their region."""
     base = {}
-    for card in re.findall(r"^MODEL\s+(.*)$", head, flags=re.M):
+    for card in re.findall(r"^MODEL\s+(.*)$", head, flags=re.M | re.I):
         words = dict(word.split("=", 1) for word in card.split() if "=" in word)
-        base[words.pop("Region", "")] = words
+        reg_key = next((k for k in words if k.casefold() == "region"), None)
+        region = words.pop(reg_key, "").casefold() if reg_key is not None else ""
+        base[region] = words
 
     def merged(match):
         words = dict(word.split("=", 1) for word in match[1].split() if "=" in word)
         have = {key.casefold() for key in words}
-        more = [f"{k}={v}" for k, v in base.get(words.get("Region", ""), {}).items() if k.casefold() not in have]
+        reg_key = next((k for k in words if k.casefold() == "region"), None)
+        region = words.get(reg_key, "").casefold() if reg_key is not None else ""
+        more = [f"{k}={v}" for k, v in base.get(region, {}).items() if k.casefold() not in have]
         return " ".join([match[0], *more])
-    return re.sub(r"^MODEL\s+(.*)$", merged, test, flags=re.M)
+    return re.sub(r"^MODEL\s+(.*)$", merged, test, flags=re.M | re.I)
 
 
 def measurement_cards(kind, values):

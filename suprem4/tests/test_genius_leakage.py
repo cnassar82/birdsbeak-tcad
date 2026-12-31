@@ -120,8 +120,10 @@ def column(path, name):
 
 def cards(**models):
     """The deck cards of a physics card, as Wafer Fab writes them."""
-    pmi, words = leakage_cards("Silicon", ["Oxide_to_Silicon"], DeviceModels(mobility="IALM", **models))
-    return "\n".join(["PMI Region=Silicon Type=Mobility Model=IALM", *pmi, " ".join(["MODEL Region=Silicon", *words])])
+    m = DeviceModels(mobility="IALM", **models)
+    pmi, words = leakage_cards("Silicon", ["Oxide_to_Silicon"], m)
+    fermi = f"Fermi={'true' if m.fermi else 'false'}"
+    return "\n".join(["PMI Region=Silicon Type=Mobility Model=IALM", *pmi, " ".join(["MODEL Region=Silicon", fermi, *words])])
 
 
 def diode_cards(model, extra=""):
@@ -133,7 +135,10 @@ def diodes(folder, pool):
     runs = {(t, tat): dict(T=t, cards=diode_cards(tat)) for t in MEASURED}
     runs |= {(295, plain): dict(T=295, cards=diode_cards(plain)), (295, "TAT=no"): dict(T=295, cards=diode_cards("TAT=no")),
              (295, "QDDM"): dict(T=295, cards=diode_cards(tat, "DG.Elec=true"), solver="QDDM"),
-             (295, "DDML2"): dict(T=295, cards=diode_cards(tat), solver="DDML2")}
+             (295, "DDML2"): dict(T=295, cards=diode_cards(tat), solver="DDML2"),
+             (295, "DDMAC"): dict(T=295, cards=diode_cards(tat),
+                                  solve="METHOD Type=DDMAC LS=MUMPS\nSOLVE Type=ACSWEEP ACScan=Cathode VAC=0.001 F.Start=1e6 F.Multiple=10 F.Stop=1e6 out.prefix=ac"),
+             (295, "M.TAT=0.5"): dict(T=295, cards=f"PMI Region=Silicon Type=Band Model=Default real<TAUN0>={TAU} real<TAUP0>={TAU} real<M.TAT>=0.5\nMODEL Region=Silicon {tat}")}
     runs |= {(295, w): dict(T=295, cards=diode_cards(w)) for w in ("II=nonlocal", "BBT=nonlocal")}
     # Auger alone in a forward junction with 1e19 cm-3 on the p side: the electron lifetime is about 0.1 us there. The electrons
     # are only about 5 % of the current (the rest are holes into the thin n+ layer), so the total moves by about 1 %
@@ -162,9 +167,12 @@ def diodes(folder, pool):
     assert off[-1] < 0.02 * on[-1], "without tunneling the diode must leak far less"
     quantum = current((295, "QDDM"))[1]
     assert np.allclose(quantum[1:], on[1:], rtol=0.02), f"density gradient: {quantum[1:] / on[1:]}"
-    for key, text in (((295, "DDML2"), "TAT=hurkx works with"), ((295, "II=nonlocal"), "[ii]"), ((295, "BBT=nonlocal"), "[bbt]")):
+    for key, text in (((295, "DDML2"), "TAT=hurkx works with"), ((295, "DDMAC"), "TAT=hurkx works with"),
+                      ((295, "II=nonlocal"), "[ii]"), ((295, "BBT=nonlocal"), "[bbt]")):
         work, log, code = results[key]
-        assert text in log and not (work / "iv.dat").is_file(), f"{key} must stop with an error:\n{log[-600:]}"
+        assert code != 0 and text in log and not (work / "iv.dat").is_file(), f"{key} must stop with an error:\n{log[-600:]}"
+    heavier = current((295, "M.TAT=0.5"))[1]
+    assert off[-1] < heavier[-1] < 0.7 * on[-1], f"M.TAT=0.5 must reduce TAT: {heavier[-1]:.2e} vs {on[-1]:.2e}"
     with_auger, without = (current((300, f"auger {a}"))[1][-1] for a in (True, False))
     assert with_auger > 1.005 * without, f"auger=off does not change a forward junction: {with_auger:.4e} {without:.4e}"
     print(f"  forward junction at 0.8 V: {with_auger:.1f} A/cm2 with Auger recombination, {without:.1f} without")
@@ -183,10 +191,18 @@ def switches(folder, pool):
     # the correction moves the band edges: the levels on both sides of the oxide must still agree at zero bias
     gate_all = cards(gate_tunneling="direct", hot_carrier=True)
     jobs["direct + hot, van Dort"] = dict(cards=gate_all, wf=4.17, env={"GENIUS_VANDORT": "1"})
+    # van Dort and Fermi with TAT: no large spurious body current at VDS = 0 (including accumulation VGS = -2 V)
+    jobs["tat, van Dort"] = dict(cards=cards(tat=True), wf=4.17, env={"GENIUS_VANDORT": "1"},
+                                 extra="\nSOLVE Type=DCSWEEP VScan=Drain VStart=3 VStep=-1 VStop=0 out.prefix=ret\n"
+                                       "SOLVE Type=DCSWEEP VScan=Gate VStart=0 VStep=-0.5 VStop=-2 out.prefix=acc")
+    jobs["tat, Fermi"] = dict(cards=cards(tat=True, fermi=True), wf=4.17)
 
     def go(k):
         j = jobs[k]
-        return genius(folder, "mos " + k, MOS.format(cards=j["cards"], wf=j["wf"]), j.get("env"))
+        deck = MOS.format(cards=j["cards"], wf=j["wf"])
+        if j.get("extra"):
+            deck = deck.replace("\nEND", j["extra"] + "\nEND")
+        return genius(folder, "mos " + k, deck, j.get("env"))
     results = dict(zip(jobs, pool.map(go, jobs)))
     for k, (_, log, code) in results.items():
         assert code == 0 and "SOLVE failed" not in log, f"{k}: exit {code}\n{log[-900:]}"
@@ -212,6 +228,13 @@ def switches(folder, pool):
             assert abs(ig[k][0]) < 2e-4 * np.abs(ig[k]).max(), f"{k}: gate current {ig[k][0]:.2e} A/um with every contact at 0 V"
     assert not ig["hot_carrier=on"].any(), "hot carriers without a drain voltage"
     assert hot["hot_carrier=on"][0] == 0 and hot["hot_carrier=on"][-1] > 0, f"hot-carrier current {hot['hot_carrier=on']}"
+    # van Dort + TAT must not generate spurious body current at VDS = 0 in accumulation (was 2.2e-12 A/um)
+    ib_vd_acc = abs(last("tat, van Dort", "Body", "acc"))
+    ib_vd_leak = abs(last("tat, van Dort", "Body", "leak"))
+    ib_fermi_leak = abs(last("tat, Fermi", "Body", "leak"))
+    assert ib_vd_acc < 1e-13, f"tat + van Dort accumulation current at VDS=0: {ib_vd_acc:.2e} A/um"
+    assert 0.5 * ib["tat=on"] < ib_vd_leak < 1.6 * ib["tat=on"], f"tat + van Dort leak {ib_vd_leak:.2e} vs {ib['tat=on']:.2e}"
+    assert 0.7 * ib["tat=on"] < ib_fermi_leak < 1.3 * ib["tat=on"], f"tat + Fermi leak {ib_fermi_leak:.2e} vs {ib['tat=on']:.2e}"
     print("  hot-carrier gate current at VDS = 0 ... 3 V [A/um]:", " ".join(f"{x:.1e}" for x in hot["hot_carrier=on"]))
 
 

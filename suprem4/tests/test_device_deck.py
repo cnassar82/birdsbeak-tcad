@@ -153,9 +153,32 @@ def leakage():
     assert add_leakage(full, 'si', models) == full and add_leakage(head, 'si', DeviceModels()) == head
     line = next(line for line in full.splitlines() if line.startswith('MODEL Region=si'))
     assert 'TAT=hurkx' in line and line.count('BBT=') == 1 and 'MODEL Region=poly Fermi=false' in full.splitlines()
-    # a test's own MODEL card must not reset the header's settings
+    # a test's own MODEL card must not reset the header's settings (including lowercase region=)
     kept = keep_models(full, 'MODEL Region=si II=Local II.Force=GradQf')
     assert 'TAT=hurkx' in kept and 'BBT=hurkx' in kept and kept.lower().count('ii=local') == 1, kept
+    kept_ci = keep_models(full.replace('MODEL Region=si', 'model region=SI'), 'model region=si II=Local')
+    assert 'TAT=hurkx' in kept_ci and 'BBT=hurkx' in kept_ci, kept_ci
+    # 3D route refuses gate_tunneling / hot_carrier when the gate is not a region CONTACT
+    import tempfile
+    import fab_3d
+    with tempfile.TemporaryDirectory() as tmp:
+        case = Path(tmp)
+        mesh_dir = case / fab_3d.MESH_DIR
+        mesh_dir.mkdir(parents=True)
+        (mesh_dir / fab_3d.MESH).write_text('r 1 Silicon silicon\np 0 0 0\n', encoding='utf-8')
+        tpl = ('BOUNDARY Type=GateContact ID=gate WorkFunction=4.17\n'
+               'MODEL Region=silicon Fermi=false\nMETHOD Type=DDML1\nSOLVE Type=EQUILIBRIUM\nEND\n')
+        (mesh_dir / 'device.inp').write_text(tpl, encoding='utf-8')
+        deck = ('physics gate_tunneling=direct\nCONTACT Type=GateContact ID=gate WorkFunction=4.17\n'
+                'test transfer vds=0.05 vgs.stop=1\n')
+        try:
+            fab_3d.test_decks(case, deck, 'd.genius')
+        except ValueError as err:
+            assert 'gate conductor drawn' in str(err), err
+        else:
+            raise AssertionError('3D gate_tunneling on BOUNDARY gate must be refused')
+        (mesh_dir / 'device.inp').write_text(tpl.replace('BOUNDARY Type=GateContact', 'CONTACT Type=GateContact'), encoding='utf-8')
+        assert len(fab_3d.test_decks(case, deck, 'd.genius')) == 1
     expect_error('physics tat=on srh=off', 'needs srh=on')
     expect_error('physics gate_tunneling=yes', 'gate_tunneling= is one of')
     expect_error('physics srh_tau=0', 'SRH lifetime')

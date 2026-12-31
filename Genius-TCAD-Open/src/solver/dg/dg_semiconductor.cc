@@ -405,8 +405,8 @@ void SemiconductorSimulationRegion::DG_Function(PetscScalar * x, Vec f, InsertMo
         // The same comment applies to Ec2/Ev2.
         PetscScalar Ec1 =  -(e*V1 + n1_data->affinity() - n1_data->dEcStrain() + mt->band->EgNarrowToEc(p1, n1, T) + kb*T*log(n1_data->Nc()));
         PetscScalar Ev1 =  -(e*V1 + n1_data->affinity() - n1_data->dEvStrain() - mt->band->EgNarrowToEv(p1, n1, T) - kb*T*log(n1_data->Nv()) + mt->band->Eg(T));
-        const PetscScalar Ec1_cl = Ec1 + kb*T*log(n1_data->Nc());
-        const PetscScalar Ev1_cl = Ev1 - kb*T*log(n1_data->Nv());
+        const PetscScalar Ec1_cl = Ec1 + kb*T*log(n1_data->Nc()) - n1_data->dEcStrain();
+        const PetscScalar Ev1_cl = Ev1 - kb*T*log(n1_data->Nv()) - n1_data->dEvStrain();
         PetscScalar qc1  = 0.0;
         PetscScalar qv1  = 0.0;
 
@@ -420,8 +420,8 @@ void SemiconductorSimulationRegion::DG_Function(PetscScalar * x, Vec f, InsertMo
 
         PetscScalar Ec2 =  -(e*V2 + n2_data->affinity() - n2_data->dEcStrain() + mt->band->EgNarrowToEc(p2, n2, T) + kb*T*log(n2_data->Nc()));
         PetscScalar Ev2 =  -(e*V2 + n2_data->affinity() - n2_data->dEvStrain() - mt->band->EgNarrowToEv(p2, n2, T) - kb*T*log(n2_data->Nv()) + mt->band->Eg(T));
-        const PetscScalar Ec2_cl = Ec2 + kb*T*log(n2_data->Nc());
-        const PetscScalar Ev2_cl = Ev2 - kb*T*log(n2_data->Nv());
+        const PetscScalar Ec2_cl = Ec2 + kb*T*log(n2_data->Nc()) - n2_data->dEcStrain();
+        const PetscScalar Ev2_cl = Ev2 - kb*T*log(n2_data->Nv()) - n2_data->dEvStrain();
         PetscScalar qc2  = 0.0;
         PetscScalar qv2  = 0.0;
 
@@ -576,7 +576,7 @@ void SemiconductorSimulationRegion::DG_Function(PetscScalar * x, Vec f, InsertMo
 
         }
 
-        if (get_advanced_model()->BandBandTunneling && SolverSpecify::Type!=SolverSpecify::EQUILIBRIUM)
+        if (get_advanced_model()->BandBandTunneling && SolverSpecify::Type!=SolverSpecify::EQUILIBRIUM && E.size_sq() > 0.0)
         {
           PetscScalar GBTBT1 = mt->band->BB_Tunneling(T, E.size());
           PetscScalar GBTBT2 = mt->band->BB_Tunneling(T, E.size());
@@ -586,15 +586,19 @@ void SemiconductorSimulationRegion::DG_Function(PetscScalar * x, Vec f, InsertMo
             PetscScalar nc1 = n1, pc1 = p1;
             // classical-equivalent densities (their product is nie^2 in equilibrium)
             if(qn_offset != invalid_uint) nc1 = n1*exp((Ec1 - Ec1_cl)/(kb*T));
+            else if(n1_data->dEcStrain() != 0.0) nc1 = n1*std::exp(n1_data->dEcStrain()/(kb*T));
             if(qp_offset != invalid_uint) pc1 = p1*exp((Ev1_cl - Ev1)/(kb*T));
-            PetscScalar nie1 = mt->band->nie(p1, n1, T);
+            else if(n1_data->dEvStrain() != 0.0) pc1 = p1*std::exp(-n1_data->dEvStrain()/(kb*T));
+            PetscScalar nie1 = mt->band->nie(pc1, nc1, T);
             GBTBT1 = GBTBT1*bbt_hurkx_factor<PetscScalar>(pc1, nc1, nie1);
             mt->mapping(fvm_n2->root_node(), n2_data, SolverSpecify::clock);
             PetscScalar nc2 = n2, pc2 = p2;
             // classical-equivalent densities (their product is nie^2 in equilibrium)
             if(qn_offset != invalid_uint) nc2 = n2*exp((Ec2 - Ec2_cl)/(kb*T));
+            else if(n2_data->dEcStrain() != 0.0) nc2 = n2*std::exp(n2_data->dEcStrain()/(kb*T));
             if(qp_offset != invalid_uint) pc2 = p2*exp((Ev2_cl - Ev2)/(kb*T));
-            PetscScalar nie2 = mt->band->nie(p2, n2, T);
+            else if(n2_data->dEvStrain() != 0.0) pc2 = p2*std::exp(-n2_data->dEvStrain()/(kb*T));
+            PetscScalar nie2 = mt->band->nie(pc2, nc2, T);
             GBTBT2 = GBTBT2*bbt_hurkx_factor<PetscScalar>(pc2, nc2, nie2);
           }
 
@@ -619,20 +623,24 @@ void SemiconductorSimulationRegion::DG_Function(PetscScalar * x, Vec f, InsertMo
           }
         }
 
-        if (get_advanced_model()->TrapAssistedTunneling && SolverSpecify::Type!=SolverSpecify::EQUILIBRIUM)
+        if (get_advanced_model()->TrapAssistedTunneling && SolverSpecify::Type!=SolverSpecify::EQUILIBRIUM && E.size_sq() > 0.0)
         {
           const PetscScalar F = E.size();
           mt->mapping(fvm_n1->root_node(), n1_data, SolverSpecify::clock);
           PetscScalar nc1 = n1, pc1 = p1;
           // classical-equivalent densities (their product is nie^2 in equilibrium)
           if(qn_offset != invalid_uint) nc1 = n1*exp((Ec1 - Ec1_cl)/(kb*T));
+          else if(n1_data->dEcStrain() != 0.0) nc1 = n1*std::exp(n1_data->dEcStrain()/(kb*T));
           if(qp_offset != invalid_uint) pc1 = p1*exp((Ev1_cl - Ev1)/(kb*T));
+          else if(n1_data->dEvStrain() != 0.0) pc1 = p1*std::exp(-n1_data->dEvStrain()/(kb*T));
           const PetscScalar RTAT1 = tat_hurkx_recombination<PetscScalar>(mt->band, pc1, nc1, F, T);
           mt->mapping(fvm_n2->root_node(), n2_data, SolverSpecify::clock);
           PetscScalar nc2 = n2, pc2 = p2;
           // classical-equivalent densities (their product is nie^2 in equilibrium)
           if(qn_offset != invalid_uint) nc2 = n2*exp((Ec2 - Ec2_cl)/(kb*T));
+          else if(n2_data->dEcStrain() != 0.0) nc2 = n2*std::exp(n2_data->dEcStrain()/(kb*T));
           if(qp_offset != invalid_uint) pc2 = p2*exp((Ev2_cl - Ev2)/(kb*T));
+          else if(n2_data->dEvStrain() != 0.0) pc2 = p2*std::exp(-n2_data->dEvStrain()/(kb*T));
           const PetscScalar RTAT2 = tat_hurkx_recombination<PetscScalar>(mt->band, pc2, nc2, F, T);
           if( fvm_n1->root_node()->processor_id()==Genius::processor_id() )
             for(int c=1; c<3; ++c)
@@ -1117,8 +1125,8 @@ void SemiconductorSimulationRegion::DG_Jacobian(PetscScalar * x, SparseMatrix<Pe
         AutoDScalar Ec1 =  -(e*V1 + n1_data->affinity() - n1_data->dEcStrain() + mt->band->EgNarrowToEc(p1, n1, T) + kb*T*log(n1_data->Nc()));
         AutoDScalar Ev1 =  -(e*V1 + n1_data->affinity() - n1_data->dEvStrain() - mt->band->EgNarrowToEv(p1, n1, T) - kb*T*log(n1_data->Nv()) + mt->band->Eg(T));
 
-        const AutoDScalar Ec1_cl = Ec1 + kb*T*log(n1_data->Nc());
-        const AutoDScalar Ev1_cl = Ev1 - kb*T*log(n1_data->Nv());
+        const AutoDScalar Ec1_cl = Ec1 + kb*T*log(n1_data->Nc()) - n1_data->dEcStrain();
+        const AutoDScalar Ev1_cl = Ev1 - kb*T*log(n1_data->Nv()) - n1_data->dEvStrain();
         AutoDScalar qc1  = 0.0;
         AutoDScalar qv1  = 0.0;
 
@@ -1132,8 +1140,8 @@ void SemiconductorSimulationRegion::DG_Jacobian(PetscScalar * x, SparseMatrix<Pe
         AutoDScalar Ec2 =  -(e*V2 + n2_data->affinity() - n2_data->dEcStrain() + mt->band->EgNarrowToEc(p2, n2, T) + kb*T*log(n2_data->Nc()));
         AutoDScalar Ev2 =  -(e*V2 + n2_data->affinity() - n2_data->dEvStrain() - mt->band->EgNarrowToEv(p2, n2, T) - kb*T*log(n2_data->Nv()) + mt->band->Eg(T));
 
-        const AutoDScalar Ec2_cl = Ec2 + kb*T*log(n2_data->Nc());
-        const AutoDScalar Ev2_cl = Ev2 - kb*T*log(n2_data->Nv());
+        const AutoDScalar Ec2_cl = Ec2 + kb*T*log(n2_data->Nc()) - n2_data->dEcStrain();
+        const AutoDScalar Ev2_cl = Ev2 - kb*T*log(n2_data->Nv()) - n2_data->dEvStrain();
         AutoDScalar qc2  = 0.0;
         AutoDScalar qv2  = 0.0;
 
@@ -1272,7 +1280,7 @@ void SemiconductorSimulationRegion::DG_Jacobian(PetscScalar * x, SparseMatrix<Pe
           }
         }
 
-        if (get_advanced_model()->BandBandTunneling && SolverSpecify::Type!=SolverSpecify::EQUILIBRIUM)
+        if (get_advanced_model()->BandBandTunneling && SolverSpecify::Type!=SolverSpecify::EQUILIBRIUM && E.size_sq().getValue() > 0.0)
         {
           AutoDScalar GBTBT1 = mt->band->BB_Tunneling(T, E.size());
           AutoDScalar GBTBT2 = mt->band->BB_Tunneling(T, E.size());
@@ -1282,15 +1290,19 @@ void SemiconductorSimulationRegion::DG_Jacobian(PetscScalar * x, SparseMatrix<Pe
             AutoDScalar nc1 = n1, pc1 = p1;
             // classical-equivalent densities (their product is nie^2 in equilibrium)
             if(qn_offset != invalid_uint) nc1 = n1*exp((Ec1 - Ec1_cl)/(kb*T));
+            else if(n1_data->dEcStrain() != 0.0) nc1 = n1*std::exp(n1_data->dEcStrain()/(kb*T));
             if(qp_offset != invalid_uint) pc1 = p1*exp((Ev1_cl - Ev1)/(kb*T));
-            AutoDScalar nie1 = mt->band->nie(p1, n1, T);
+            else if(n1_data->dEvStrain() != 0.0) pc1 = p1*std::exp(-n1_data->dEvStrain()/(kb*T));
+            AutoDScalar nie1 = mt->band->nie(pc1, nc1, T);
             GBTBT1 = GBTBT1*bbt_hurkx_factor<AutoDScalar>(pc1, nc1, nie1);
             mt->mapping(fvm_n2->root_node(), n2_data, SolverSpecify::clock);
             AutoDScalar nc2 = n2, pc2 = p2;
             // classical-equivalent densities (their product is nie^2 in equilibrium)
             if(qn_offset != invalid_uint) nc2 = n2*exp((Ec2 - Ec2_cl)/(kb*T));
+            else if(n2_data->dEcStrain() != 0.0) nc2 = n2*std::exp(n2_data->dEcStrain()/(kb*T));
             if(qp_offset != invalid_uint) pc2 = p2*exp((Ev2_cl - Ev2)/(kb*T));
-            AutoDScalar nie2 = mt->band->nie(p2, n2, T);
+            else if(n2_data->dEvStrain() != 0.0) pc2 = p2*std::exp(-n2_data->dEvStrain()/(kb*T));
+            AutoDScalar nie2 = mt->band->nie(pc2, nc2, T);
             GBTBT2 = GBTBT2*bbt_hurkx_factor<AutoDScalar>(pc2, nc2, nie2);
           }
 
@@ -1311,20 +1323,24 @@ void SemiconductorSimulationRegion::DG_Jacobian(PetscScalar * x, SparseMatrix<Pe
           }
         }
 
-        if (get_advanced_model()->TrapAssistedTunneling && SolverSpecify::Type!=SolverSpecify::EQUILIBRIUM)
+        if (get_advanced_model()->TrapAssistedTunneling && SolverSpecify::Type!=SolverSpecify::EQUILIBRIUM && E.size_sq().getValue() > 0.0)
         {
           const AutoDScalar F = E.size();
           mt->mapping(fvm_n1->root_node(), n1_data, SolverSpecify::clock);
           AutoDScalar nc1 = n1, pc1 = p1;
           // classical-equivalent densities (their product is nie^2 in equilibrium)
           if(qn_offset != invalid_uint) nc1 = n1*exp((Ec1 - Ec1_cl)/(kb*T));
+          else if(n1_data->dEcStrain() != 0.0) nc1 = n1*std::exp(n1_data->dEcStrain()/(kb*T));
           if(qp_offset != invalid_uint) pc1 = p1*exp((Ev1_cl - Ev1)/(kb*T));
+          else if(n1_data->dEvStrain() != 0.0) pc1 = p1*std::exp(-n1_data->dEvStrain()/(kb*T));
           const AutoDScalar RTAT1 = tat_hurkx_recombination<AutoDScalar>(mt->band, pc1, nc1, F, T);
           mt->mapping(fvm_n2->root_node(), n2_data, SolverSpecify::clock);
           AutoDScalar nc2 = n2, pc2 = p2;
           // classical-equivalent densities (their product is nie^2 in equilibrium)
           if(qn_offset != invalid_uint) nc2 = n2*exp((Ec2 - Ec2_cl)/(kb*T));
+          else if(n2_data->dEcStrain() != 0.0) nc2 = n2*std::exp(n2_data->dEcStrain()/(kb*T));
           if(qp_offset != invalid_uint) pc2 = p2*exp((Ev2_cl - Ev2)/(kb*T));
+          else if(n2_data->dEvStrain() != 0.0) pc2 = p2*std::exp(-n2_data->dEvStrain()/(kb*T));
           const AutoDScalar RTAT2 = tat_hurkx_recombination<AutoDScalar>(mt->band, pc2, nc2, F, T);
           if( fvm_n1->root_node()->processor_id()==Genius::processor_id() )
           {

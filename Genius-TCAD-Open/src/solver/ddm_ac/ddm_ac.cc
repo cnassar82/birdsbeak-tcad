@@ -75,6 +75,22 @@ int DDMACSolver::create_solver()
     genius_error();
   }
 
+  // DDMAC builds its Jacobian with EBM3_Jacobian, which does not include TAT=hurkx or BBT=hurkx
+  for(unsigned int n=0; n<_system.n_regions(); n++)
+  {
+    const SimulationRegion * region = _system.region(n);
+    if( region->type() == SemiconductorRegion && region->get_advanced_model()->BandBandHurkx )
+    {
+      MESSAGE<<"ERROR: Region "<<region->name()<<": BBT=hurkx works with METHOD Type=DDML1 and QDDM only. Use BBT=local with this solver."<<std::endl; RECORD();
+      genius_error();
+    }
+    if( region->type() == SemiconductorRegion && region->get_advanced_model()->TrapAssistedTunneling )
+    {
+      MESSAGE<<"ERROR: Region "<<region->name()<<": TAT=hurkx works with METHOD Type=DDML1 and QDDM only."<<std::endl; RECORD();
+      genius_error();
+    }
+  }
+
   // set ac variables for each region
   set_variables();
 

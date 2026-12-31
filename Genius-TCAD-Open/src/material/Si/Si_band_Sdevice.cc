@@ -802,7 +802,7 @@ private:
 
     parameter_map.insert(para_item("C.DIRECT", PARA("C.DIRECT", "The direct generation/recombination coefficient", "cm^3/s", std::pow(cm,3)/s, &C_DIRECT)) );
 
-    //    parameter_map.insert(para_item("M_RTUN",   PARA("M_RTUN", "The trap-assisted tunneling effective mass", "-", 1.0, &M_RTUN)) );
+    parameter_map.insert(para_item("M.TAT",    PARA("M.TAT",    "The trap-assisted tunneling effective mass", "-", 1.0, &M_RTUN)) );
     //    parameter_map.insert(para_item("S_RTUN",   PARA("S_RTUN", "Band-to-band field power ratio", "-", 1.0, &S_RTUN)) );
     //    parameter_map.insert(para_item("B_RTUN",   PARA("B_RTUN", "Band-to-band tunneling rate proportionality factor", "cm^(S_RTUN-3)V^(-S_RTUN)/s", std::pow(cm,S_RTUN -3)*std::pow(V,-S_RTUN)/s, &B_RTUN)) );
     //    parameter_map.insert(para_item("E_RTUN",   PARA("E_RTUN", "Band-to-band reference electric field", "V/cm", V/cm, &E_RTUN)) );
@@ -959,6 +959,8 @@ public:
     AutoDScalar Raug = (AUGERN(p,n,Tl)*n + AUGERP(p,n,Tl)*p)*dn;
     return Rshr+Rdir+Raug;
   }
+
+  PetscScalar TunnelMassTAT() { return M_RTUN; }
 
   // End of Recombination
 
