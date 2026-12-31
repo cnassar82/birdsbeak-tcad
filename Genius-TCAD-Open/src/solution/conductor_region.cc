@@ -210,7 +210,10 @@ void ElectrodeSimulationRegion::set_pmi(const std::string &type, const std::stri
     PetscScalar T =node_data->T();
 
     // set aux data for insulator
+    const PetscScalar affinity_before = node_data->affinity();
     node_data->affinity() = mt->basic->Affinity(T);
+    // a potential still at its start value follows the new work function (else the first solve starts volts away)
+    if( node_data->psi() == -affinity_before ) node_data->psi() = -node_data->affinity();
     node_data->density()  = mt->basic->Density(T);
     node_data->eps()      = eps0*mt->basic->Permittivity();
     node_data->mu()       = mu0*mt->basic->Permeability();

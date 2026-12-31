@@ -165,7 +165,7 @@ echo "  run  suprem4/tests/test_genius_surface_distance.py (distance to the sili
 BIRDSBEAK_PREFIX="$PREFIX" "$PY" "$ROOT/suprem4/tests/test_genius_surface_distance.py"
 echo "  run  suprem4/tests/test_genius_stress.py (mechanical stress)"
 BIRDSBEAK_PREFIX="$PREFIX" "$PY" "$ROOT/suprem4/tests/test_genius_stress.py"
-echo "  run  suprem4/tests/test_genius_silicides.py (CoSi2/NiSi/NiSi2 resistive & Schottky)"
+echo "  run  suprem4/tests/test_genius_silicides.py (TiSi2/CoSi2/NiSi/NiSi2 resistive & Schottky)"
 BIRDSBEAK_PREFIX="$PREFIX" "$PY" "$ROOT/suprem4/tests/test_genius_silicides.py"
 
 fi

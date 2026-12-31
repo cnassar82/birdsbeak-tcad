@@ -15,6 +15,10 @@ struct SilicideReaction {
     double Enuc = 0;                 // nucleation: incubation time t_inc = t60 exp(Enuc/k (1/T - 1/T60))
     double T60_C = 0;                //   T60_C = temperature at which it takes 60 s (0 = no nucleation barrier)
     const char *from_name = "", *to_name = "";
+    // reactions at the silicon (k_si, cm/s) and at the metal (k0 exp(-Ek/kT)) in series with the diffusion:
+    // x^2 + 2 b x = K t, b = K supply (1/k_si + 1/k_metal); supply = molecules per cm^3 of `to` over the
+    // equilibrium concentration of the diffusing atom.  0: diffusion only.
+    double k_si = 0, k0 = 0, Ek = 0, supply = 0;
 };
 // stage 1: metal -> first silicide; stage 2: first silicide -> disilicide.  False: no such reaction.
 bool silicide_reaction(int stage, int metal, SilicideReaction &r);

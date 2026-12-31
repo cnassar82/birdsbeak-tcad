@@ -1321,6 +1321,8 @@ generic		ss.temp = 1250	ss.conc = 1.0e19	ss.clear
 #TSUPREM-4 Z-2007.03, pp. 3-109 to 3-114), implemented in the geometry core.  Dopant
 #diffusivities in TiSi2 and Si/TiSi2 segregation: TSUPREM-4 Appendix A Tables A-3 and A-9
 #(antimony's pre-factor read as 7.0e-8 from the table; transport for P, As, Sb as boron's).
+#Transport 1.667 cm/s = 1.0e6 um/min, Table A-10 (2026-12-30; it was 1.0e-6 cm/s, which stopped all exchange
+#between silicon and TiSi2: the text on p. 3-114 prints 1E-6, the table and the manual's example 1E6).
 #Titanium holds no dopant.  Both are conductors (no field terms) and rigid.
 material   titanium visc.0 = 1e30   visc.E=0  visc.x = 0.499
 material   tisi2    visc.0 = 1e30   visc.E=0  visc.x = 0.499
@@ -1334,20 +1336,20 @@ boron		tisi2		Dix.0=6.0e-7	Dix.E=2.0
 boron		tisi2		Dip.0=0.0	Dip.E=0.0
 boron		titanium	Dix.0=0.0	Dix.E=0.0
 boron		titanium	Dip.0=0.0	Dip.E=0.0
-boron		silicon	/tisi2	Seg.0=0.3    Seg.E=0.0	Trn.0=1.0e-6 Trn.E=2.0
-boron		poly	/tisi2	Seg.0=0.3    Seg.E=0.0	Trn.0=1.0e-6 Trn.E=2.0
+boron		silicon	/tisi2	Seg.0=0.3    Seg.E=0.0	Trn.0=1.667 Trn.E=2.0
+boron		poly	/tisi2	Seg.0=0.3    Seg.E=0.0	Trn.0=1.667 Trn.E=2.0
 phosphorus	tisi2		Dix.0=4.6e-6	Dix.E=2.0
 phosphorus	titanium	Dix.0=0.0	Dix.E=0.0
-phosphorus	silicon	/tisi2	Seg.0=1.0    Seg.E=0.0	Trn.0=1.0e-6 Trn.E=2.0
-phosphorus	poly	/tisi2	Seg.0=1.0    Seg.E=0.0	Trn.0=1.0e-6 Trn.E=2.0
+phosphorus	silicon	/tisi2	Seg.0=1.0    Seg.E=0.0	Trn.0=1.667 Trn.E=2.0
+phosphorus	poly	/tisi2	Seg.0=1.0    Seg.E=0.0	Trn.0=1.667 Trn.E=2.0
 arsenic		tisi2		Dix.0=4.0e-7	Dix.E=1.8
 arsenic		titanium	Dix.0=0.0	Dix.E=0.0
-arsenic		silicon	/tisi2	Seg.0=0.8    Seg.E=0.0	Trn.0=1.0e-6 Trn.E=2.0
-arsenic		poly	/tisi2	Seg.0=0.8    Seg.E=0.0	Trn.0=1.0e-6 Trn.E=2.0
+arsenic		silicon	/tisi2	Seg.0=0.8    Seg.E=0.0	Trn.0=1.667 Trn.E=2.0
+arsenic		poly	/tisi2	Seg.0=0.8    Seg.E=0.0	Trn.0=1.667 Trn.E=2.0
 antimony	tisi2		Dix.0=7.0e-8	Dix.E=1.8
 antimony	titanium	Dix.0=0.0	Dix.E=0.0
-antimony	silicon	/tisi2	Seg.0=0.8    Seg.E=0.0	Trn.0=1.0e-6 Trn.E=2.0
-antimony	poly	/tisi2	Seg.0=0.8    Seg.E=0.0	Trn.0=1.0e-6 Trn.E=2.0
+antimony	silicon	/tisi2	Seg.0=0.8    Seg.E=0.0	Trn.0=1.667 Trn.E=2.0
+antimony	poly	/tisi2	Seg.0=0.8    Seg.E=0.0	Trn.0=1.667 Trn.E=2.0
 
 #point defects in titanium and TiSi2: inert, as in nitride (no diffusion, no
 #recombination, equilibrium 1, neutral); without these the equilibrium is 0/0

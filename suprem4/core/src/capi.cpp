@@ -1368,10 +1368,8 @@ extern "C" int suprem_core_silicide_init_mat(const char *in_path, const char *ou
             if (r.changed) { cur = std::move(r.mesh); changed = true; }
         }
         if (!changed) { say("silicide init: no exposed silicon or poly"); return 0; }
-        if (metal_mat != TI) {      // titanium: as before (2026-12-30)
-            silicide_push(m, cur, {}, sil_mat, d, keep, push_um);
-            conserve_silicide_stack(m, cur, sil_mat, sil_mat);
-        }
+        silicide_push(m, cur, {}, sil_mat, d, keep, push_um);
+        conserve_silicide_stack(m, cur, sil_mat, sil_mat);
         const int rc = finish_relabel(m, cur, out_path, "silicide init", say);
         if (rc == 1) say(std::string("silicide init: 2 nm ") + sname + " on the exposed silicon and poly");
         return rc;
@@ -1432,82 +1430,7 @@ static double metal_footprint_length(const Mesh &m, int metal_mat)
     return len;
 }
 
-// One titanium silicidation step: integrates TSUPREM-4's kinetics over `time_s` (temperature linear from
-// t0 to t1, deg C) and converts silicon/poly and titanium by their molar volumes.  Kept as it is
-// (2026-12-30): the calibrated CMOS decks use it.  Cobalt and nickel: suprem_core_silicide_react below.
-// If ti_left_um < 0 (e.g. after a .str restart), the remaining metal is estimated from the mesh.
-extern "C" int suprem_core_silicide(const char *in_path, const char *out_path, double t0_C, double t1_C, double time_s,
-                                    double metal_left_um, double *metal_reacted_um, char *msg, int msglen)
-{
-    auto say = [&](const std::string &s) { if (msg && msglen > 0) std::snprintf(msg, (size_t)msglen, "%s", s.c_str()); };
-    if (metal_reacted_um) *metal_reacted_um = 0;
-    const int metal_mat = TI, sil_mat = TISI2;
-    const double r_si = 2.27, r_sil = 2.43;
-    const char *mname = "Ti", *sname = "TiSi2";
-    try {
-        const Mesh m = load(in_path);
-        const double Lsi = interface_length(m, sil_mat, SI) + interface_length(m, sil_mat, POLY);
-        const double Lmet = interface_length(m, sil_mat, metal_mat);
-        if (!(Lsi > 0) || !(Lmet > 0) || !(time_s > 0)) { say("silicide: nothing to react"); return 0; }
-        if (metal_left_um < 0) {
-            double m_area = 0;
-            for (int t = 0; t < (int)m.triangle.size(); ++t)
-                if (m.material_of(t) == metal_mat) m_area += 0.5 * std::fabs(orient2(m, t));
-            const double L_foot = metal_footprint_length(m, metal_mat);
-            metal_left_um = m_area / (L_foot > 0 ? L_foot : Lmet);
-        }
-        if (!(metal_left_um > 0)) { say("silicide: nothing to react"); return 0; }
-        double area = 0;
-        for (int t = 0; t < (int)m.triangle.size(); ++t)
-            if (m.material_of(t) == sil_mat) area += 0.5 * std::fabs(orient2(m, t));
-        const double kB = 8.617333e-5;
-        double x = area / Lsi * 1e-4;   // cm, mean silicide thickness
-        const double x_start = x;
-        const int nsub = 50;
-        {
-            // TSUPREM-4 defaults: Si diffuses through TiSi2 (steady state); Si(Si) <-> Si(TiSi2)
-            // at the silicon (rate 1e-3 cm/s, equilibrium 1e20 cm-3); 2 Si + Ti -> TiSi2 at the
-            // titanium (104 exp(-1.0 eV/kT) cm/s).  Flux F = Ceq / (1/k1 + x/D + 1/k2); the
-            // silicide grows by F / (2 N), N = 2.34e22 cm-3 (density 4.043, M 104.038).
-            const double Ceq = 1e20, N = 4.043 / 104.038 * 6.02214e23, k1 = 1e-3;
-            for (int i = 0; i < nsub; ++i) {
-                const double T = 273.15 + t0_C + (t1_C - t0_C) * (i + 0.5) / nsub;
-                const double D = 2.0 * std::exp(-1.86 / (kB * T)), k2 = 104.0 * std::exp(-1.0 / (kB * T));
-                const double a = 1.0 / (2 * D), b = 1.0 / k1 + 1.0 / k2, c = Ceq / (2 * N);
-                const double rhs = a * x * x + b * x + c * time_s / nsub;
-                x = (-b + std::sqrt(b * b + 4 * a * rhs)) / (2 * a);
-            }
-        }
-        double dx = (x - x_start) * 1e4;   // um of silicide
-        double met = dx / r_sil;           // um of metal reacted
-        if (met > metal_left_um) { met = metal_left_um; dx = r_sil * met; }
-        if (dx < 1e-4) { char b2[200]; std::snprintf(b2, sizeof b2, "silicide (%s): %.2g A of growth, not applied", sname, dx * 1e4); say(b2); return 0; }
-        const double dsi = r_si * met;
-        const double dtop = dx - dsi;      // expands into the metal
-        Mesh cur = m;
-        for (int from : {SI, POLY}) {
-            EtchResult r = relabel_near(cur, from, sil_mat, dsi, sil_mat);
-            if (!r.ok) { say("silicide: " + r.message); return -1; }
-            if (r.changed) cur = std::move(r.mesh);
-        }
-        if (dtop >= 5e-4) {
-            EtchResult r = relabel_near(cur, metal_mat, sil_mat, dtop, sil_mat);
-            if (!r.ok) { say("silicide: " + r.message); return -1; }
-            if (r.changed) cur = std::move(r.mesh);
-        }
-        const int rc = finish_relabel(m, cur, out_path, "silicide", say);
-        if (rc == 1) {
-            if (metal_reacted_um) *metal_reacted_um = met;
-            char b3[400];
-            std::snprintf(b3, sizeof b3, "silicide: %.1f -> %.1f nm %s (Si consumed %.1f nm, %s reacted %.1f nm, %.0f..%.0f C, %.3g s); points %zu -> %zu",
-                          x_start * 1e7, x_start * 1e7 + dx * 1e3, sname, dsi * 1e3, mname, met * 1e3, t0_C, t1_C, time_s, m.point.size(), cur.point.size());
-            say(b3);
-        }
-        return rc;
-    } catch (const std::exception &e) { say(std::string("silicide failed: ") + e.what()); return -1; }
-}
-
-// Cobalt and nickel silicides (2026-12-30).  Stage 1: Co -> CoSi, Ni -> NiSi; stage 2: CoSi -> CoSi2,
+// Silicide growth (2026-12-30).  Stage 1: Ti -> TiSi2, Co -> CoSi, Ni -> NiSi; stage 2: CoSi -> CoSi2,
 // NiSi -> NiSi2.  The kinetics and the mesh can differ, because layers thinner than about 1 nm do not
 // survive the mesh clean-up.  What has reacted and is not in the mesh yet is kept by the caller:
 //   si_um    silicon still to be converted
@@ -1583,8 +1506,12 @@ extern "C" int suprem_core_silicide_react(const char *in_path, const char *out_p
             const double L_metal = interface_length(m, r.to, r.from);
             if (!(L_metal > 0)) { say("silicide: nothing to react"); s->metal_left_um = 0; return 0; }
             if (s->metal_left_um < 0) {
-                const double L_foot = metal_footprint_length(m, r.from);
-                s->metal_left_um = silicide_area(m, r.from) / (L_foot > 0 ? L_foot : L_metal);
+                // The mesh film loses only what the silicide expands into it (r_to - r_si per unit of metal), not
+                // all the metal that reacted: add that back for the deposited thickness, then take off the metal
+                // that is in the silicide.  Until 2026-12-30 the whole film counted as unreacted.
+                const double L_foot = metal_footprint_length(m, r.from), reacted = x_mesh / r.r_to;
+                const double film = silicide_area(m, r.from) + reacted * (r.r_to - r.r_si) * L_metal;
+                s->metal_left_um = std::max(0.0, film / (L_foot > 0 ? L_foot : L_metal) - reacted);
             }
             left = s->metal_left_um;
         } else {

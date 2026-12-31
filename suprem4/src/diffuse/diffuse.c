@@ -51,6 +51,7 @@ int diffuse( char *par, struct par_str *param )
     double t_start_c = 0.0, t_end_c = 0.0, time_min = 0.0, ramp_dt = 5.0;
     double head_skip_sec = 0.0, tail_skip_sec = 0.0, final_end_k = 0.0;
     int hold_active = 0;
+    double hold_split = 0;	/* a ramp that crosses this temperature (C) is solved in two parts, see below */
     int has_temp, has_time, has_start, has_stop, has_tfinal, has_trate;
     struct tms before, after;
     int cont;
@@ -261,10 +262,11 @@ int diffuse( char *par, struct par_str *param )
      * 600 C) and the models, calibrated for ~700-1200 C, underflow to NaN (a 400 C
      * metal sinter failed at t=0 in every structure).  Time passes, nothing is solved.
      * For an inert ramp that crosses tmin, only the sub-tmin portion is skipped.
-     * CoSi2 is different: boron moves 13 nm through it in 30 s at 600 C.  With CoSi2 in the structure a step that
-     * stays below the default limit is solved down to 500 C, and the active doping of the silicon is kept (the
-     * instant solubility model would lower it to the solubility at that temperature).  A limit set by the user
-     * stays as it is. */
+     * CoSi2 is different: boron moves 13 nm through it in 30 s at 600 C.  With CoSi2 in the structure a step
+     * below the default limit is solved down to 500 C, and the active doping of the silicon is kept (the
+     * instant solubility model would lower it to the solubility at that temperature).  A ramp that crosses the
+     * limit is solved in two parts, so that its cold part keeps the active doping too (2026-12-30: a cool-down
+     * from 900 to 500 C lost half of the active arsenic).  A limit set by the user stays as it is. */
     if (!oxidizing && gas_type != GAS_B && gas_type != GAS_P && gas_type != GAS_As && gas_type != GAS_Sb) {
 	const char *mt = suprem_option("SUPREM4_MIN_DIFFUSION_TEMP");
 	double tmin = mt ? atof(mt) : 0;
@@ -273,7 +275,8 @@ int diffuse( char *par, struct par_str *param )
 	    int r, has_cosi2 = 0;
 	    for (r = 0; r < nreg; r++) if (mat_reg(r) == CoSi2) has_cosi2 = 1;
 	    if (has_cosi2) {
-		if (tmax_c < tmin) hold_active = 1;
+		if (tmax_c <= tmin) hold_active = t_start_c < tmin || t_end_c < tmin;
+		else if (t_start_c < tmin || t_end_c < tmin) hold_split = tmin;
 		tmin = 500;
 	    }
 	}
@@ -475,10 +478,22 @@ int diffuse( char *par, struct par_str *param )
     times(&before);
     /* Continuation reuses the adaptive step for this call only. Do not
      * erase the configured initial step for later independent anneals. */
-    { extern void low_temp_hold_active(int); if (hold_active) low_temp_hold_active(0); }
-    solve_time( time, temp, temp_end, ramp_dt, cont ? 0.0 : methdata.init_time, methdata.timemeth,
-		dump, movie, cont);
-    { extern void low_temp_hold_active(int); if (hold_active) low_temp_hold_active(1); }
+    {
+	extern void low_temp_hold_active(int);
+	const int parts = hold_split > 0 && (t_start_c - hold_split) * (t_end_c - hold_split) < 0 ? 2 : 1;
+	const float t_cross = (float)(hold_split + 273.0), t_all = time;
+	const float t_first = parts == 2 ? (float)(t_all * (hold_split - t_start_c) / (t_end_c - t_start_c)) : t_all;
+	int part;
+	for (part = 0; part < parts; part++) {
+	    const float t0 = part ? t_cross : temp, t1 = part == parts - 1 ? temp_end : t_cross;
+	    const int hold = hold_active || (parts == 2 && (part ? t_end_c : t_start_c) < hold_split);
+	    if (part) { comp_mat( t0 ); init_pseudo( t0 ); init_diffuse(); }	/* as a step with "continue" */
+	    if (hold) low_temp_hold_active(0);
+	    solve_time( part ? t_all - t_first : t_first, t0, t1, ramp_dt, cont || part ? 0.0 : methdata.init_time,
+			methdata.timemeth, dump, movie, cont || part );
+	    if (hold) low_temp_hold_active(1);
+	}
+    }
     if (tail_skip_sec > 0.0) {
 	total += tail_skip_sec;
 	last_temp = final_end_k;

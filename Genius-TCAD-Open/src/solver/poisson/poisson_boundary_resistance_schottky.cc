@@ -124,7 +124,7 @@ void IF_Metal_SchottkyBC::Poissin_Function ( PetscScalar * x, Vec f, InsertMode 
   // Ohmic boundary condition is processed here.
 
   const PetscScalar T = T_external();
-  const SchottkyBarrier::Options tunnel(this->flag("tunneling"), this->scalar("tunnel.mn"), this->scalar("tunnel.mp"));
+  const SchottkyBarrier::Options tunnel(this->flag("tunneling"), this->scalar("tunnel.mn"), this->scalar("tunnel.mp"), this->boundary_id());
 
   // note, we will use ADD_VALUES to set values of vec f
   // if the previous operator is not ADD_VALUES, we should assembly the vec
@@ -235,7 +235,7 @@ void IF_Metal_SchottkyBC::Poissin_Jacobian_Preprocess(PetscScalar *, SparseMatri
 void IF_Metal_SchottkyBC::Poissin_Jacobian ( PetscScalar * x, SparseMatrix<PetscScalar> *jac, InsertMode &add_value_flag )
 {
   const PetscScalar T = T_external();
-  const SchottkyBarrier::Options tunnel(this->flag("tunneling"), this->scalar("tunnel.mn"), this->scalar("tunnel.mp"));
+  const SchottkyBarrier::Options tunnel(this->flag("tunneling"), this->scalar("tunnel.mn"), this->scalar("tunnel.mp"), this->boundary_id());
 
   adtl::AutoDScalar::numdir=2;
 

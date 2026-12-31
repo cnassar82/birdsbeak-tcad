@@ -271,7 +271,7 @@ CONTACT_FORM = [
     _f("label", "Placement / GDS label", "A GDS label of the cut; top: top conductor/silicon/oxide (1D); "
        "backside: wafer backside; internal: buried majority-only base contact (1D BJT); a+b: Kelvin pair.", ""),
     _f("depth", "Internal depth (µm)", "Only for Label=internal: depth below silicon surface. Leave empty to auto-detect the buried base layer.", ""),
-    _f("workfunction", "Work function (eV)", "Gate or Schottky contacts: n+ poly 4.17, p+ poly 5.29, Al 4.1, Mo 4.6, CoSi2/NiSi 4.82, NiSi2 4.83.", "4.17"),
+    _f("workfunction", "Work function (eV)", "Gate or Schottky contacts: n+ poly 4.17, p+ poly 5.29, Al 4.1, Mo 4.6, TiSi2 4.77, CoSi2/NiSi 4.82, NiSi2 4.83.", "4.17"),
     _f("material", "Conductor", "Optional: the conductor under the label (or top) to contact.", "",
        ["", "poly", "aluminum", "titanium", "tisi2", "molybdenum", "cobalt", "cosi", "cosi2", "nickel", "nisi", "nisi2"]),
 ]
@@ -312,7 +312,7 @@ def physics_form(current: dict | None = None) -> list[dict]:
              "bbt": "Band-to-band tunneling (gate-induced drain leakage). local: the field alone; hurkx: with the carrier factor.",
              "fermi": "Fermi-Dirac statistics.", "poly_depletion": "Poly gate as a doped semiconductor.",
              "poly_active_max": "Cap on the active poly doping (cm⁻³; 0 = none).", "damping": "Potential damping.",
-             "silicide_resistive": "Solve silicide regions (TiSi₂, CoSi₂, NiSi, NiSi₂) with finite bulk resistivity (Genius ResistiveMetal).",
+             "silicide_resistive": "Solve silicide regions (TiSi₂, CoSi, CoSi₂, NiSi, NiSi₂) with finite bulk resistivity (Genius ResistiveMetal).",
              "schottky_tunneling": "Schottky contacts: tunneling through the barrier and image-force lowering. off: thermionic emission only.",
              "schottky_mn": "Electron tunneling mass of Schottky contacts (m₀).",
              "schottky_mp": "Hole tunneling mass of Schottky contacts (m₀)."}

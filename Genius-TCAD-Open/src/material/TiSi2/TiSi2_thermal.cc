@@ -40,9 +40,9 @@ private:
   PetscScalar D_TH_CON;	// Fourth parameter for the thermal conductivity model of the material.
   void   Thermal_Init()
   {
-    //use value for Al
-    A_SP_HEA =  7.370000e+02*J/kg/K;
-    B_SP_HEA =  0.442000e+00*J/kg/std::pow(K,2);
+    // 22.0 J/K per mole of atoms at 298 K (1994, doi 10.1063/1.358507); up to v0.5.1 aluminium's values
+    A_SP_HEA =  6.340000e+02*J/kg/K;
+    B_SP_HEA =  0.000000e+00*J/kg/std::pow(K,2);
     C_SP_HEA =  0.000000e+00*J/kg/std::pow(K,3);
     D_SP_HEA =  0.000000e+00*J/kg*K;
     F_SP_HEA =  0.000000e+00*J/kg/std::pow(K,4);

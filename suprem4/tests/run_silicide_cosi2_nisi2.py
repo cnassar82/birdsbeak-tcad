@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Physics and geometry verification for CoSi2, NiSi, NiSi2 (and TiSi2 regression) in SUPREM-IV."""
+"""Physics and geometry verification for TiSi2, CoSi2, NiSi and NiSi2 in SUPREM-IV."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import math
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -448,30 +449,91 @@ deposit cobalt thick=0.015 divisions=2
         print(f"  PASS push-out poly isolation ({100*(poly_after/poly_before-1):+.4f} %) and masked .str restart (ratio={a_split/a_cont:.3f})")
 
 
-def test_tisi2_regression():
-    """Verify existing Ti -> TiSi2 behavior is preserved."""
+def test_tisi2_growth():
+    """TiSi2: the step of the CMOS161 and CMOS180 decks, Hung 1983 (its diffusivity is the model's), full reaction,
+    split anneals, a second anneal after the strip, and restarts before and in the middle of an anneal."""
+    ti = "deposit titanium thick=0.030 divisions=3\n"
+    cases = {
+        "deck": ti + anneal(650, 15) + "etch titanium all\n",
+        "split": ti + anneal(650, 15, 20),
+        "second": ti + anneal(650, 15) + "etch titanium all\n" + anneal(800, 30),
+        # 550 C 10 min and 500 C 30 min: x2 = 2.1e4 and 4.2e3 A2/min times t (Hung et al., J. Appl. Phys. 54, 5076, Fig. 4)
+        "hung550": "deposit titanium thick=0.060 divisions=3\n" + anneal(550, 600),
+        "hung500": "deposit titanium thick=0.060 divisions=3\n" + anneal(500, 1800),
+        # 20 nm Ti gives 48.8 nm (Ravindra et al., phys. stat. sol. (a) 140, 283 (1993))
+        "full": "deposit titanium thick=0.020 divisions=3\n" + anneal(650, 600),
+        "half": ti + anneal(650, 15),
+        "whole": ti + anneal(650, 60),
+        "deposited": ti,
+        "used up": ti + anneal(650, 300),
+    }
     with tempfile.TemporaryDirectory() as td:
-        work = Path(td)
-        deck = """
-line x loc=0.0 spac=0.1 tag=left
-line x loc=1.0 spac=0.1 tag=right
-line y loc=0.0 spac=0.005 tag=top
-line y loc=0.15 spac=0.01
-line y loc=0.5 spac=0.05 tag=bot
-region silicon xlo=left xhi=right ylo=top yhi=bot
-bound exposed xlo=left xhi=right ylo=top yhi=top
-bound backside xlo=left xhi=right ylo=bot yhi=bot
-initialize boron conc=1e15 orient=100
-deposit titanium thick=0.030 divisions=3
-diffuse time=0.25 temp=650 nitrogen
-etch titanium all
-structure outfile=after_tisi2.str
-quit
-"""
-        run_deck(deck, work)
-        tisi2_nm = material_area(work / "after_tisi2.str", 10) * 1e3
-        assert 15.0 < tisi2_nm < 45.0, f"unexpected TiSi2 thickness at 650 C 15 s: {tisi2_nm:.1f} nm"
-        print(f"  PASS TiSi2 regression: thick={tisi2_nm:.1f} nm")
+        def run(item):
+            name, steps = item
+            work = Path(td) / name.replace(" ", "")
+            work.mkdir()
+            column(work, steps + "structure outfile=s.str\n")
+            return name, layer(work / "s.str", 10)
+
+        def restart(item):
+            name, steps = item
+            work = Path(td) / name
+            run_deck("initialize infile=s.str\n" + steps + "structure outfile=r.str\nquit\n", work)
+            return name, layer(work / "r.str", 10)
+
+        with ThreadPoolExecutor(3) as pool:
+            x = dict(pool.map(run, cases.items()))
+            again = dict(pool.map(restart, {"half": anneal(650, 45), "deposited": anneal(650, 300)}.items()))
+    assert abs(x["deck"] - 25.5) < 0.6, f"650 C 15 s: {x['deck']:.2f} nm (25.5 in the calibrated decks)"
+    assert abs(x["split"] - x["deck"]) < 2.0, f"650 C 15 s in 20 steps: {x['split']:.1f} nm, in one: {x['deck']:.1f} nm"
+    assert abs(x["second"] - x["deck"]) < 0.5, f"no titanium left, but {x['deck']:.1f} -> {x['second']:.1f} nm at 800 C"
+    assert abs(x["hung550"] / 45.8 - 1) < 0.1 and abs(x["hung500"] / 35.5 - 1) < 0.1, f"Hung 1983: {x['hung550']:.1f}, {x['hung500']:.1f} nm (45.8, 35.5)"
+    assert abs(x["full"] - 48.8) < 1.0, f"20 nm Ti: {x['full']:.1f} nm TiSi2 (48.8)"
+    assert abs(again["half"] - x["whole"]) < 1.0, f"restart after 15 of 60 s: {again['half']:.1f} nm, without it {x['whole']:.1f} nm"
+    assert abs(again["deposited"] - x["used up"]) < 1.0 and x["used up"] < 73.5, (
+        f"restart after the deposit: {again['deposited']:.1f} nm, without it {x['used up']:.1f} nm (30 nm Ti can make 72.9)")
+    print(f"  PASS TiSi2: {x['deck']:.1f} nm at 650 C 15 s ({x['split']:.1f} in 20 steps), {x['hung550']:.1f} nm at 550 C 10 min (measured 45.8), "
+          f"{x['full']:.1f} nm from 20 nm Ti (48.8), restart {again['half']:.1f}/{x['whole']:.1f} nm")
+
+
+def test_tisi2_dopants():
+    """TiSi2 keeps the dose while it grows, and takes up boron from the silicon in a hot anneal: 1000 C 30 s must
+    move more than 5 % of its own boron in.  The transport value was 1.7e6 times too low until 2026-12-30."""
+    def run(dopant):
+        code = {"boron": 5, "arsenic": 2}[dopant]
+        with tempfile.TemporaryDirectory() as td:
+            work = Path(td)
+            column(work, "structure outfile=a.str\ndeposit titanium thick=0.030 divisions=3\n" + anneal(650, 15) + "etch titanium all\n"
+                   "structure outfile=b.str\n" + anneal(1000, 30) + "structure outfile=c.str\n", init=f"{dopant} conc=1e20")
+            dose = [dopant_dose(work / f, code, {3, 10}) for f in ("a.str", "b.str", "c.str")]
+            return dose, [dopant_dose(work / f, code, {10}) for f in ("b.str", "c.str")]
+
+    with ThreadPoolExecutor(2) as pool:
+        got = dict(zip(("boron", "arsenic"), pool.map(run, ("boron", "arsenic"))))
+    for dopant, (dose, sil) in got.items():
+        assert abs(dose[1] / dose[0] - 1) < 0.005 and abs(dose[2] / dose[1] - 1) < 0.005, f"{dopant} dose {dose}"
+    taken = {d: s[1] / s[0] - 1 for d, (_, s) in got.items()}
+    assert taken["boron"] > 0.05 and taken["arsenic"] > 0.01, f"TiSi2 took up {taken} at 1000 C 30 s"
+    print(f"  PASS TiSi2 dopants: dose kept, silicide gains {100 * taken['boron']:.0f} % boron and {100 * taken['arsenic']:.0f} % arsenic at 1000 C 30 s")
+
+
+def test_cool_down_keeps_active_dopant():
+    """A cool-down from 900 to 500 C with CoSi2 lost half of the active arsenic (2026-12-30): in one step it must give
+    the same as with the part below 700 C as a step of its own."""
+    cobalt = "deposit cobalt thick=0.010 divisions=2\n" + anneal(550, 30) + "etch cobalt all\n" + anneal(750, 30) + anneal(900, 30)
+    ramps = {"one": "diffuse time=1 temp=900 t.final=500 nitrogen\n",
+             "hot part only": "diffuse time=0.5 temp=900 t.final=700 nitrogen\n"}
+
+    def run(ramp):
+        with tempfile.TemporaryDirectory() as td:
+            column(Path(td), cobalt + ramp + "structure outfile=s.str\n", init="arsenic conc=3e20")
+            return dopant_dose(Path(td) / "s.str", 20, {3})
+
+    with ThreadPoolExecutor(2) as pool:
+        active = dict(zip(ramps, pool.map(run, ramps.values())))
+    ratio = active["one"] / active["hot part only"]
+    assert abs(ratio - 1) < 0.03, f"active arsenic after 900 -> 500 C: {ratio:.2f} of its value at 700 C"
+    print(f"  PASS cool-down 900 -> 500 C with CoSi2 keeps the active arsenic of 700 C ({ratio:.3f})")
 
 
 if __name__ == "__main__":
@@ -479,7 +541,7 @@ if __name__ == "__main__":
     ap.add_argument("--binary", default=str(SUPREM4))
     args = ap.parse_args()
     SUPREM4 = Path(args.binary).resolve()
-    print("Running SUPREM-IV CoSi2 / NiSi / NiSi2 verification tests...")
+    print("Running SUPREM-IV silicide verification tests...")
     test_cosi2_kinetics_and_contraction()
     test_cosi_oxide_mask_and_partial_growth()
     test_two_step_cobalt_and_split_anneals()
@@ -491,5 +553,7 @@ if __name__ == "__main__":
     test_nisi2_amorphous_low_temp()
     test_dopant_conservation_and_mc_implant()
     test_pushout_isolation_and_masked_restart()
-    test_tisi2_regression()
+    test_tisi2_growth()
+    test_tisi2_dopants()
+    test_cool_down_keeps_active_dopant()
     print("ALL SUPREM-IV SILICIDE TESTS PASSED.")

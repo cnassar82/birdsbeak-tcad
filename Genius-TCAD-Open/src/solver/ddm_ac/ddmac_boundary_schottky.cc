@@ -36,7 +36,7 @@ using PhysicalUnit::e;
 
 void SchottkyContactBC::DDMAC_Fill_Matrix_Vector( Mat A, Vec b, const Mat J, const PetscScalar omega, InsertMode & add_value_flag )
 {
-  const SchottkyBarrier::Options tunnel(this->flag("tunneling"), this->scalar("tunnel.mn"), this->scalar("tunnel.mp"));
+  const SchottkyBarrier::Options tunnel(this->flag("tunneling"), this->scalar("tunnel.mn"), this->scalar("tunnel.mp"), this->boundary_id());
 
 
   if( (add_value_flag != ADD_VALUES) && (add_value_flag != NOT_SET_VALUES) )
@@ -149,7 +149,7 @@ void SchottkyContactBC::DDMAC_Fill_Matrix_Vector( Mat A, Vec b, const Mat J, con
             const AutoDScalar deltaVB = SchottkyBarrier::shift_ad(barrier, V, n, p, T, Ve_dc);
 
             //Schottky current
-            PetscScalar S  = fvm_nodes[i]->outside_boundary_surface_area();
+            PetscScalar S  = tunnel.area(fvm_nodes[i]);
             AutoDScalar Fn = SchottkyBarrier::Jn<AutoDScalar>(semi_region, node_data, Work_Function, deltaVB, n, p, AutoDScalar(T)) * S;
             AutoDScalar Fp = SchottkyBarrier::Jp<AutoDScalar>(semi_region, node_data, Work_Function, deltaVB, n, p, AutoDScalar(T)) * S;
 
@@ -212,7 +212,7 @@ void SchottkyContactBC::DDMAC_Fill_Matrix_Vector( Mat A, Vec b, const Mat J, con
               regions[i]->DDMAC_Fill_Nodal_Matrix_Vector(fvm_nodes[0], TEMPERATURE, A, b, J, omega, add_value_flag);
 
               // if this ohmic bc is external boundary, set heat flux here
-              PetscScalar S  = fvm_nodes[i]->outside_boundary_surface_area();
+              PetscScalar S  = tunnel.area(fvm_nodes[i]);
               AutoDScalar fT = Heat_Transfer*(T_external()-T)*S;
               MatSetValues(A, 1, &row_re[node_Tl_offset], col_re.size(), &col_re[0], fT.getADValue(),  ADD_VALUES);
               MatSetValues(A, 1, &row_im[node_Tl_offset], col_im.size(), &col_im[0], fT.getADValue(),  ADD_VALUES);
@@ -476,7 +476,7 @@ void SchottkyContactBC::DDMAC_Update_Solution(const PetscScalar * lxx, const Mat
 
 
         //Schottky current
-        PetscScalar S  = fvm_node->outside_boundary_surface_area();
+        PetscScalar S  = fvm_node->boundary_face_area(this->boundary_id());
         AutoDScalar Fn = SchottkyBarrier::Jn<AutoDScalar>(semi_region, node_data, Work_Function, deltaVB, n, p, AutoDScalar(T)) * S;
         AutoDScalar Fp = SchottkyBarrier::Jp<AutoDScalar>(semi_region, node_data, Work_Function, deltaVB, n, p, AutoDScalar(T)) * S;
 

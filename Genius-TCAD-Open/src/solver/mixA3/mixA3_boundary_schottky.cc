@@ -109,7 +109,7 @@ void SchottkyContactBC::MixA_EBM3_Function_Preprocess(PetscScalar *,Vec f, std::
  */
 void SchottkyContactBC::MixA_EBM3_Function(PetscScalar * x, Vec f, InsertMode &add_value_flag)
 {
-  const SchottkyBarrier::Options tunnel(this->flag("tunneling"), this->scalar("tunnel.mn"), this->scalar("tunnel.mp"));
+  const SchottkyBarrier::Options tunnel(this->flag("tunneling"), this->scalar("tunnel.mn"), this->scalar("tunnel.mp"), this->boundary_id());
   // Schottky boundary condition is processed here
   SPICE_CKT * ckt = this->system().get_circuit();
   unsigned int spice_node_index = ckt->get_spice_node_by_bc(this);
@@ -192,7 +192,7 @@ void SchottkyContactBC::MixA_EBM3_Function(PetscScalar * x, Vec f, InsertMode &a
           // barrier lowering by image force and tunnelling, see schottky_barrier.h
           const PetscScalar deltaVB = SchottkyBarrier::state(fvm_nodes[i], semi_region, tunnel, Work_Function, V, n, p, T, Ve, x, false, node_psi_offset).D;
           //Schottky current
-          PetscScalar S  = fvm_nodes[i]->outside_boundary_surface_area();
+          PetscScalar S  = tunnel.area(fvm_nodes[i]);
           PetscScalar Fn = SchottkyBarrier::Jn<PetscScalar>(semi_region, node_data, Work_Function, deltaVB, n, p, T) * S;
           PetscScalar Fp = SchottkyBarrier::Jp<PetscScalar>(semi_region, node_data, Work_Function, deltaVB, n, p, T) * S;
 
@@ -426,7 +426,7 @@ void SchottkyContactBC::MixA_EBM3_Jacobian_Preprocess(PetscScalar * ,SparseMatri
  */
 void SchottkyContactBC::MixA_EBM3_Jacobian(PetscScalar * x, SparseMatrix<PetscScalar> *jac, InsertMode &add_value_flag)
 {
-  const SchottkyBarrier::Options tunnel(this->flag("tunneling"), this->scalar("tunnel.mn"), this->scalar("tunnel.mp"));
+  const SchottkyBarrier::Options tunnel(this->flag("tunneling"), this->scalar("tunnel.mn"), this->scalar("tunnel.mp"), this->boundary_id());
   // the Jacobian of Schottky boundary condition is processed here
   // we use AD again. no matter it is overkill here.
 
@@ -529,7 +529,7 @@ void SchottkyContactBC::MixA_EBM3_Jacobian(PetscScalar * x, SparseMatrix<PetscSc
           const AutoDScalar deltaVB = SchottkyBarrier::shift_ad(barrier, V, n, p, T, Ve);
 
           //Schottky current
-          PetscScalar S  = fvm_nodes[i]->outside_boundary_surface_area();
+          PetscScalar S  = tunnel.area(fvm_nodes[i]);
           AutoDScalar Fn = SchottkyBarrier::Jn<AutoDScalar>(semi_region, node_data, Work_Function, deltaVB, n, p, AutoDScalar(T)) * S;
           AutoDScalar Fp = SchottkyBarrier::Jp<AutoDScalar>(semi_region, node_data, Work_Function, deltaVB, n, p, AutoDScalar(T)) * S;
 

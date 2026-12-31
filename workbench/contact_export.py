@@ -42,6 +42,20 @@ def active_conductors(models=None):
     return c
 
 
+def conductor_regions(triangles, regions, conductors=CONDUCTORS):
+    """Regions that are equipotential electrodes: those of the conductor materials and, with resistive silicides,
+    a silicide on a poly gate.  It carries no direct current, and solved as a film it would cut the poly off from
+    the metal above (export failed until 2026-12-30).  A silicide that also touches silicon stays resistive."""
+    found = {index for index, region in regions.items() if region.mat_id in conductors}
+    if 4 in conductors and not SILICIDES <= set(conductors):
+        touches = {index: set() for index, region in regions.items() if region.mat_id in SILICIDES}
+        for shared in build_edges(triangles)[2].values():
+            for index in shared & touches.keys():
+                touches[index].update(regions[other].mat_id for other in shared)
+        found |= {index for index, mats in touches.items() if 4 in mats and 3 not in mats}
+    return found
+
+
 BBT_MODELS = ("off", "local", "hurkx")
 QUANTUM_MODELS = ("off", "on", "holes")
 MOBILITY_MODELS = ("Genius default", "IALM", "Lucent", "Philips", "Lombardi", "HP", "Constant")
@@ -91,13 +105,13 @@ class DeviceModels:
     # Genius' Si defaults unless the file has a PMI Type=Band card (A.BTBT, B.BTBT, P.BTBT).
     bbt: str = "off"
     # Resistive silicide mode (TiSi2, CoSi2, NiSi, NiSi2): keep silicide regions as Genius Resistance
-    # regions with their real bulk conductivity (15 uOhm*cm CoSi2/NiSi, 45 uOhm*cm NiSi2, 37 uOhm*cm TiSi2)
+    # regions with their real bulk conductivity (15 uOhm*cm CoSi2/NiSi, 45 uOhm*cm NiSi2, 16 uOhm*cm C54 TiSi2)
     # and enable GLOBAL ResistiveMetal=true instead of collapsing silicide into an ideal Elec electrode.
     silicide_resistive: bool = False
     # Schottky contacts: thermionic-field and field emission through the barrier, with image-force
     # lowering (Genius Tunneling=, 2026-12-30). off = thermionic emission over the barrier only. The masses
-    # (in m0) are silicon's: electrons 0.19 = complex band structure of Si[111] at CoSi2/Si; holes 0.25 = effective
-    # hole tunnelling mass in silicon (matches NiSi on p+ Si, Stavitski 2008, with the image-rounded WKB barrier).
+    # (in m0) are silicon's: electrons 0.19 = complex band structure of Si[111] at CoSi2/Si; holes 0.16 = the
+    # light-hole mass (matches NiSi on p+ Si, Stavitski 2008, with the image-rounded WKB barrier).
     schottky_tunneling: bool = True
     schottky_mn: float = 0.19
     schottky_mp: float = 0.16
@@ -117,7 +131,7 @@ class DeviceModels:
         if not self.schottky_tunneling:
             return " Tunneling=false"
         return "".join(f" {key}={value:g}" for key, value, default in (
-            ("Tunnel.mn", self.schottky_mn, 0.19), ("Tunnel.mp", self.schottky_mp, 0.25)) if value != default)
+            ("Tunnel.mn", self.schottky_mn, 0.19), ("Tunnel.mp", self.schottky_mp, 0.16)) if value != default)
 
     def check(self):
         for value in (self.schottky_mn, self.schottky_mp):
@@ -179,7 +193,7 @@ def contact_mesh(triangles, regions, contacts, conductors=CONDUCTORS):
         raise ValueError("Contact names must be unique Genius labels, without spaces.")
     edges, numbers, owners = build_edges(triangles)
     by_number = {numbers[edge]: edge for edge in edges}
-    links = {index: set() for index, region in regions.items() if region.mat_id in conductors}
+    links = {index: set() for index in conductor_regions(triangles, regions, conductors)}
     for shared in owners.values():
         conductive = shared & links.keys()
         for index in conductive:

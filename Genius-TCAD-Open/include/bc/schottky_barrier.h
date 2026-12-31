@@ -26,13 +26,15 @@
 /*  c_im/x, written as the lowering D of the thermionic barrier phi that passes */
 /*  the same small-signal current: exp(D/kT) = Int G f dE / Int_phi f dE,       */
 /*  G = 1 above the barrier top.  The image term is smoothly screened as the    */
-/*  depletion width shrinks toward flat-band so D < V_bend and dD/dV_bend < 1.  */
+/*  depletion width shrinks toward flat-band: D stays within 2 mV of V_bend at   */
+/*  small bending (slope up to 1.05), and the shift the solver sees, taken from  */
+/*  the solved field, keeps a slope below 1 (0.95 at 1e20 cm^-3).               */
 /*  A barrier lowered this way also lowers the depletion field the solver sees; */
 /*  the field of the full barrier is recovered from the bending it stands for.  */
 /*  Masses: electrons 0.19 (Si transverse mass / complex band structure of      */
-/*  Si [111] at CoSi2/Si, arXiv:2403.13986); holes 0.16 (Si light-hole mass,    */
-/*  matching NiSi/p+ Si of Stavitski et al., IEEE EDL 29, 378 (2008) with the   */
-/*  exact image-rounded WKB barrier without fitting).                           */
+/*  Si [111] at CoSi2/Si, arXiv:2403.13986); holes 0.16 (Si light-hole mass;    */
+/*  chosen over 0.49 and 0.25 because it matches NiSi/p+ Si of Stavitski et     */
+/*  al., IEEE EDL 29, 378 (2008), so that data set is no blind test of it).     */
 /********************************************************************************/
 #ifndef __schottky_barrier_h__
 #define __schottky_barrier_h__
@@ -57,7 +59,12 @@ namespace SchottkyBarrier
   {
     bool        tunneling;
     PetscScalar mn, mp;       // tunnelling masses / m0
-    Options(bool t=true, PetscScalar n=0.19, PetscScalar p=0.16) : tunneling(t), mn(n), mp(p) {}
+    short int boundary;       // id of the contact or interface
+    Options(bool t=true, PetscScalar n=0.19, PetscScalar p=0.16, short int id=-1) : tunneling(t), mn(n), mp(p), boundary(id) {}
+
+    /// contact area of a node.  Not outside_boundary_surface_area(): at the end of a contact that includes the
+    /// side wall of the metal, which made the field too low there and the current too large (2026-12-30).
+    PetscScalar area(const FVM_Node * node) const { return node->boundary_face_area(boundary); }
   };
 
   /// WKB exponent of the image-rounded parabolic barrier b - E x + a x^2 - c_im/x (V, cm), mass m/m0
@@ -126,7 +133,7 @@ namespace SchottkyBarrier
     const double a  = 0.5*q_eps*std::max(N, 1e10);
     const double Vbend = Q/(4*a);
     // Classical sqrt(q E/(4 pi eps)) smoothed linearly below 100 V/cm, and screened as the depletion
-    // width shrinks toward flat-band (im <= 0.65 V_bend, guaranteeing 27 a^2 c_im < 0.18 E^3 and dD/dV < 1).
+    // width shrinks toward flat-band (im <= 0.65 V_bend, so 27 a^2 c_im < 0.18 E^3: the barrier keeps its maximum).
     const double im0 = std::sqrt(4*c_im0)*Q/std::pow(Q*Q + 1e8, 0.375);
     double c_im = c_im0*std::pow(Q, 1.5)/std::pow(Q*Q + 1e8, 0.75);
     if( Vbend > 1e-12 )
@@ -309,9 +316,12 @@ namespace SchottkyBarrier
   /// contact's control volume, with carriers in equilibrium with the metal at phi_v = V - Ve.
   /// Exact (vol/S) on a resolved mesh, smoothly bounded by the 1D depletion/Debye screening depth
   /// so coarse or wedge-shaped Voronoi cells (vol/S >> W_dep) cannot invent unphysical fields.
+  /// The depth is that of the bending still left at the surface, phi_maj - Vn - |D|: shift() adds the
+  /// part of D again.  With the full barrier here (until 2026-12-30) D counted twice, and a contact on
+  /// 10-20 nm rows at 1e19 cm^-3 carried 30 times too much current.
   inline PetscScalar cv_charge_field(const SemiconductorSimulationRegion * region, const FVM_NodeData * data,
                                      PetscScalar phi_v, PetscScalar n, PetscScalar p, PetscScalar T,
-                                     PetscScalar d_cv, PetscScalar phi_maj)
+                                     PetscScalar d_cv, PetscScalar phi_maj, PetscScalar WF)
   {
     using namespace PhysicalUnit;
     const PetscScalar big = 1e3*std::pow(cm, -3)*1e20;
@@ -320,7 +330,10 @@ namespace SchottkyBarrier
     const PetscScalar N   = std::max(std::fabs(data->Net_doping()), 1e10*std::pow(cm, -3));
     const PetscScalar cs  = ns + ps;
     const PetscScalar eps = data->eps();
-    const PetscScalar d_phys = std::sqrt(2.0*eps/e*(std::max(phi_maj, PetscScalar(0.0))*N/((N+cs)*(N+cs)) + (kb*T/e)/(N+cs)));
+    const bool donor = data->Net_doping() >= 0.0;
+    const PetscScalar Nb   = donor ? region->material()->band->Nc(T) : region->material()->band->Nv(T);
+    const PetscScalar bend = phi_maj + kb*T/e*std::log(N/Nb) - (donor ? 1.0 : -1.0)*(phi_v + WF);
+    const PetscScalar d_phys = std::sqrt(2.0*eps/e*(std::max(bend, PetscScalar(0.0))*N/((N+cs)*(N+cs)) + (kb*T/e)/(N+cs)));
     const PetscScalar r   = d_cv/d_phys, r2 = r*r;
     const PetscScalar d_eff = r > 1e6 ? d_phys : d_cv/std::pow(1.0 + r2*r2, 0.25);
     return e*(data->Net_doping() + ps - ns)*d_eff/eps;
@@ -339,7 +352,7 @@ namespace SchottkyBarrier
     s.D = s.dV = s.dVe = s.dT = s.dv = 0;
 
     const FVM_NodeData * data = node->node_data();
-    const PetscScalar eps = data->eps(), S = node->outside_boundary_surface_area(), vol = node->volume();
+    const PetscScalar eps = data->eps(), S = o.area(node), vol = node->volume();
     if( S <= 0 ) return s;
 
     const PetscScalar chi = data->affinity()/e;
@@ -365,7 +378,7 @@ namespace SchottkyBarrier
       if( jacobian ) s.dVnb.push_back( std::make_pair(nb, g/S) );
     }
 
-    const PetscScalar q_field = cv_charge_field(region, data, V - Ve, n, p, T, d_cv, phi_maj);
+    const PetscScalar q_field = cv_charge_field(region, data, V - Ve, n, p, T, d_cv, phi_maj, WF);
     const double en = (q_field + lap_flux/S)/uE, vd = (V + WF - Ve)/PhysicalUnit::V;
     const double t = T/K, er = eps/eps0;
 
@@ -378,8 +391,8 @@ namespace SchottkyBarrier
     const double dv = (shift(en, vd+hv, dop, phin, phip, t, er, o) - shift(en, vd-hv, dop, phin, phip, t, er, o))/(2*hv);
     s.dT  = (shift(en, vd, dop, phin, phip, t+0.01, er, o) - shift(en, vd, dop, phin, phip, t-0.01, er, o))/0.02*PhysicalUnit::V/K;
     const PetscScalar h = 1e-5*PhysicalUnit::V;
-    const PetscScalar dq_dV = (cv_charge_field(region, data, V-Ve+h, n, p, T, d_cv, phi_maj)
-                             - cv_charge_field(region, data, V-Ve-h, n, p, T, d_cv, phi_maj))/(2*h);
+    const PetscScalar dq_dV = (cv_charge_field(region, data, V-Ve+h, n, p, T, d_cv, phi_maj, WF)
+                             - cv_charge_field(region, data, V-Ve-h, n, p, T, d_cv, phi_maj, WF))/(2*h);
     s.dv  = dv + de*dq_dV;
     s.dV  = -de*laplace/S + s.dv;
     s.dVe = -s.dv;

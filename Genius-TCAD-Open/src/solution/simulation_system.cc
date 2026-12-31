@@ -800,6 +800,14 @@ void SimulationSystem::build_region_fvm_mesh()
         const Node * node = fvm_side->get_node(v);
         if( !node->on_local() ) continue;
 
+        // the same area by boundary id, for the node of the element's region
+        {
+          std::pair<Iter, Iter> own = _node_to_fvm_node_map.equal_range( node );
+          for( ; own.first != own.second; ++own.first )
+            if( (*own.first).second->on_local() && (*own.first).second->subdomain_id() == elem->subdomain_id() )
+              (*own.first).second->add_boundary_face_area( bds[nbd], fvm_side->partial_volume_truncated(v) );
+        }
+
         // if we can find this node exists in bd_area_map
         if ( bd_area_map.find(node) != bd_area_map.end() )
         {

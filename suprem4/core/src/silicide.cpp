@@ -17,6 +17,15 @@ namespace { constexpr double kB = 8.617333e-5; constexpr int kSteps = 400; }
 bool silicide_reaction(int stage, int metal, SilicideReaction &r)
 {
     r = SilicideReaction();
+    if (stage == 1 && metal == TI) {
+        // TSUPREM-4 (Taurus Z-2007.03, pp. 3-109 to 3-114): silicon diffuses through TiSi2, D = 2.0 exp(-1.86/kT)
+        // cm^2/s (from Hung et al., J. Appl. Phys. 54, 5076 (1983)), between Ceq = 1e20 cm^-3 at the silicon and 0
+        // at the titanium.  Flux F = Ceq / (1/k_si + x/D + 1/k_ti), dx/dt = F / (2 N), N = 2.34e22 cm^-3 (4.043
+        // g/cm^3, 104.038 g/mol).  So x^2 grows with K = Ceq D / N, and 2 D (1/k_si + 1/k_ti) x is added.
+        constexpr double Ceq = 1e20, N = 4.043 / 104.038 * 6.02214e23, D0 = 2.0;
+        r = {TI, TISI2, 2.27, 2.43, D0 * Ceq / N, 1.86, 0, 0, "Ti", "TiSi2", 1e-3, 104.0, 1.0, N / Ceq};
+        return true;
+    }
     if (stage == 1 && metal == CO) {
         // Activation energy 1.9 eV: Lau, Mayer & Tu, J. Appl. Phys. 49, 4005 (1978).  No prefactor was found
         // in the literature: 1.0 cm^2/s is an estimate that meets the two lower limits known, 25 nm Co fully
@@ -52,6 +61,21 @@ double parabolic_growth(double x0, double x_max, const SilicideReaction &r, doub
     if (x0 >= x_max) { f_end = f0; return x_max; }
     double x2 = x0 * x0;
     const double dt = time_s * (1 - f0) / kSteps;
+    if (r.supply > 0) {
+        double x = x0;
+        for (int i = 0; i < kSteps; ++i) {
+            const double f = f0 + (1 - f0) * (i + 0.5) / kSteps, T = 273.15 + t0_C + (t1_C - t0_C) * f;
+            const double K = r.K0 * std::exp(-r.Ea / (kB * T));
+            const double b = K * r.supply * (1 / r.k_si + 1 / (r.k0 * std::exp(-r.Ek / (kB * T))));    // half the linear term
+            const double y = -b + std::sqrt((x + b) * (x + b) + K * dt);
+            if (y >= x_max) {
+                f_end = f0 + (1 - f0) * (i + (x_max - x) * (x_max + x + 2 * b) / (K * dt)) / kSteps;
+                return x_max;
+            }
+            x = y;
+        }
+        return x;
+    }
     for (int i = 0; i < kSteps; ++i) {
         const double f = f0 + (1 - f0) * (i + 0.5) / kSteps, T = 273.15 + t0_C + (t1_C - t0_C) * f;
         const double add = r.K0 * std::exp(-r.Ea / (kB * T)) * dt;

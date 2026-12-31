@@ -686,7 +686,7 @@ int geometry_core_isotropic_etch(int mater, double thick_cm)
 /* Silicide formation (core capi.cpp, silicide.cpp): Ti -> TiSi2, Co -> CoSi -> CoSi2, Ni -> NiSi -> NiSi2.
  * Remaining unreacted metal (um) per metal: set by deposit, consumed by growth, 0 after etch <metal> all;
  * -1 = unset since startup (e.g. .str restart), the core then estimates it from the mesh.
- * Per silicide of Co and Ni (2026-12-30): what has reacted but is too thin to be in the mesh yet, and the
+ * Per silicide (2026-12-30): what has reacted but is too thin to be in the mesh yet, and the
  * used-up fraction of the nucleation time.  They are not stored in a .str file. */
 struct suprem_silicide_step {		/* same as in core/src/capi.cpp */
     int stage, metal;
@@ -704,8 +704,6 @@ struct suprem_silicide_step {		/* same as in core/src/capi.cpp */
 };
 extern int suprem_core_silicide_init_mat(const char *in_path, const char *out_path, int metal_mat, const double keep[4],
                                          double push_um, char *msg, int msglen) __attribute__((weak));
-extern int suprem_core_silicide(const char *in_path, const char *out_path, double t0_C, double t1_C, double time_s,
-                                double ti_left_um, double *ti_reacted_um, char *msg, int msglen) __attribute__((weak));
 extern int suprem_core_silicide_react(const char *in_path, const char *out_path, struct suprem_silicide_step *s, char *msg, int msglen) __attribute__((weak));
 extern int suprem_core_silicide_measure(const char *in_path, int stage, int metal, double out[4]) __attribute__((weak));
 
@@ -743,10 +741,10 @@ void geometry_core_silicide_metal(int metal_mat, double thick_um)
 /* a new precursor film of thick_um, of which seed_um is already in the 2 nm seed silicide */
 void geometry_core_silicide_deposit(int metal_mat, double thick_um, double seed_um)
 {
-    int first = metal_mat == Co ? CoSi : metal_mat == NiMat ? NiSi : -1, last = metal_mat == Co ? CoSi2 : NiSi2;
+    int first = metal_mat == Ti ? TiSi2 : metal_mat == Co ? CoSi : NiSi, last = metal_mat == Co ? CoSi2 : NiSi2;
     geometry_core_silicide_metal(metal_mat, thick_um - seed_um);
-    if (first < 0) return;
     silicide_si_um[first] = silicide_top_um[first] = silicide_grow_um[first] = 0;
+    if (metal_mat == Ti) return;	/* one silicide only */
     silicide_si_um[last] = silicide_top_um[last] = silicide_grow_um[last] = silicide_incub[last] = 0;
     /* up to 4.8 nm of nickel on silicon forms NiSi2 directly, from 300-400 C (critical thickness and
      * temperatures: OSTI 1499543; NiSi2 found at 500 C from 3 nm Ni: Tamura 2013) */
@@ -777,7 +775,13 @@ static void silicide_clean_up(void)
     { extern int geometry_core_after_geometry(const char *); geometry_core_after_geometry("silicide"); }
 }
 
-/* mark Si/Poly regions that actually share a point with a Co or Ni silicide so cleanup
+/* the silicides whose dose the clean-up keeps */
+static int is_silicide(int m)
+{
+    return m == TiSi2 || m == CoSi || m == CoSi2 || m == NiSi || m == NiSi2;
+}
+
+/* mark Si/Poly regions that actually share a point with a silicide so cleanup
  * rescaling never perturbs oxide-isolated regions (e.g., an unsilicided poly gate). */
 static void silicide_touching_regs(int *touch, int maxr)
 {
@@ -786,8 +790,7 @@ static void silicide_touching_regs(int *touch, int maxr)
     memset(touch, 0, sizeof(int) * (size_t)maxr);
     if (!pt_sil) return;
     for (n = 0; n < nn; n++) {
-        int m = mat_nd(n);
-        if (m == CoSi || m == CoSi2 || m == NiSi || m == NiSi2) pt_sil[nd[n]->pt] = 1;
+        if (is_silicide(mat_nd(n))) pt_sil[nd[n]->pt] = 1;
     }
     for (e = 0; e < ne; e++) {
         int r = tri[e]->regnum, mat = mat_reg(r);
@@ -797,15 +800,14 @@ static void silicide_touching_regs(int *touch, int maxr)
     free(pt_sil);
 }
 
-/* sum of concentration x area over silicide-touching silicon/poly and the silicides of cobalt and nickel,
- * and over those silicides alone */
+/* sum of concentration x area over silicide-touching silicon/poly and the silicides, and over the silicides alone */
 static void silicide_dose(int slot, const int *touch, double *all, double *sil)
 {
     int e, k;
     *all = *sil = 0;
     for (e = 0; e < ne; e++) {
         int r = tri[e]->regnum, mat = mat_reg(r);
-        int is_sil = mat == CoSi || mat == CoSi2 || mat == NiSi || mat == NiSi2;
+        int is_sil = is_silicide(mat);
         double x[3], y[3], c = 0, a;
         if (!is_sil && !((mat == Si || mat == Poly) && touch && touch[r])) continue;
         for (k = 0; k < 3; k++) {
@@ -819,7 +821,7 @@ static void silicide_dose(int slot, const int *touch, double *all, double *sil)
     }
 }
 
-/* cobalt and nickel: the geometry pass moves the surfaces of thin layers, which changed the dose by 1-3 %;
+/* the geometry pass moves the surfaces of thin layers, which changed the dose by 1-3 %;
  * the difference is put back into the silicides, or over the touching stack where it is too large for a thin
  * silicide (2026-12-30) */
 static void silicide_clean_up_conserving(void)
@@ -855,7 +857,7 @@ static void silicide_clean_up_conserving(void)
             if (whole && (scale < 0.9 || scale > 1.1)) continue;
             for (n = 0; n < nn; n++) {
                 int mat = mat_nd(n);
-                if (mat == CoSi || mat == CoSi2 || mat == NiSi || mat == NiSi2 ||
+                if (is_silicide(mat) ||
                     (whole && (mat == Si || mat == Poly) && (!nd_touch || nd_touch[n])))
                     sol_nd(n, slot) *= scale;
             }
@@ -902,30 +904,7 @@ int geometry_core_silicide_init_mat(int metal_mat)
     fprintf(stderr, "[geometry-core] %s\n", msg);
     if (rc <= 0) return rc;
     silicide_load(out);
-    if (metal_mat == Ti) silicide_clean_up();
-    else silicide_clean_up_conserving();
-    return 1;
-}
-
-/* Ti -> TiSi2 */
-static int silicide_titanium(double t0_C, double t1_C, double time_s)
-{
-    char in[1024], out[1024], msg[4096];
-    double used = 0;
-    int rc;
-    if (!geometry_core_on() || mode != TWOD || nn == 0 || !suprem_core_silicide) return -1;
-    if (silicide_paths(in, out, (int)sizeof in) < 0) return -1;
-    msg[0] = 0;
-    rc = suprem_core_silicide(in, out, t0_C, t1_C, time_s, silicide_metal_left_um[Ti], &used, msg, (int)sizeof msg);
-    unlink(in);
-    fprintf(stderr, "[geometry-core] %s\n", msg);
-    if (rc <= 0) return rc;
-    if (silicide_metal_left_um[Ti] > 0) {
-        silicide_metal_left_um[Ti] -= used;
-        if (silicide_metal_left_um[Ti] < 0) silicide_metal_left_um[Ti] = 0;
-    }
-    silicide_load(out);
-    silicide_clean_up();
+    silicide_clean_up_conserving();
     return 1;
 }
 
@@ -947,11 +926,12 @@ static int has_amorphous_si(void)
     return 0;
 }
 
-/* One reaction of cobalt or nickel, from the fraction f0 of the anneal on.  Returns the fraction at which
+/* One reaction of titanium, cobalt or nickel, from the fraction f0 of the anneal on.  Returns the fraction at which
  * the metal ran out (stage 1; 1 = it did not). */
 static double silicide_react(int stage, int metal, double t0_C, double t1_C, double time_s, double f0)
 {
-    const int first = metal == Co ? CoSi : NiSi, last = metal == Co ? CoSi2 : NiSi2, to = stage == 1 ? first : last;
+    const int first = metal == Ti ? TiSi2 : metal == Co ? CoSi : NiSi, last = metal == Co ? CoSi2 : NiSi2;
+    const int to = stage == 1 ? first : last;
     struct suprem_silicide_step s;
     char in[1024], out[1024], msg[4096];
     double was[4], is[4], used;
@@ -1003,21 +983,17 @@ static double silicide_react(int stage, int metal, double t0_C, double t1_C, dou
 /* at an anneal (time in s, temperatures in C): grow TiSi2, CoSi, CoSi2, NiSi and NiSi2 */
 void geometry_core_silicide(double t0_C, double t1_C, double time_s)
 {
-    static const int metals[2] = { Co, NiMat };
+    static const int metals[3] = { Ti, Co, NiMat };
     int k;
     silicide_budget_init();
-    if (has_material(Ti)) {
-        /* run if deposit set a positive budget, or after .str restart (-1) when seed silicide exists */
-        if (silicide_metal_left_um[Ti] > 0 || (silicide_metal_left_um[Ti] < 0 && has_material(TiSi2)))
-            silicide_titanium(t0_C, t1_C, time_s);
-    } else if (silicide_metal_left_um[Ti] > 0) silicide_metal_left_um[Ti] = 0.0;
     if (time_s <= 0 || (t0_C < 200 && t1_C < 200)) return;
-    for (k = 0; k < 2; k++) {
-        const int m = metals[k], first = m == Co ? CoSi : NiSi;
+    for (k = 0; k < 3; k++) {
+        const int m = metals[k], first = m == Ti ? TiSi2 : m == Co ? CoSi : NiSi;
         double f = 0;
         if (!has_material(m)) silicide_metal_left_um[m] = 0.0;
         else if (silicide_metal_left_um[m] > 0 || (silicide_metal_left_um[m] < 0 && has_material(first)))
             f = silicide_react(1, m, t0_C, t1_C, time_s, 0.0);
+        if (m == Ti) continue;		/* forms the disilicide at once */
         /* the disilicide forms once the metal is used up or stripped */
         if (silicide_metal_left_um[m] == 0 && f < 1 && has_material(first))
             silicide_react(2, m, t0_C, t1_C, time_s, f);

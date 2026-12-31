@@ -42,7 +42,7 @@ using PhysicalUnit::e;
 
 void IF_Metal_SchottkyBC::DDMAC_Fill_Matrix_Vector( Mat A, Vec b, const Mat J, const PetscScalar omega, InsertMode & add_value_flag )
 {
-  const SchottkyBarrier::Options tunnel(this->flag("tunneling"), this->scalar("tunnel.mn"), this->scalar("tunnel.mp"));
+  const SchottkyBarrier::Options tunnel(this->flag("tunneling"), this->scalar("tunnel.mn"), this->scalar("tunnel.mp"), this->boundary_id());
   std::complex <PetscScalar> j(0.0, 1.0);
   const SimulationRegion * _r1 = bc_regions().first;
   const SimulationRegion * _r2 = bc_regions().second;
@@ -156,7 +156,7 @@ void IF_Metal_SchottkyBC::DDMAC_Fill_Matrix_Vector( Mat A, Vec b, const Mat J, c
                                                                  AutoDScalar(T).getValue(), V_metal.getValue(), NULL, true, 0);
     const AutoDScalar deltaVB = SchottkyBarrier::shift_ad(barrier, V, n, p, T, V_metal);
     //Schottky current
-    PetscScalar S  = semiconductor_node->outside_boundary_surface_area();
+    PetscScalar S  = tunnel.area(semiconductor_node);
     AutoDScalar Fn = SchottkyBarrier::Jn<AutoDScalar>(semiconductor_region, semiconductor_node_data, resistance_node_data->affinity()/e, deltaVB, n, p, AutoDScalar(T)) * S;
     AutoDScalar Fp = SchottkyBarrier::Jp<AutoDScalar>(semiconductor_region, semiconductor_node_data, resistance_node_data->affinity()/e, deltaVB, n, p, AutoDScalar(T)) * S;
 

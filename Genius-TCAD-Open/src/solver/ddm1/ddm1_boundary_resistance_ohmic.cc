@@ -516,8 +516,12 @@ void IF_Metal_OhmicBC::_DDM1_Function_Infinite_Recombination ( PetscScalar * x, 
     //governing equation for Ohmic contact boundary
     if(semiconductor_region->get_advanced_model()->Fermi) //Fermi
     {
-      PetscScalar Ec =  -(e*V_semiconductor + semiconductor_node_data->affinity());
-      PetscScalar Ev =  -(e*V_semiconductor + semiconductor_node_data->affinity()+ Eg);
+      // band edges with the band-gap narrowing, like the plain ohmic contact.  Without it (until 2026-12-30) the
+      // potential of 1e20 cm^-3 silicon under a resistive silicide was 50 mV off
+      const PetscScalar dEc = semiconductor_region->material()->band->EgNarrowToEc ( p, n, T );
+      PetscScalar Ec =  -(e*V_semiconductor + semiconductor_node_data->affinity() + dEc);
+      const PetscScalar dEv = semiconductor_region->material()->band->EgNarrowToEv ( p, n, T );
+      PetscScalar Ev =  -(e*V_semiconductor + semiconductor_node_data->affinity() + Eg - dEv);
 
       // the quasi-fermi potential equals to electrode Vapp
       PetscScalar phin = V_resistance - dV + resistance_node_data->affinity()/e;
@@ -1021,8 +1025,12 @@ void IF_Metal_OhmicBC::_DDM1_Jacobian_Infinite_Recombination ( PetscScalar * x, 
     //governing equation for Ohmic contact boundary
     if(semiconductor_region->get_advanced_model()->Fermi) //Fermi
     {
-      AsmtDScalar Ec =  -(e*V_semiconductor + semiconductor_node_data->affinity());
-      AsmtDScalar Ev =  -(e*V_semiconductor + semiconductor_node_data->affinity() + Eg);
+      // band edges with the band-gap narrowing, like the plain ohmic contact.  Without it (until 2026-12-30) the
+      // potential of 1e20 cm^-3 silicon under a resistive silicide was 50 mV off
+      const PetscScalar dEc = semiconductor_region->material()->band->EgNarrowToEc ( p.getValue(), n.getValue(), T );
+      AsmtDScalar Ec =  -(e*V_semiconductor + semiconductor_node_data->affinity() + dEc);
+      const PetscScalar dEv = semiconductor_region->material()->band->EgNarrowToEv ( p.getValue(), n.getValue(), T );
+      AsmtDScalar Ev =  -(e*V_semiconductor + semiconductor_node_data->affinity() + Eg - dEv);
 
       // the quasi-fermi potential equals to electrode Vapp
       AsmtDScalar phin = V_resistance - dV + resistance_node_data->affinity()/e;

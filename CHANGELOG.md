@@ -4,13 +4,16 @@ All notable changes in Bird's Beak TCAD (Open TCAD up to v0.46) relative to upst
 
 ## [Unreleased]
 
-CoSi, CoSi2, NiSi and NiSi2 tested against published measurements and corrected. Both SUPREM-IV and Genius changed, so updating needs the full `./install.sh`. Report: `suprem4/doc/silicide_literature_validation_20261230.md`.
+TiSi2, CoSi, CoSi2, NiSi and NiSi2 tested against published measurements and corrected. Both SUPREM-IV and Genius changed, so updating needs the full `./install.sh`. Report: `suprem4/doc/silicide_literature_validation_20261230.md`.
 
 - **Schottky contacts in Genius:** tunnelling through the barrier (on by default; `physics schottky_tunneling=off`), so that one contact card covers diodes as well as silicide on source and drain doping. Corrected: current at 0 V on p-type silicon, drift at high doping (band-gap narrowing and Fermi statistics in the emission terms), the abort with `silicide_resistive=on`, `ACSWEEP`, and solves on source/drain doping that did not converge.
 - **Silicide resistivity rises with temperature** in resistive silicide regions.
 - **Cobalt forms CoSi first, then CoSi2** (new material `cosi`), so the usual two-step anneal with a strip in between gives the full CoSi2 thickness. NiSi growth is about 17 times as fast as before, CoSi2 and NiSi2 need time to nucleate, nickel films up to 4.8 nm form NiSi2 directly, and splitting an anneal into several cards changes the thickness by 6 % at most (before: down to 40 % of it).
 - **Dopants:** boron and arsenic diffuse in CoSi2 at the published rates and cross the silicide interface; dopants are pushed ahead of a growing Co or Ni silicide, and their dose is conserved.
-- TiSi2 is unchanged.
+- **TiSi2:** an anneal split into short steps no longer loses growth, a restart in mid-anneal no longer makes more silicide than the titanium allows, and dopants cross the interface to silicon (the transport coefficient was 1.7 million times too low). In Genius, TiSi2 has its own work function (4.77 eV), resistivity (16 µΩ·cm in place of 37) and temperature coefficient; as a resistive contact it did not converge. The growth step of the CMOS161 and CMOS180 decks gives the same silicide as before.
+- **Contact current and mesh:** the current of a Schottky contact on heavily doped silicon depended on the mesh (up to 30 times too high on 16 nm rows, too low at the ends of narrow contacts).
+- **`silicide_resistive=on`:** the export stopped at a silicided poly gate, and with ohmic contacts and `fermi=on` the threshold voltage was up to 50 mV off.
+- **Cool-downs with CoSi2** through 700 °C no longer lose active doping.
 
 ## [0.5.1] — 2026-12-30
 

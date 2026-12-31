@@ -119,6 +119,11 @@ Comparison of the models with these sources: `doc/silicide_literature_validation
 
 | Reference | Used for | Where |
 |---|---|---|
+| L. S. Hung et al., J. Appl. Phys. 54, 5076 (1983), [PDF](https://authors.library.caltech.edu/records/jkzvk-e8h39/files/HUNjap83.pdf) | TiSi2 growth on amorphous silicon, source of TSUPREM-4's diffusivity | validation |
+| N. M. Ravindra et al., Phys. Status Solidi A 140, 283 (1993), [PDF](https://web.njit.edu/~sirenko/PapersNJIT/PSS_283.pdf) | TiSi2 thickness per titanium thickness | validation |
+| M. O. Aboelfotoh, K. N. Tu, Phys. Rev. B 34, 2311 (1986), [abstract](https://journals.aps.org/prb/abstract/10.1103/PhysRevB.34.2311) | Barrier of TiSi2 on n-type silicon (0.6 eV, as quoted in Electronics 14, 762) | `Genius-TCAD-Open/src/material/TiSi2/` |
+| Y. Taur et al., IEEE Trans. Electron Devices (1987), [doi](https://doi.org/10.1109/t-ed.1987.22965) (abstract); CBKR study, Electronics 14, 762 (2025), [doi](https://doi.org/10.3390/electronics14040762) | Contact resistivity of TiSi2 on n- and p-type silicon | validation |
+| [arXiv:2012.13679](https://arxiv.org/pdf/2012.13679), Fig. S4A | Resistivity of C54 TiSi2 against temperature | `Genius-TCAD-Open/src/material/TiSi2/` |
 | C. M. Comrie et al., J. Appl. Phys. 113, 234902 (2013), [doi](https://doi.org/10.1063/1.4811352) | CoSi2 growth on a 2 °C/min ramp; the nucleation delay of CoSi2 is fitted to its onset | `core/src/silicide.cpp` |
 | J. Demeulemeester et al., J. Appl. Phys. 113, 163504 (2013), [doi](https://doi.org/10.1063/1.4802738) | NiSi growth on a 2 °C/min ramp; the NiSi prefactor is fitted to it | `core/src/silicide.cpp` |
 | F. d'Heurle et al., J. Appl. Phys. 55, 4208 (1984), [doi](https://doi.org/10.1063/1.333021) (abstract) | Activation energy of NiSi growth | `core/src/silicide.cpp` |
@@ -127,7 +132,7 @@ Comparison of the models with these sources: `doc/silicide_literature_validation
 | Pisch, MRS Proc. 402, 51 (1995) (abstract) | Arsenic diffusivity in CoSi2 | `data/modelrc` |
 | Hoummada (2006), as shown in [SISPAD 2013, P14](https://in4.iue.tuwien.ac.at/pdfs/sispad2013/P14.pdf) | Arsenic pushed ahead of NiSi (SIMS); segregation and range fitted to it | `data/modelrc`, `src/oxide/geometry_core.c` |
 | Berkeley ERL-96-36 (1996), [PDF](https://www2.eecs.berkeley.edu/Pubs/TechRpts/1996/ERL-96-36.pdf) | Boron out-diffusion from CoSi2; CoSi2 thickness | validation |
-| N. Stavitski et al., IEEE Electron Device Lett. 29, 378 (2008), [PDF](https://ris.utwente.nl/ws/files/6873332/stavitski_edl.pdf) | Contact resistivity of NiSi on n- and p-type silicon (validated against exact image-rounded WKB with Si $m_t=0.19$, $m_{lh}=0.16$) | `Genius-TCAD-Open/include/bc/schottky_barrier.h` |
+| N. Stavitski et al., IEEE Electron Device Lett. 29, 378 (2008), [PDF](https://ris.utwente.nl/ws/files/6873332/stavitski_edl.pdf) | Contact resistivity of NiSi on n- and p-type silicon (WKB with $m_t=0.19$ and $m_{lh}=0.16$; the hole mass was chosen with these data) | `Genius-TCAD-Open/include/bc/schottky_barrier.h` |
 | Spraggs, thesis, University of Surrey (1993), [PDF](https://openresearch.surrey.ac.uk/view/delivery/44SUR_INST/12139360180002346/13140286530002346) | CoSi2/n-Si diode: I-V, temperature dependence, C-V | validation |
 | R. J. Hauenstein et al., J. Vac. Sci. Technol. A 4, 860 (1986), [PDF](https://authors.library.caltech.edu/records/12193/files/HAUjvsta86.pdf) | NiSi2/n-Si(111) diodes, type A and type B | validation |
 | J. C. Hensel et al., Appl. Phys. Lett. 44, 913 (1984) | Resistivity of CoSi2 and NiSi2 against temperature | `Genius-TCAD-Open/src/material/` |

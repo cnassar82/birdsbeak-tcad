@@ -150,7 +150,7 @@ void SchottkyContactBC::Poissin_Function(PetscScalar * x, Vec f, InsertMode &add
   }
 
   const PetscScalar Work_Function = this->scalar("workfunction");
-  const SchottkyBarrier::Options tunnel(this->flag("tunneling"), this->scalar("tunnel.mn"), this->scalar("tunnel.mp"));
+  const SchottkyBarrier::Options tunnel(this->flag("tunneling"), this->scalar("tunnel.mn"), this->scalar("tunnel.mp"), this->boundary_id());
 
   BoundaryCondition::const_node_iterator node_it = nodes_begin();
   BoundaryCondition::const_node_iterator end_it = nodes_end();
@@ -306,7 +306,7 @@ void SchottkyContactBC::Poissin_Jacobian(PetscScalar * x, SparseMatrix<PetscScal
 
 
   const PetscScalar Work_Function = this->scalar("workfunction");
-  const SchottkyBarrier::Options tunnel(this->flag("tunneling"), this->scalar("tunnel.mn"), this->scalar("tunnel.mp"));
+  const SchottkyBarrier::Options tunnel(this->flag("tunneling"), this->scalar("tunnel.mn"), this->scalar("tunnel.mp"), this->boundary_id());
 
   BoundaryCondition::const_node_iterator node_it = nodes_begin();
   BoundaryCondition::const_node_iterator end_it = nodes_end();

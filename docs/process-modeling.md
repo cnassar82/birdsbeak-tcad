@@ -150,7 +150,7 @@ An anneal gives the same silicide in one step as in many short ones. Layers belo
 
 The implant tables have no ranges for silicides. Implant through a silicide with `montecarlo`.
 
-TiSi₂ keeps its earlier model (TSUPREM-4's rates, all dopant stays where it was during growth), because the example flows are calibrated with it. How the cobalt and nickel models compare with published measurements is described in `suprem4/doc/silicide_literature_validation_20261230.md`.
+TiSi₂ keeps TSUPREM-4's growth rates, with which the example flows are calibrated, and does not push dopants ahead of it: all dopant stays where it was during growth. In anneals above 700 °C dopants cross its interface. The phase change from C49 to C54 is not modelled. How the models compare with published measurements is described in `suprem4/doc/silicide_literature_validation_20261230.md`.
 
 ## Point Defects, TED, Activation, and Interface Trapping
 

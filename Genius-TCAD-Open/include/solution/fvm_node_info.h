@@ -153,6 +153,12 @@ public:
    */
   void set_ghost_node_area(unsigned int sub_id, Real area);
 
+  /**
+   * add the area of a face of this node's region that lies on the boundary or interface boundary_id
+   */
+  void add_boundary_face_area(short int boundary_id, Real area)
+  { _boundary_face_area[boundary_id] += area; }
+
 
   /**
    * get neighbor related control volume surface area
@@ -234,6 +240,17 @@ public:
    \endverbatim
    */
   Real outside_boundary_surface_area() const;
+
+  /**
+   * @return the area of the node's faces on the boundary or interface boundary_id alone.
+   * At the end of a contact outside_boundary_surface_area() also has the other faces there, of
+   * the neighbour regions too (for a silicide contact: the silicide's side wall)
+   */
+  Real boundary_face_area(short int boundary_id) const
+  {
+    std::map<short int, Real>::const_iterator it = _boundary_face_area.find(boundary_id);
+    return it == _boundary_face_area.end() ? 0.0 : it->second;
+  }
 
 
   /**
@@ -543,6 +560,11 @@ private:
    * the NULL ghost node means this node on the boundary
    */
   std::map< FVM_Node *, std::pair<unsigned int, Real> > * _ghost_nodes ;
+
+  /**
+   * area of the faces of this node's region per boundary/interface id
+   */
+  std::map<short int, Real> _boundary_face_area;
 
   /**
    * when the CV lies on region boundary, this is the vector norm to region boundary

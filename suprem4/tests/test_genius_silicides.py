@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""End-to-end Genius and Wafer Fab verification for CoSi2, NiSi, NiSi2, resistive silicides, and SchottkyContact."""
+"""End-to-end Genius and Wafer Fab verification for TiSi2, CoSi2, NiSi, NiSi2, resistive silicides, and SchottkyContact."""
 
 from __future__ import annotations
 
+import math
 import os
 import re
 import subprocess
@@ -141,7 +142,7 @@ def test_resistive_silicide_bars_genius():
     """Silicide bars with ResistiveMetal=true: resistivity at 300 K and, with the temperature coefficient, at 400 K."""
     results = {}
     for mat_name, mat_id, expected_rho, tcr in (("cosi2", 13, 15.0, 3.7e-3), ("nisi", 15, 15.0, 2.2e-3), ("nisi2", 16, 45.0, 1.3e-3),
-                                                ("cosi", 17, 142.0, 0.0)):
+                                                ("cosi", 17, 142.0, 0.0), ("tisi2", 10, 16.0, 3.8e-3)):
         with tempfile.TemporaryDirectory() as td:
             work = Path(td)
             # 10 um long, 0.05 um thick silicide bar on oxide with left/right Al pads
@@ -180,7 +181,7 @@ quit
             deck, tif = contact_export.export_device(work, work / "bar.str", nodes, tris, regions, codes, rows, contacts, models)
             assert "ResistiveMetal=true" in deck.read_text(encoding="utf-8")
             tif_txt = tif.read_text(encoding="utf-8")
-            genius_name = {"cosi2": "CoSi2", "nisi": "NiSi", "nisi2": "NiSi2", "cosi": "CoSi"}[mat_name]
+            genius_name = {"cosi2": "CoSi2", "nisi": "NiSi", "nisi2": "NiSi2", "cosi": "CoSi", "tisi2": "TiSi2"}[mat_name]
             assert f" {genius_name} " in tif_txt, f"expected {genius_name} in TIF"
             txt = deck.read_text(encoding="utf-8").replace(
                 "\nEND\n",
@@ -209,8 +210,12 @@ quit
     assert 2.9 <= ratio <= 3.1, f"expected NiSi2/CoSi2 resistance ratio ~3.0, got {ratio:.2f}"
 
 
-def _diode(work: Path, ion: str, conc: str, models, solve: str, pad: bool = True) -> tuple[Path, str]:
-    """CoSi2 (10 nm Co) on uniformly doped silicon, 1 x 1 um, exported by the workbench; returns the run folder and the deck."""
+COBALT = "deposit cobalt thick=0.010 divisions=2\ndiffuse time=0.5 temp=700 nitrogen\netch cobalt all\n"
+TITANIUM = "deposit titanium thick=0.030 divisions=3\ndiffuse time=0.25 temp=650 nitrogen\netch titanium all\n"
+
+
+def _diode(work: Path, ion: str, conc: str, models, solve: str, metal: str = COBALT, wf: float = 4.82) -> tuple[Path, str]:
+    """Silicide (default CoSi2 from 10 nm Co) on uniformly doped silicon, 1 x 1 um, exported by the workbench; returns the run folder and the deck."""
     if not (work / "d.str").exists():
         run_suprem(f"""
 line x loc=0.0 spac=0.25 tag=left
@@ -222,10 +227,7 @@ region silicon xlo=left xhi=right ylo=top yhi=bot
 bound exposed xlo=left xhi=right ylo=top yhi=top
 bound backside xlo=left xhi=right ylo=bot yhi=bot
 initialize {ion} conc={conc} orient=100
-deposit cobalt thick=0.010 divisions=2
-diffuse time=0.5 temp=700 nitrogen
-etch cobalt all
-deposit aluminum thick=0.1 divisions=2
+{metal}deposit aluminum thick=0.1 divisions=2
 structure outfile=d.str
 quit
 """, work)
@@ -233,7 +235,7 @@ quit
     pad_reg = next(r.idx for r in regions.values() if r.mat_id == 6)
     _, numbers, owners = contact_export.build_edges(tris)
     contacts = [
-        ContactSpec("anode", "schottky", "region", region=pad_reg, work_function=4.82),
+        ContactSpec("anode", "schottky", "region", region=pad_reg, work_function=wf),
         ContactSpec("cathode", "ohmic", "boundary", edges=find_body_edges(nodes, regions, owners, numbers, 1e-6)),
     ]
     deck, _ = contact_export.export_device(work, work / "d.str", nodes, tris, regions, codes, rows, contacts, models)
@@ -271,6 +273,160 @@ def test_schottky_barrier_physics_genius():
         # field emission makes the contact on 1e19 cm-3 orders of magnitude more conductive than thermionic emission
         assert cur[True] > 30 * cur[False], f"tunnelling {cur[True]:.2e}, thermionic only {cur[False]:.2e} A/um"
         print(f"  PASS CoSi2 on n 1e19 at -0.1 V: {cur[False]:.2e} A/um without, {cur[True]:.2e} A/um with tunnelling")
+
+
+def test_tisi2_contacts_genius():
+    """TiSi2 grown from titanium: no current at 0 V, resistive film = ideal electrode, and the currents of its
+    barriers.  Until 2026-12-30 Genius had 0.97 eV for its affinity, and the resistive film did not converge."""
+    def run(case):
+        ion, conc, v, resistive = case
+        with tempfile.TemporaryDirectory() as td:
+            models = contact_export.DeviceModels(mobility="IALM", damping=True, silicide_resistive=resistive)
+            out, txt = _diode(Path(td), ion, conc, models, "SOLVE Type=DCSWEEP VScan=anode VStart=0 VStep=0.1 VStop=0 out.prefix=zero\n"
+                              + _sweep(v, "iv"), TITANIUM, 4.77)
+            assert not resistive or ("MetalSchottkyInterface" in txt and "4.77" in txt), "resistive TiSi2: interface or work function missing"
+            return parse_iv_last(out / "iv.dat", "anode")[1], abs(parse_iv_last(out / "zero.dat", "anode")[1])
+
+    cases = [(ion, conc, v, r) for ion, conc, v in (("phosphorus", "1e16", 0.2), ("boron", "1e16", -0.2), ("phosphorus", "1e20", -0.05),
+                                                    ("boron", "1e20", -0.05)) for r in (False, True)]
+    with ThreadPoolExecutor(3) as pool:
+        got = dict(zip(cases, pool.map(run, cases)))
+    for ion, conc, v, _ in cases[::2]:
+        (ideal, zero), (film, zero_film) = got[(ion, conc, v, False)], got[(ion, conc, v, True)]
+        assert max(zero, zero_film) < 1e-9 * abs(ideal), f"TiSi2 on {ion} {conc}: {zero:.1e}, {zero_film:.1e} A/um at 0 V"
+        assert abs(film / ideal - 1) < 0.03, f"TiSi2 on {ion} {conc}: resistive {film:.3e}, ideal {ideal:.3e} A/um"
+        print(f"  PASS TiSi2 on {ion} {conc}: {ideal:.2e} A/um at {v} V, resistive/ideal = {film / ideal:.4f}, no current at 0 V")
+    # thermionic emission over 0.60 eV less 10-30 mV of image force: 110 T^2 exp(-phi/kT) (exp(V/kT) - 1), 1 um2
+    kt = 0.025852
+    theory = lambda phi: 110 * 300**2 * math.exp(-phi / kt) * math.expm1(0.2 / kt) * 1e-8  # noqa: E731
+    cur = got[("phosphorus", "1e16", 0.2, False)][0]
+    assert theory(0.60) < cur < theory(0.56), f"TiSi2/n-Si at 0.2 V: {cur:.2e} A/um, theory {theory(0.60):.1e} to {theory(0.56):.1e}"
+
+
+def test_tisi2_transistor_genius():
+    """TiSi2 on source, drain and poly gate of a transistor: solved as a resistive film it must give the current of the
+    ideal electrode, with and without gate depletion.
+
+    Until 2026-12-30 the export stopped at the poly gate, and with gate depletion the threshold was up to 50 mV off:
+    the ohmic interface between a film and silicon had no band-gap narrowing.
+    """
+    from implant_study import label_region
+    pad = "".join(f"etch aluminum start x={a} y=-1.0\netch continue x={b} y=-1.0\netch continue x={b} y=0.3\netch done x={a} y=0.3\n"
+                  for a, b in ((-0.4, -0.12), (0.12, 0.4)))
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        run_suprem("""
+line x loc=-0.6 spac=0.05 tag=left
+line x loc=-0.2 spac=0.02
+line x loc=0.0 spac=0.05
+line x loc=0.2 spac=0.02
+line x loc=0.6 spac=0.05 tag=right
+line y loc=0.0 spac=0.003 tag=top
+line y loc=0.15 spac=0.02
+line y loc=0.6 spac=0.1 tag=bot
+region silicon xlo=left xhi=right ylo=top yhi=bot
+bound exposed xlo=left xhi=right ylo=top yhi=top
+bound backside xlo=left xhi=right ylo=bot yhi=bot
+initialize boron conc=2e17 orient=100
+deposit oxide thick=0.01 divisions=2
+deposit poly thick=0.2 divisions=5 phosphorus conc=2e20
+etch poly right p1.x=0.2
+etch poly left p1.x=-0.2
+etch oxide right p1.x=0.2
+etch oxide left p1.x=-0.2
+implant arsenic dose=2e13 energy=20 pearson
+deposit oxide thick=0.08 divisions=4
+etch oxide dry thick=0.085
+implant arsenic dose=3e15 energy=40 pearson
+diffuse time=0.5 temp=950 nitrogen
+""" + TITANIUM + "deposit aluminum thick=0.08 divisions=2\n" + pad + "structure outfile=m.str\nquit\n", root)
+        nodes, tris, regions, codes, rows = parse_suprem(root / "m.str", auto_name_electrodes=False)
+        x_of = lambda idx: sum(nodes[n].x for t in tris if t.region == idx for n in t.nodes)  # noqa: E731
+        pads = sorted((r.idx for r in regions.values() if r.mat_id == 6), key=x_of)
+        assert len(pads) == 3 and sum(r.mat_id == 10 for r in regions.values()) == 3, "expected TiSi2 and a pad on source, gate and drain"
+        film = contact_export.active_conductors(contact_export.DeviceModels(silicide_resistive=True))
+        gate = label_region(nodes, tris, regions, {"name": "gate", "label": "G", "material": None}, {"G": {"x_um": (-0.05, 0.05)}}, film)
+        _, numbers, owners = contact_export.build_edges(tris)
+
+        def run(case):
+            resistive, depletion = case
+            top = {"kind": "ohmic"} if depletion else {"kind": "gate", "work_function": 4.17}
+            contacts = [ContactSpec("source", "ohmic", "region", region=pads[0]), ContactSpec("drain", "ohmic", "region", region=pads[2]),
+                        ContactSpec("gate", target="region", region=pads[1] if depletion else gate, **top),
+                        ContactSpec("body", "ohmic", "boundary", edges=find_body_edges(nodes, regions, owners, numbers, 1e-6))]
+            models = contact_export.DeviceModels(mobility="IALM", damping=True, fermi=True, silicide_resistive=resistive, poly_depletion=depletion)
+            work = root / f"{resistive}{depletion}"
+            work.mkdir()
+            deck, _ = contact_export.export_device(work, root / "m.str", nodes, tris, regions, codes, rows, contacts, models)
+            deck.write_text(classical_start(deck.read_text(encoding="utf-8")).replace("\nEND\n", """
+SOLVE Type=DCSWEEP VScan=drain VStart=0 VStep=0.025 VStop=0.05 out.prefix=d
+SOLVE Type=DCSWEEP VScan=gate VStart=0 VStep=0.25 VStop=0.5 out.prefix=low
+SOLVE Type=DCSWEEP VScan=gate VStart=0.5 VStep=0.25 VStop=1.5 out.prefix=high
+END
+"""), encoding="utf-8")
+            run_genius(deck)
+            return [parse_iv_last(deck.parent / name, "drain")[1] for name in ("low.dat", "high.dat")]
+
+        cases = [(r, d) for d in (False, True) for r in (False, True)]
+        with ThreadPoolExecutor(3) as pool:
+            cur = dict(zip(cases, pool.map(run, cases)))
+    for depletion in (False, True):
+        ideal, solved = cur[(False, depletion)], cur[(True, depletion)]
+        ratio = [b / a for a, b in zip(ideal, solved)]
+        what = "gate depletion" if depletion else "ideal gate"
+        assert all(abs(r - 1) < 0.02 for r in ratio), f"TiSi2 transistor, {what}: resistive/ideal current {ratio} at 0.5 and 1.5 V"
+        print(f"  PASS TiSi2 transistor, {what}: {ideal[1]:.2e} A/um at 1.5 V, resistive/ideal {ratio[0]:.3f} at 0.5 V, {ratio[1]:.3f} at 1.5 V")
+
+
+def test_contact_current_and_mesh_genius():
+    """The current of a contact on 1e19 cm-3 must not depend on the mesh.
+
+    Two errors of the surface field, both fixed 2026-12-30: the end nodes of a contact counted the side wall of the
+    silicide as contact area (1 nm rows: 8 times too resistive), and on rows thicker than the depletion layer the
+    barrier lowering went in twice (16 nm rows: 30 times too conductive).
+    """
+    def run(case):
+        row, kind = case
+        with tempfile.TemporaryDirectory() as td:
+            work = Path(td)
+            run_suprem(f"""
+line x loc=0.0 spac={2 * row} tag=left
+line x loc={8 * row} spac={2 * row} tag=right
+line y loc=0.0 spac={row} tag=top
+line y loc={max(0.02, 2 * row)} spac={row}
+line y loc=0.6 spac=0.03 tag=bot
+region silicon xlo=left xhi=right ylo=top yhi=bot
+bound exposed xlo=left xhi=right ylo=top yhi=top
+bound backside xlo=left xhi=right ylo=bot yhi=bot
+initialize phosphorus conc=1e19 orient=100
+deposit tisi2 thick=0.025 divisions=2
+structure outfile=d.str
+quit
+""", work)
+            nodes, tris, regions, codes, rows = parse_suprem(work / "d.str", auto_name_electrodes=False)
+            silicide = next(r.idx for r in regions.values() if r.mat_id == 10)
+            _, numbers, owners = contact_export.build_edges(tris)
+            top = {"work_function": 4.77} if kind == "schottky" else {}
+            contacts = [ContactSpec("anode", kind, "region", region=silicide, **top),
+                        ContactSpec("cathode", "ohmic", "boundary", edges=find_body_edges(nodes, regions, owners, numbers, 1e-6))]
+            models = contact_export.DeviceModels(mobility="IALM", damping=True, fermi=True)
+            deck, _ = contact_export.export_device(work, work / "d.str", nodes, tris, regions, codes, rows, contacts, models)
+            deck.write_text(classical_start(deck.read_text(encoding="utf-8")).replace("\nEND\n", "\n" + _sweep(-0.01, "iv", 2) + "\nEND\n"),
+                            encoding="utf-8")
+            run_genius(deck)
+            v, i = parse_iv_last(deck.parent / "iv.dat", "anode")
+            return abs(v / i) * 8 * row * 1e-8
+
+    sizes = (0.0005, 0.001, 0.004, 0.016)
+    cases = [(row, kind) for row in sizes for kind in ("schottky", "ohmic")]
+    with ThreadPoolExecutor(3) as pool:
+        res = dict(zip(cases, pool.map(run, cases)))
+    rho = [res[(row, "schottky")] - res[(row, "ohmic")] for row in sizes]
+    text = ", ".join(f"{r:.1e} on {row * 1e3:g} nm" for r, row in zip(rho, sizes))
+    assert max(rho[:3]) < 1.4 * min(rho[:3]), f"contact resistivity on fine rows: {text}"
+    assert rho[1] / 5 < rho[3] < rho[1] * 5, f"contact resistivity on rows thicker than the depletion layer: {text}"
+    assert 6e-5 < rho[1] < 4e-4, f"contact resistivity {rho[1]:.1e} Ohm cm2 (1.3e-4 from the 1D tunnelling integral)"
+    print(f"  PASS contact resistivity of TiSi2 on n 1e19 (Ohm cm2): {text} rows")
 
 
 def test_schottky_source_drain_doping_genius():
@@ -364,13 +520,16 @@ quit
         print(f"  PASS regrid device under CoSi2 FUSI gate: first Si row = {first_step_nm:.2f} nm")
 
 
+PARTS = {
+    "specs": (test_parsers_and_specs, test_fusi_gate_device_mesh, test_schottky_diode_genius, test_schottky_capacitance_genius),
+    "bars": (test_resistive_silicide_bars_genius, test_tisi2_contacts_genius, test_tisi2_transistor_genius),
+    "contacts": (test_schottky_barrier_physics_genius, test_schottky_source_drain_doping_genius, test_contact_current_and_mesh_genius),
+}
+
 if __name__ == "__main__":
+    # optional: names of parts to run (they do not depend on each other)
     print("Running Genius & Wafer Fab silicide verification tests...")
-    test_parsers_and_specs()
-    test_schottky_diode_genius()
-    test_resistive_silicide_bars_genius()
-    test_schottky_barrier_physics_genius()
-    test_schottky_source_drain_doping_genius()
-    test_schottky_capacitance_genius()
-    test_fusi_gate_device_mesh()
+    for part in sys.argv[1:] or PARTS:
+        for test in PARTS[part]:
+            test()
     print("ALL GENIUS SILICIDE TESTS PASSED.")

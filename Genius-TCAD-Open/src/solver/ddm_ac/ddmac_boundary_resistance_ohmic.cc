@@ -151,8 +151,12 @@ void IF_Metal_OhmicBC::DDMAC_Fill_Matrix_Vector( Mat A, Vec b, const Mat J, cons
     AutoDScalar ff1,ff2,ff3;
     if(semiconductor_region->get_advanced_model()->Fermi) //Fermi
     {
-      AutoDScalar Ec =  -(e*V + semiconductor_node_data->affinity() );
-      AutoDScalar Ev =  -(e*V + semiconductor_node_data->affinity() + Eg);
+      // band edges with the band-gap narrowing, like the plain ohmic contact.  Without it (until 2026-12-30) the
+      // potential of 1e20 cm^-3 silicon under a resistive silicide was 50 mV off
+      const AutoDScalar dEc = semiconductor_region->material()->band->EgNarrowToEc ( p, n, T );
+      AutoDScalar Ec =  -(e*V + semiconductor_node_data->affinity() + dEc);
+      const AutoDScalar dEv = semiconductor_region->material()->band->EgNarrowToEv ( p, n, T );
+      AutoDScalar Ev =  -(e*V + semiconductor_node_data->affinity() + Eg - dEv);
 
       // the quasi-fermi potential equals to electrode Vapp
       AutoDScalar phin = V_resistance + resistance_node_data->affinity()/e;

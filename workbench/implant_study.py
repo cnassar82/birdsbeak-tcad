@@ -14,7 +14,7 @@ from tempfile import TemporaryDirectory
 
 from collections import namedtuple
 from deck_report import REPORT_FILES
-from contact_export import CONDUCTORS, SILICIDES, DeviceModels, active_conductors, build_edges, export_device
+from contact_export import CONDUCTORS, SILICIDES, DeviceModels, active_conductors, build_edges, conductor_regions, export_device
 import device_deck
 import tcad_paths
 from electrical import BIPOLAR, DIODE, MEASUREMENTS, PREFIX, classical_start, measurement_cards, quantum_start
@@ -72,7 +72,8 @@ def label_region(nodes, triangles, regions, item, labels, conductors=CONDUCTORS)
     x = (lo + hi) / 2
     auto = "material" in item and item["material"] is None   # device file CONTACT without Material=
     materials = set(conductors) if auto else {int(item.get("material", METAL))}
-    hits = {t.region for t in triangles if regions[t.region].mat_id in materials
+    wanted = conductor_regions(triangles, regions, conductors) if auto else {i for i, r in regions.items() if r.mat_id in materials}
+    hits = {t.region for t in triangles if t.region in wanted
             and min(nodes[n].x for n in t.nodes) <= x <= max(nodes[n].x for n in t.nodes)}
     if len(hits) > 1 and auto:
         points = {region: {n for t in triangles if t.region == region for n in t.nodes} for region in hits}
