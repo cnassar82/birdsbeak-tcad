@@ -2,6 +2,17 @@
 
 This page records notable changes in each release of Bird's Beak TCAD, including model changes that affect simulation results and upgrade notes when a full rebuild is required.
 
+## Unreleased (Silicides & Schottky Contacts)
+
+!!! warning "Upgrade with a full installation"
+    Both SUPREM-IV and Genius changed for the silicide and Schottky contact models. Updating requires a full `./install.sh` (not `./install.sh --update`).
+
+- **Cobalt and nickel silicides in SUPREM-IV and Genius:** Added `cobalt`, `cosi`, `cosi2`, `nickel`, `nisi`, and `nisi2` alongside `titanium` and `tisi2` ([Process Modeling](process-modeling.md#silicide)). Cobalt grows two-step `Co` → `CoSi` → `CoSi2` with nucleation kinetics; nickel grows `Ni` → `NiSi` → `NiSi2` (with nucleation kinetics on crystalline Si, low-temperature growth on amorphous Si, and direct `NiSi2` formation for Ni films $\le 4.8\,\text{nm}$). Growing Co and Ni silicides push dopants ahead of the interface with dose conservation; boron and arsenic diffuse in $\text{CoSi}_2$ at published rates, and ramps crossing 700 °C with $\text{CoSi}_2$ preserve active silicon doping.
+- **Corrected $\text{TiSi}_2$ kinetics, transport, and device parameters:** $\text{TiSi}_2$ now shares the sub-nm carryover and restart bookkeeping of Co and Ni silicides (so split anneals and mid-anneal restarts conserve metal budget and dopant dose while keeping the 25.5 nm UCB CMOS161/CMOS180 step unchanged), fixes its interface dopant transport coefficient (`Trn.0=1.667 cm/s`), and uses physical Genius material properties (4.77 eV affinity, 16 µΩ·cm C54 resistivity with 0.38 %/K TCR, and 634 J/(kg·K) specific heat).
+- **Schottky contacts with WKB barrier tunneling:** Added `CONTACT Type=SchottkyContact` with unified thermionic, thermionic-field, and field emission through the exact image-rounded parabolic barrier (`physics schottky_tunneling=on`, default electron/hole masses `0.19`/`0.16`), fixing zero-bias equilibrium on p-type silicon, Fermi/bandgap-narrowing consistency at source/drain doping, mesh-independent contact area and field capping, and `ACSWEEP` capacitance and KCL ([Device Simulation](device-simulation.md#schottky-contacts-and-resistive-silicides)).
+- **Resistive silicides (`physics silicide_resistive=on`):** Exports silicide layers as Genius `Resistance` regions (`GLOBAL ResistiveMetal=true`) with temperature-dependent resistivity, Fermi bandgap narrowing at ohmic silicide/silicon interfaces, support for both directly exposed silicides (without aluminum pads, as in UCB CMOS161/CMOS180) and buried ILD-encapsulated gates (as in RIT 100 nm CMOS), and `MetalSchottkyInterface` support for resistive Schottky contacts.
+- **Literature validation:** Benchmarked all five silicides and Schottky contacts against published growth, dopant redistribution, diode $I$–$V$/$C$–$V$, and contact-resistivity measurements ([Model Validation](validation.md#10-silicides-and-schottky-contacts) and `suprem4/doc/silicide_literature_validation_20261230.md`).
+
 ## Bird's Beak TCAD v0.5
 
 Released on 30 December 2026 (`v0.5.0` and `v0.5.1` Docker/docs patch).

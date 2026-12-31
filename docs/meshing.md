@@ -214,11 +214,17 @@ Genius does **not** solve on the process mesh. After the last process step, Wafe
 - Dopant profiles are transferred with inventory conserved.
 - Thin gate dielectrics are layered.
 - Silicon under thin gate dielectrics receives a structured layer of right-angled cells: `surf.first = 0.001` (1 nm) first row, growing by `1.3×` per row down to `surf.depth = 0.025` (25 nm; automatically extended to at least $2\times t_{\mathrm{ox}}$, capped at 250 nm, for thicker gate oxides). The structured layer extends 25 nm past the gate edges, and a polysilicon gate receives the same rows on its side of the dielectric. Optional `dpsi=` (V, default `0`) also refines junctions by the equilibrium potential step per element.
-- A gate is recognized as silicon, polysilicon, or metal (aluminum, molybdenum, titanium, or titanium silicide) facing silicon across at most `0.1 µm` of oxide or oxynitride. For a gate on a thicker dielectric, raise **Device mesh: thickest gate oxide (µm)** in **Settings** (`SUPREM4_DEVICE_GATE_OXIDE_MAX_UM`). If the run log prints `device surface layer: 0 points`, no qualifying gate was detected.
+- A gate is recognized as silicon, polysilicon, or metal/silicide (aluminum, molybdenum, titanium, cobalt, nickel, `TiSi2`, `CoSi`, `CoSi2`, `NiSi`, or `NiSi2`, covering FUSI gates) facing silicon across at most `0.1 µm` of oxide or oxynitride. For a gate on a thicker dielectric, raise **Device mesh: thickest gate oxide (µm)** in **Settings** (`SUPREM4_DEVICE_GATE_OXIDE_MAX_UM`). If the run log prints `device surface layer: 0 points`, no qualifying gate was detected.
 
 This handoff directly governs electrical repeatability. On raw process meshes (typically 2–6 nm first rows with obtuse triangles in the channel), linear transconductance can vary by more than 2× across grids. On the structured device mesh, that spread drops to roughly 2%, and the calibrated `IALM` surface-scattering parameters assume this 1 nm first row.
 
 You only need to write `regrid device` explicitly in a deck when exporting a structure directly from the command line.
+
+### Contact Meshing for Silicides and Schottky Barriers
+
+- **Heavily doped Schottky contacts ($N \ge 10^{19}\,\text{cm}^{-3}$):** Target vertical rows of **1–2 nm** in silicon immediately below the contact so the narrow tunneling depletion width is resolved. Genius bounds the boundary control-volume space-charge depth to the local depletion/Debye width and measures contact area strictly on the contact interface (excluding silicide sidewalls), which keeps contact resistivity within ~12 % between 0.5 and 1 nm rows and within ~4× out to 40 nm rows.
+- **Lateral spacing under growing silicides:** Keep horizontal column spacing under a silicided source/drain or diode contact at **$\le 20\,\text{nm}$**. Over wide columns (for example `0.25 µm`), SUPREM-IV's silicide geometry pass can leave a coarse first silicon row (over 100 nm thick) below the reacted interface.
+- **Ultra-fine contact rows ($<0.5\,\text{nm}$) at $\ge 10^{20}\,\text{cm}^{-3}$:** Floating-point rounding can keep Newton residuals near $10^{-13}$ (`DIVERGED_MAX_IT`) after the current has already converged; add `toler.relax=1e6` to the `METHOD` card in `genius/<device>.inp`.
 
 ---
 

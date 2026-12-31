@@ -105,3 +105,32 @@ For context, here is the historical mesh-sensitivity spread measured across late
 | UCB CMOS180 STI | 4 mV | 7 % | 2 % |
 
 Since v0.45, every channel interface and poly-gate boundary receives a structured 1 nm first row. On `rit_advcmos100`, current spread across process meshes dropped from up to 20 % down to $\le 3\%$ (though halving the first row to 0.5 nm still lowers NMOS current by 7 to 9 %). On RIT Sub-CMOS PMOS (where a buried-channel boron threshold implant shifts $V_t$ by $\ge 70\,\text{mV}$ per $10^{11}\,\text{cm}^{-2}$), switching to `method keep.grid` with a single explicit `regrid` after field oxidation reduced PMOS $V_t$ grid spread from 86 / 62 mV down to 33 / 20 mV at 1 / 2 µm (see [Meshing Strategy](meshing.md#keep-the-grid-method-keepgrid)).
+
+## 10. Silicides and Schottky Contacts
+
+All five silicide materials ($\text{TiSi}_2$, $\text{CoSi}$, $\text{CoSi}_2$, $\text{NiSi}$, and $\text{NiSi}_2$) and Genius's unified Schottky-tunneling and resistive-silicide models were benchmarked against published growth kinetics, dopant redistribution, diode $I$–$V$/$C$–$V$, and specific contact-resistivity measurements (`suprem4/doc/silicide_literature_validation_20261230.md`, `suprem4/tests/run_silicide_cosi2_nisi2.py`, and `suprem4/tests/test_genius_silicides.py`).
+
+| Domain | Benchmark | Literature | Bird's Beak TCAD | Status |
+|---|---|---|---|---|
+| **$\text{TiSi}_2$ growth** | Amorphous Si, 475–550 °C (Hung 1983, 11 pts) | 26–73 nm | 0.94–1.00× | Fitted (source of diffusivity) |
+| **$\text{TiSi}_2$ stoichiometry** | Full reaction from 20 nm Ti (Ravindra 1993) | 48.8 nm | 48.5 nm | Good (blind) |
+| **$\text{TiSi}_2$ sheet resistance** | UCB CMOS161 (30 nm Ti, 650 °C 15 s, 25.5 nm) | $<10\,\Omega/\text{sq}$ | $6.3\,\Omega/\text{sq}$ | Good (blind) |
+| **$\text{CoSi}_2$ growth** | 2-step 550 °C + strip + 700 °C, 15 nm Co | ~53 nm (full) | 52.5 nm | Good |
+| **$\text{CoSi}_2$ ramp** | 2 °C/min ramp: 10 / 50 / 90 % (Comrie 2013) | 532 / 548 / 578 °C | 522 / 551 / 575 °C | Nucleation onset fitted |
+| **$\text{NiSi}$ ramp** | 2 °C/min ramp: 50 % grown (Demeulemeester 2013) | 366 °C | 366 °C | Rate fitted |
+| **$\text{NiSi}_2$ thin-film & nucleation** | 3 nm Ni (500 °C 60 s) / 1 s at 800 °C | $\text{NiSi}_2$ / stays $\text{NiSi}$ | $\text{NiSi}_2$ / stays $\text{NiSi}$ | Nucleation fitted |
+| **Dopants ($\text{CoSi}_2$, $\text{NiSi}$)** | B in Si under $\text{CoSi}_2$ (900 °C 30 s, ERL-96-36) / As push-out at $\text{NiSi}$ (Hoummada 2006) | $2.6\text{–}3.8\times 10^{14}\,\text{cm}^{-2}$ / SIMS | $1.3\times 10^{14}\,\text{cm}^{-2}$ / within 2× rms | B 2–3× low (implant tail); As push-out fitted |
+| **$\text{CoSi}_2$/n-Si diode** | 0.1 V forward / 0.1 V reverse, 290 K (Spraggs 1993) | $2.65\times 10^{-3}$ / $6.3\text{–}7.2\times 10^{-5}\,\text{A/cm}^2$ | $2.60\times 10^{-3}$ / $5.4\times 10^{-5}\,\text{A/cm}^2$ | Good (−2 % fwd, blind) |
+| **$\text{CoSi}_2$/n-Si $C$–$V$** | Built-in voltage from `ACSWEEP` ($\phi_{Bn}=0.64\,\text{eV}$) | 0.353–0.380 V | 0.363 V | Good (blind); AC KCL $<10^{-7}$ at $10^{19}\,\text{cm}^{-3}$ |
+| **$\text{NiSi}$/p⁺ Si contact** | $6\times 10^{18}$ to $3\times 10^{20}\,\text{cm}^{-3}$ (Stavitski 2008) | $1.5\times 10^{-5}$ to $5\times 10^{-9}\,\Omega\cdot\text{cm}^2$ | Within 1.0–2.8× | Hole mass `0.16` chosen on these data |
+| **$\text{NiSi}$/n⁺ Si contact** | $1.2\times 10^{19}$ to $1.9\times 10^{20}\,\text{cm}^{-3}$ (Stavitski 2008) | $4\times 10^{-6}$ to $2\times 10^{-9}\,\Omega\cdot\text{cm}^2$ | 5–83× high (uniform 0.65 eV) | Blind; ~80 meV offset (possible interface pile-up) |
+| **$\text{TiSi}_2$ contact resistivity** | n⁺ $3\times 10^{20}$ (2025 CBKR) / n⁺, p⁺ $10^{20}$ (Taur 1987) | $1.1\text{–}1.5\times 10^{-8}$ / $3\times 10^{-7}$, $10^{-6}\,\Omega\cdot\text{cm}^2$ | $8.5\times 10^{-9}$ / $5.6\times 10^{-8}$, $7.8\times 10^{-8}\,\Omega\cdot\text{cm}^2$ | Good at $3\times 10^{20}$; 5× / 13× low at $10^{20}$ (blind) |
+
+**End-to-end CMOS flow checks:** All shipped TiSi₂ CMOS flows (`ucbcmos161_1d`, `ucbcmos161`, `ucbcmos180`, `ucbcmos180_sti`, and `rit_advcmos100`) run cleanly with zero leftover Ti and unchanged calibrated thicknesses (25.5 nm for the 650 °C / 15 s UCB flows, 22.8 nm for the 700 °C / 5 s RIT flow). Enabling `silicide_resistive=on` matches the ideal-electrode $I$–$V$ and $C$–$V$ characteristics within $\le 0.3\%$ (reflecting the real ~6 Ω/sq silicide sheet resistance on `rit_advcmos100`) on both directly exposed silicide flows (`ucbcmos161`) and buried-gate ILD flows (`rit_advcmos100`).
+
+**Known model limits:**
+
+- $\text{TiSi}_2$ does not model the C49→C54 phase transformation (resistivity defaults to C54), high-temperature agglomeration above ~850 °C, or slower growth on heavily boron-doped silicon.
+- $\text{NiSi}_2$ defaults to Si(111) (`WorkFunction=4.83`); on Si(100), set `WorkFunction=4.71` or simulated currents will be ~100× too low.
+- $\text{CoSi}$'s growth prefactor is only lower-bounded and its 0.68 eV barrier is an unchecked handbook value; dopant diffusivities in $\text{CoSi}$, $\text{NiSi}$, and $\text{NiSi}_2$ are estimates.
+- Snowplow push-out (7 nm decay length) was calibrated only on As in $\text{NiSi}$ and reused for other dopants and Co silicides.

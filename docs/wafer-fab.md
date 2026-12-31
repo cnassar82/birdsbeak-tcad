@@ -186,8 +186,8 @@ Click **Electrical** in the Process recipe header (or **✎ Edit tests** / **Set
 - **Create test file…:** generates a starter `.inp` file tailored to the chosen template (`MOS CAP`, `P-N Diode`, `NPN BJT`, `PNP BJT`, `NMOS`, `PMOS`, or `Generic`) with appropriate `physics` defaults (for MOSFETs: `IALM` mobility, $Q_f = 10^{10}\,\text{cm}^{-2}$, van Dort on), `CONTACT` cards mapped to the cut's GDS labels (`body` on `Label=backside` unless the cut has a `body` label; gate work function 4.17 eV for NMOS, 5.29 eV for PMOS; `Label=top`/`backside`/`internal` for 1D structures), and standard `test` cards. You can also share an existing `.inp` file from another device. Any file not named `<device>.inp` is recorded under `"genius"` in `layout/devices.json`.
 - **Editor and card forms:** each Genius file opens in its own tab and is validated continuously as you type.
   - **+ Add test…** opens a guided form for transfer, output, BVDSS, C–V, diode I–V, Gummel, IC–VCE, or generic solve (`Equilibrium` / `DC sweep`), automatically setting bias polarities for p-type devices and pre-filling electrode names from the file's `CONTACT` cards.
-  - **+ Contact…** inserts a `CONTACT` card using a cut label, `top`, `backside`, or `internal`.
-  - **Physics…** edits the `physics` card.
+  - **+ Contact…** inserts an `OhmicContact`, `GateContact`, or `SchottkyContact` card (with `WorkFunction=` and optional `Material=`) using a cut label, `top`, `backside`, or `internal`.
+  - **Physics…** edits the `physics` card (including mobility, interface charge/traps, `poly_depletion`, `vandort`, `quantum`, `bbt`, `silicide_resistive`, and Schottky tunneling options `schottky_tunneling`, `schottky_mn`, and `schottky_mp`).
   - Any numeric field accepts `{{name=value}}` to expose an electrical parameter as a DOE factor.
   - **Save** (`Ctrl+S`) writes the file with the same conflict and running-wafer guards as the process deck.
 
