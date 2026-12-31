@@ -1414,6 +1414,24 @@ static void conserve_silicide_dopants(const Mesh &before, Mesh &after, int sil_m
     }
 }
 
+// Total interface length of metal_mat against all solid regions (its conformal bottom footprint),
+// so a .str restart estimates film thickness accurately even over masked oxide/spacer structures.
+static double metal_footprint_length(const Mesh &m, int metal_mat)
+{
+    double len = 0;
+    for (int t = 0; t < (int)m.triangle.size(); ++t) {
+        if (m.material_of(t) != metal_mat) continue;
+        for (int j = 0; j < 3; ++j) {
+            const int nb = m.triangle[t].nb[j];
+            if (nb < 0 || m.material_of(nb) == metal_mat || m.material_of(nb) == GAS) continue;
+            const Point &a = m.point[m.triangle[t].v[(j + 1) % 3]];
+            const Point &b = m.point[m.triangle[t].v[(j + 2) % 3]];
+            len += std::hypot(b.x - a.x, b.y - a.y);
+        }
+    }
+    return len;
+}
+
 // One titanium silicidation step: integrates TSUPREM-4's kinetics over `time_s` (temperature linear from
 // t0 to t1, deg C) and converts silicon/poly and titanium by their molar volumes.  Kept as it is
 // (2026-12-30): the calibrated CMOS decks use it.  Cobalt and nickel: suprem_core_silicide_react below.
@@ -1435,7 +1453,8 @@ extern "C" int suprem_core_silicide(const char *in_path, const char *out_path, d
             double m_area = 0;
             for (int t = 0; t < (int)m.triangle.size(); ++t)
                 if (m.material_of(t) == metal_mat) m_area += 0.5 * std::fabs(orient2(m, t));
-            metal_left_um = m_area / Lmet;
+            const double L_foot = metal_footprint_length(m, metal_mat);
+            metal_left_um = m_area / (L_foot > 0 ? L_foot : Lmet);
         }
         if (!(metal_left_um > 0)) { say("silicide: nothing to react"); return 0; }
         double area = 0;
@@ -1563,7 +1582,10 @@ extern "C" int suprem_core_silicide_react(const char *in_path, const char *out_p
         if (s->stage == 1) {
             const double L_metal = interface_length(m, r.to, r.from);
             if (!(L_metal > 0)) { say("silicide: nothing to react"); s->metal_left_um = 0; return 0; }
-            if (s->metal_left_um < 0) s->metal_left_um = silicide_area(m, r.from) / L_metal;
+            if (s->metal_left_um < 0) {
+                const double L_foot = metal_footprint_length(m, r.from);
+                s->metal_left_um = silicide_area(m, r.from) / (L_foot > 0 ? L_foot : L_metal);
+            }
             left = s->metal_left_um;
         } else {
             left = silicide_area(m, r.from) / L + s->first_si_um + s->first_top_um + s->si_um + s->top_um - s->grow_um;
@@ -1580,7 +1602,10 @@ extern "C" int suprem_core_silicide_react(const char *in_path, const char *out_p
         }
         const double x_max = x0 + r.r_to * left;
         double f_end = 1;
-        double x = s->direct ? x_max : 1e4 * parabolic_growth(x0 * 1e-4, x_max * 1e-4, r, s->t0_C, s->t1_C, s->time_s, f0, f_end);
+        // Thin Ni (<= 4.8 nm) forms epitaxial NiSi2 directly with fast Ni-diffusion kinetics (not an instantaneous 0 s jump)
+        SilicideReaction r_kin = r;
+        if (s->direct) { r_kin.K0 = 0.256; r_kin.Ea = 1.55; }
+        double x = 1e4 * parabolic_growth(x0 * 1e-4, x_max * 1e-4, r_kin, s->t0_C, s->t1_C, s->time_s, f0, f_end);
         s->f_end = f_end;
         // the last 0.5 nm of `from` cannot be meshed: it reacts too
         const bool full = x_max - x < 5e-4 * r.r_to;
@@ -1622,9 +1647,16 @@ extern "C" int suprem_core_silicide_react(const char *in_path, const char *out_p
             if (do_top && !convert(r.from, r.to, s->top_um, r.to)) return -1;       // expansion into the metal
             conserve_silicide_stack(m, cur, r.to, r.to);
         } else {
-            // the first silicide turns into the disilicide from below
-            if (full) { if (!convert(r.from, r.to, 4 * left + 0.05, r.to)) return -1; }
-            else if (do_from && !convert(r.from, r.to, s->grow_um - std::max(0.0, s->si_um), r.to)) return -1;
+            // the first silicide turns into the disilicide from below (or from Si/Poly if r.to does not exist in cur yet)
+            const bool have_to = L_to > 0 || do_si;
+            if (full) {
+                if (have_to) { if (!convert(r.from, r.to, 4 * left + 0.05, r.to)) return -1; }
+                else { for (int semi : {SI, POLY}) if (!convert(r.from, semi, 4 * left + 0.05, r.to)) return -1; }
+            } else if (do_from) {
+                const double dfrom = s->grow_um - std::max(0.0, s->si_um);
+                if (have_to) { if (!convert(r.from, r.to, dfrom, r.to)) return -1; }
+                else { for (int semi : {SI, POLY}) if (!convert(r.from, semi, dfrom, r.to)) return -1; }
+            }
             conserve_silicide_stack(m, cur, r.from, r.to);
             if (do_top) {                                      // the surface recedes
                 const int layer = full ? r.to : r.from;

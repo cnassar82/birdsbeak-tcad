@@ -12,8 +12,8 @@ namespace suprem_core {
 
 namespace { constexpr double kB = 8.617333e-5; constexpr int kSteps = 400; }
 
-// Thickness ratios from the molar volumes (Si 12.06, Co 6.62, Ni 6.59 cm^3/mol; CoSi 13.2, CoSi2 23.3,
-// NiSi 14.6, NiSi2 23.8).
+// Thickness ratios from standard Murarka / Maex molar volumes (Si 12.06, Co 6.62, Ni 6.59 cm^3/mol;
+// CoSi 13.38 [r_to=2.02], CoSi2 23.3 [3.52], NiSi 14.6 [2.22], NiSi2 23.8 [3.63]).
 bool silicide_reaction(int stage, int metal, SilicideReaction &r)
 {
     r = SilicideReaction();
@@ -128,24 +128,27 @@ double silicide_push(const Mesh &before, Mesh &after, const std::vector<int> &si
     auto is_sil = [&](int m) { return std::find(silicides.begin(), silicides.end(), m) != silicides.end(); };
     auto is_semi = [](int m) { return m == SI || m == POLY; };
 
-    // the front before the step
-    struct Seg { Point a, b; int silicide; };
+    // the front before the step, tagged by its semiconductor region so push-out never crosses an oxide
+    struct Seg { Point a, b; int silicide, semi_reg; };
     std::vector<Seg> front;
+    std::set<int> active_regs;
     double xa = 1e30, xb = -1e30, ya = 1e30, yb = -1e30;
     for (const Triangle &t : before.triangle) {
         if (!is_semi(before.region_material[t.region])) continue;
         for (int j = 0; j < 3; ++j) {
             if (silicides.empty() ? t.nb[j] != EXPOSED : (t.nb[j] < 0 || !is_sil(before.material_of(t.nb[j])))) continue;
             const Point &a = before.point[t.v[(j + 1) % 3]], &b = before.point[t.v[(j + 2) % 3]];
-            front.push_back({a, b, silicides.empty() ? (int)GAS : before.material_of(t.nb[j])});
+            front.push_back({a, b, silicides.empty() ? (int)GAS : before.material_of(t.nb[j]), t.region});
+            active_regs.insert(t.region);
             for (const Point &p : {a, b}) { xa = std::min(xa, p.x); xb = std::max(xb, p.x); ya = std::min(ya, p.y); yb = std::max(yb, p.y); }
         }
     }
     if (front.empty()) return 0;
     const double reach = d_um + 10 * lambda_um;
-    auto foot = [&](const Point &p, Point &q, int &silicide) {
+    auto foot = [&](const Point &p, int semi_reg, Point &q, int &silicide) {
         double best = 1e30;
         for (const Seg &s : front) {
+            if (s.semi_reg != semi_reg) continue;
             const double ux = s.b.x - s.a.x, uy = s.b.y - s.a.y, l2 = ux * ux + uy * uy;
             const double w = l2 > 0 ? std::clamp(((p.x - s.a.x) * ux + (p.y - s.a.y) * uy) / l2, 0.0, 1.0) : 0;
             const Point c{s.a.x + w * ux, s.a.y + w * uy};
@@ -160,8 +163,8 @@ double silicide_push(const Mesh &before, Mesh &after, const std::vector<int> &si
             for (int rm : before.region_material) if (rm == m) { l.emplace(m, TriangleLocator(before, m)); break; }
         return l;
     }();
-    // concentration of the old semiconductor at p, or -1 outside it
-    auto old_value = [&](const Point &p, int mat, int slot) {
+    // locate p in the old semiconductor of material mat; returns -1 outside it, sets *reg_out if non-null
+    auto old_value = [&](const Point &p, int mat, int slot, int *reg_out = nullptr) {
         auto it = locator.find(mat);
         if (it == locator.end()) return -1.0;
         double b[3];
@@ -173,7 +176,9 @@ double silicide_push(const Mesh &before, Mesh &after, const std::vector<int> &si
             if (n >= 0) v += b[k] * before.node[n].value[slot];
             x += b[k] * before.point[pt].x; y += b[k] * before.point[pt].y;
         }
-        return std::hypot(x - p.x, y - p.y) > 1e-6 ? -1.0 : v;   // the locator returns the nearest triangle
+        if (std::hypot(x - p.x, y - p.y) > 1e-6) return -1.0;   // the locator returns the nearest triangle
+        if (reg_out) *reg_out = before.triangle[t].region;
+        return v;
     };
 
     // node volumes per material, for the inventories
@@ -183,18 +188,42 @@ double silicide_push(const Mesh &before, Mesh &after, const std::vector<int> &si
         const double a = std::fabs(orient2(after, t)) / 6;
         for (int k = 0; k < 3; ++k) { const int n = after.node_at(after.triangle[t].v[k], after.material_of(t)); if (n >= 0) vol[n] += a; }
     }
-    auto inventory = [&](const Mesh &m, int slot) {
+    // Map each after semiconductor triangle to its before region so untouched/oxide-isolated regions stay out of inventory
+    std::vector<int> after_tri_active(after.triangle.size(), 0);
+    for (int t = 0; t < (int)after.triangle.size(); ++t) {
+        const int mat = after.material_of(t);
+        if (is_sil(mat) || mat == to) { after_tri_active[t] = 1; continue; }
+        if (!is_semi(mat)) continue;
+        const Point cen{
+            (after.point[after.triangle[t].v[0]].x + after.point[after.triangle[t].v[1]].x + after.point[after.triangle[t].v[2]].x) / 3.0,
+            (after.point[after.triangle[t].v[0]].y + after.point[after.triangle[t].v[1]].y + after.point[after.triangle[t].v[2]].y) / 3.0
+        };
+        int reg = -1;
+        if (old_value(cen, mat, slots[0], &reg) >= 0 && active_regs.count(reg)) after_tri_active[t] = 1;
+    }
+    auto inventory_before = [&](int slot) {
         double sum = 0;
-        for (int t = 0; t < (int)m.triangle.size(); ++t) {
-            const int mat = m.material_of(t);
-            if (!is_semi(mat) && !is_sil(mat) && mat != to) continue;
-            const double a = std::fabs(orient2(m, t)) / 6;
-            for (int k = 0; k < 3; ++k) { const int n = m.node_at(m.triangle[t].v[k], mat); if (n >= 0) sum += a * m.node[n].value[slot]; }
+        for (int t = 0; t < (int)before.triangle.size(); ++t) {
+            const int mat = before.material_of(t);
+            const bool keep_t = is_sil(mat) || mat == to || (is_semi(mat) && active_regs.count(before.triangle[t].region));
+            if (!keep_t) continue;
+            const double a = std::fabs(orient2(before, t)) / 6;
+            for (int k = 0; k < 3; ++k) { const int n = before.node_at(before.triangle[t].v[k], mat); if (n >= 0) sum += a * before.node[n].value[slot]; }
+        }
+        return sum;
+    };
+    auto inventory_after = [&](int slot) {
+        double sum = 0;
+        for (int t = 0; t < (int)after.triangle.size(); ++t) {
+            if (!after_tri_active[t]) continue;
+            const int mat = after.material_of(t);
+            const double a = std::fabs(orient2(after, t)) / 6;
+            for (int k = 0; k < 3; ++k) { const int n = after.node_at(after.triangle[t].v[k], mat); if (n >= 0) sum += a * after.node[n].value[slot]; }
         }
         return sum;
     };
 
-    struct Change { int node; double d; Point foot; int mat; };
+    struct Change { int node; double d; Point foot; int mat, reg; };
     std::vector<Change> work;
     for (int n = 0; n < (int)after.node.size(); ++n) {
         const Node &nd = after.node[n];
@@ -202,25 +231,26 @@ double silicide_push(const Mesh &before, Mesh &after, const std::vector<int> &si
         if (!semi && nd.material != to) continue;
         const Point &p = after.point[nd.point];
         if (p.x < xa - reach || p.x > xb + reach || p.y < ya - reach || p.y > yb + reach) continue;
-        Change c; c.node = n;
+        Change c; c.node = n; c.mat = -1; c.reg = -1;
+        if (semi) {
+            if (old_value(p, nd.material, slots[0], &c.reg) >= 0) c.mat = nd.material;
+        } else {                        // converted silicon only, not the silicide that was there
+            for (int m : {SI, POLY}) if (old_value(p, m, slots[0], &c.reg) >= 0) { c.mat = m; break; }
+        }
+        if (c.mat < 0 || !active_regs.count(c.reg)) continue;
         int silicide = 0;
-        c.d = foot(p, c.foot, silicide);
+        c.d = foot(p, c.reg, c.foot, silicide);
         if (c.d > reach) continue;
         // on the old front: silicon has nothing ahead of it there, and `to` keeps what it had, unless it is new
         if (c.d < 1e-6 && (semi || silicide == to)) continue;
-        c.mat = nd.material;
-        if (!semi) {                    // converted silicon only, not the silicide that was there
-            c.mat = -1;
-            for (int m : {SI, POLY}) if (old_value(p, m, slots[0]) >= 0) { c.mat = m; break; }
-            if (c.mat < 0) continue;
-        }
         work.push_back(c);
     }
     double pushed = 0;
     for (int slot : slots) {
         const double k = std::max(keep[which(after.species[slot])], 0.0);
-        const double had = inventory(before, slot);
+        const double had = inventory_before(slot);
         std::vector<double> excess(work.size(), 0.0);
+        std::map<int, double> reg_rem, reg_add;
         for (size_t i = 0; i < work.size(); ++i) {
             const Change &c = work[i];
             const Point &p = after.point[after.node[c.node].point];
@@ -235,16 +265,49 @@ double silicide_push(const Mesh &before, Mesh &after, const std::vector<int> &si
             }
             const double base = std::max(0.0, old_value(p, c.mat, slot));
             double &v = after.node[c.node].value[slot];
-            if (after.node[c.node].material == to) v = k * (base + E);
-            else excess[i] = E * std::exp(-std::max(0.0, c.d - d_um) / lambda_um);
+            if (after.node[c.node].material == to) {
+                v = k * (base + E);
+                reg_rem[c.reg] += std::max(0.0, base - v) * vol[c.node];
+            } else {
+                excess[i] = E * std::exp(-std::max(0.0, c.d - d_um) / lambda_um);
+                reg_add[c.reg] += excess[i] * vol[c.node];
+            }
         }
-        // the dose taken out of the converted layer is what appears ahead of it
-        const double missing = had - inventory(after, slot);
-        double added = 0;
-        for (size_t i = 0; i < work.size(); ++i) added += excess[i] * vol[work[i].node];
-        if (!(missing > 0) || !(added > 0)) continue;
-        for (size_t i = 0; i < work.size(); ++i) after.node[work[i].node].value[slot] += excess[i] * missing / added;
+        // the dose taken out of the converted layer is what appears ahead of it, per semiconductor region
+        const double missing = had - inventory_after(slot);
+        if (!(missing > 0)) continue;
+        double tot_rem = 0, tot_add = 0;
+        for (const auto &kv : reg_rem) tot_rem += kv.second;
+        for (const auto &kv : reg_add) tot_add += kv.second;
+        if (!(tot_add > 0)) continue;
+        if (active_regs.size() == 1 || !(tot_rem > 0)) {
+            for (size_t i = 0; i < work.size(); ++i)
+                if (excess[i] > 0) after.node[work[i].node].value[slot] += excess[i] * missing / tot_add;
+        } else {
+            double rem_with_add = 0;
+            for (const auto &kv : reg_rem) if (reg_add[kv.first] > 0) rem_with_add += kv.second;
+            if (!(rem_with_add > 0)) continue;
+            for (size_t i = 0; i < work.size(); ++i) {
+                if (!(excess[i] > 0)) continue;
+                const double ra = reg_add[work[i].reg], rr = reg_rem[work[i].reg];
+                if (ra > 0 && rr > 0)
+                    after.node[work[i].node].value[slot] += excess[i] * (missing * (rr / rem_with_add)) / ra;
+            }
+        }
         if (after.species[slot] < 20) pushed += missing;
+    }
+    // Keep active dopant <= total dopant at every modified node
+    for (int s_act = 0; s_act < (int)after.species.size(); ++s_act) {
+        const int sp = after.species[s_act];
+        if (sp < 20 || sp > 23) continue;
+        int s_tot = -1;
+        for (int s = 0; s < (int)after.species.size(); ++s) if (after.species[s] == sp - 18) { s_tot = s; break; }
+        if (s_tot < 0) continue;
+        for (const Change &c : work) {
+            double &va = after.node[c.node].value[s_act];
+            const double vt = after.node[c.node].value[s_tot];
+            if (va > vt) va = vt;
+        }
     }
     return pushed;
 }

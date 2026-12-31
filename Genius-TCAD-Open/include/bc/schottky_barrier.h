@@ -21,17 +21,18 @@
 /*  (band-gap narrowing, Fermi statistics).                                     */
 /*                                                                              */
 /*  Tunnelling: thermionic, thermionic-field and field emission through the     */
-/*  parabolic barrier of the depletion layer (WKB; Padovani and Stratton,       */
-/*  Solid-State Electron. 9, 695 (1966)), its top lowered by the image force,   */
-/*  written as the lowering D of the thermionic barrier phi that passes the     */
-/*  same current:  exp(D/kT) = Int G f dE / Int_phi f dE,  G = 1 above the top. */
+/*  image-rounded parabolic barrier of the depletion layer (WKB; Padovani and   */
+/*  Stratton, Solid-State Electron. 9, 695 (1966)), V(x) = phi - Ex + ax^2 -    */
+/*  c_im/x, written as the lowering D of the thermionic barrier phi that passes */
+/*  the same small-signal current: exp(D/kT) = Int G f dE / Int_phi f dE,       */
+/*  G = 1 above the barrier top.  The image term is smoothly screened as the    */
+/*  depletion width shrinks toward flat-band so D < V_bend and dD/dV_bend < 1.  */
 /*  A barrier lowered this way also lowers the depletion field the solver sees; */
 /*  the field of the full barrier is recovered from the bending it stands for.  */
-/*  Masses: electrons 0.19, the complex band structure of Si [111] at CoSi2/Si   */
-/*  (arXiv:2403.13986).  Holes 0.49 (heavy hole): chosen to match the NiSi       */
-/*  contacts of Stavitski et al., IEEE EDL 29, 378 (2008); the same band         */
-/*  structure gives 0.08 (light hole), which tunnels far too easily.  See        */
-/*  suprem4/doc/silicide_literature_validation_20261230.md.                     */
+/*  Masses: electrons 0.19 (Si transverse mass / complex band structure of      */
+/*  Si [111] at CoSi2/Si, arXiv:2403.13986); holes 0.16 (Si light-hole mass,    */
+/*  matching NiSi/p+ Si of Stavitski et al., IEEE EDL 29, 378 (2008) with the   */
+/*  exact image-rounded WKB barrier without fitting).                           */
 /********************************************************************************/
 #ifndef __schottky_barrier_h__
 #define __schottky_barrier_h__
@@ -56,27 +57,105 @@ namespace SchottkyBarrier
   {
     bool        tunneling;
     PetscScalar mn, mp;       // tunnelling masses / m0
-    Options(bool t=true, PetscScalar n=0.19, PetscScalar p=0.49) : tunneling(t), mn(n), mp(p) {}
+    Options(bool t=true, PetscScalar n=0.19, PetscScalar p=0.16) : tunneling(t), mn(n), mp(p) {}
   };
 
-  /// WKB exponent of the parabolic barrier phi(x) = u - E x + a x^2 (V, cm), mass m/m0
-  inline double wkb(double u, double E, double a, double m)
+  /// WKB exponent of the image-rounded parabolic barrier b - E x + a x^2 - c_im/x (V, cm), mass m/m0
+  inline double wkb(double b, double E, double a, double c_im, double m)
   {
     const double c = 1.0246e8*std::sqrt(m);      // 2 sqrt(2 m0 q)/hbar, 1/(cm sqrt(V))
-    const double r = 2*std::sqrt(a*u)/E;         // 0: triangular; 1: the bulk band edge
-    if( r < 0.05 ) return c*2.0/3.0*u*std::sqrt(u)/E*(1 + r*r/5 + 3*r*r*r*r/35);
-    const double s = r < 1 ? r - (1-r*r)*std::log((1+r)/(1-r))/2 : 1.0;
-    return c*E*E/(8*a*std::sqrt(a))*s;
+    if( b <= 0.0 || E <= 0.0 ) return 0.0;
+    if( c_im <= 1e-30 )
+    {
+      const double r = 2*std::sqrt(a*b)/E;       // 0: triangular; 1: the bulk band edge
+      if( r < 0.05 ) return c*2.0/3.0*b*std::sqrt(b)/E*(1 + r*r/5 + 3*r*r*r*r/35);
+      const double s = r < 1 ? r - (1-r*r)*std::log((1+r)/(1-r))/2 : 1.0;
+      return c*E*E/(8*a*std::sqrt(a))*s;
+    }
+    double x1 = 0.0, x2 = 0.0, x3 = 0.0;
+    bool has_x3 = false;
+    if( a <= 1e-30 )
+    {
+      const double disc = b*b - 4*E*c_im;
+      if( disc <= 0.0 ) return 0.0;
+      const double sd = std::sqrt(disc);
+      x1 = (b - sd)/(2*E);
+      x2 = (b + sd)/(2*E);
+    }
+    else
+    {
+      // Turning points satisfy a x^3 - E x^2 + b x - c_im = 0 with 0 < x1 < x2 < x3.
+      const double p = (3*a*b - E*E)/(3*a*a);
+      if( p >= 0.0 ) return 0.0;
+      const double r = std::sqrt(-p/3.0);
+      const double qc = (-2*E*E*E + 9*a*E*b - 27*a*a*c_im)/(27*a*a*a);
+      const double arg = -qc/(2*r*r*r);
+      if( arg <= -1.0 || arg >= 1.0 ) return 0.0;
+      const double th = std::acos(arg)/3.0, sh = E/(3*a), pi23 = 2.0943951023931953;
+      double r0 = sh + 2*r*std::cos(th), r1 = sh + 2*r*std::cos(th + pi23), r2 = sh + 2*r*std::cos(th - pi23);
+      if( r0 > r1 ) std::swap(r0, r1);
+      if( r1 > r2 ) std::swap(r1, r2);
+      if( r0 > r1 ) std::swap(r0, r1);
+      if( r0 <= 0.0 || r1 <= r0 ) return 0.0;
+      x1 = r0; x2 = r1; x3 = r2; has_x3 = true;
+    }
+    // Factor sqrt(b - Ex + ax^2 - c_im/x) = sqrt((x-x1)(x2-x)) * sqrt(a(x3-x)/x);
+    // 8-point Gauss-Chebyshev 2nd kind eliminates the endpoint square-root singularities.
+    static const int M = 8;
+    static const double tc[M] = { 0.9396926207859084,  0.7660444431189780,  0.5000000000000000,  0.1736481776669304,
+                                 -0.1736481776669304, -0.5000000000000000, -0.7660444431189780, -0.9396926207859084};
+    static const double wc[M] = { 0.0408344061509537,  0.1442254611801501,  0.2617993877991494,  0.3385386464212794,
+                                  0.3385386464212794,  0.2617993877991494,  0.1442254611801501,  0.0408344061509537};
+    const double mid = 0.5*(x1 + x2), half = 0.5*(x2 - x1);
+    double s = 0.0;
+    for(int k=0; k<M; ++k)
+    {
+      const double x = mid + half*tc[k];
+      s += wc[k]*(has_x3 ? std::sqrt(a*(x3 - x)/x) : std::sqrt(E/x));
+    }
+    return c*half*half*s;
   }
 
   /// lowering (V) of a barrier phi (V) at the field sqrt(Q) (V/cm), N (cm-3) in the depletion layer
   inline double lowering(double phi, double Q, double N, double T, double eps_r, double m, bool tunneling)
   {
+    if( phi <= 0 || Q <= 0 ) return 0;
     const double q_eps = 1.602177e-19/(eps_r*8.854188e-14);     // V cm
-    // sqrt(q E/(4 pi eps)); linear in Q below 100 V/cm, where the square root has no derivative
-    const double im = std::sqrt(q_eps/(4*3.14159265358979))*Q/std::pow(Q*Q + 1e8, 0.375);
-    if( phi <= 0 ) return 0;
-    const double kT = 8.617333e-5*T, E = std::sqrt(Q), top = phi - im;
+    const double c_im0 = q_eps/(16*3.14159265358979);           // q / (16 pi eps), V cm
+    const double kT = 8.617333e-5*T, E = std::sqrt(Q);
+    const double a  = 0.5*q_eps*std::max(N, 1e10);
+    const double Vbend = Q/(4*a);
+    // Classical sqrt(q E/(4 pi eps)) smoothed linearly below 100 V/cm, and screened as the depletion
+    // width shrinks toward flat-band (im <= 0.65 V_bend, guaranteeing 27 a^2 c_im < 0.18 E^3 and dD/dV < 1).
+    const double im0 = std::sqrt(4*c_im0)*Q/std::pow(Q*Q + 1e8, 0.375);
+    double c_im = c_im0*std::pow(Q, 1.5)/std::pow(Q*Q + 1e8, 0.75);
+    if( Vbend > 1e-12 )
+    {
+      const double ts = im0/(0.65*Vbend), ts2 = ts*ts;
+      c_im /= std::sqrt(1.0 + ts2*ts2);
+    }
+    else c_im = 0.0;
+
+    // Exact maximum of V(x) = phi - E x + a x^2 - c_im/x: smaller positive root of 2 a x^3 - E x^2 + c_im = 0
+    double im = 0.0;
+    if( c_im > 1e-30 )
+    {
+      double xm = std::sqrt(c_im/E);
+      const double x_cap = E/(3*a);
+      if( xm > x_cap ) xm = 0.5*x_cap;
+      for(int it=0; it<12; ++it)
+      {
+        const double f  = 2*a*xm*xm*xm - E*xm*xm + c_im;
+        const double df = 6*a*xm*xm - 2*E*xm;
+        if( std::fabs(df) < 1e-30 ) break;
+        const double step = f/df;
+        xm = std::max(1e-15, std::min(x_cap, xm - step));
+        if( std::fabs(step) <= 1e-12*xm ) break;
+      }
+      im = E*xm - a*xm*xm + c_im/xm;
+    }
+
+    const double top = phi - im;
     // supply integral of the Fermi function above an energy b; a barrier lowered to nothing (which happens
     // during the iterations at source/drain doping) passes a current that grows linearly, not exponentially
     const double I0 = phi > 30*kT ? std::exp(-phi/kT) : std::log1p(std::exp(-phi/kT));
@@ -89,13 +168,30 @@ namespace SchottkyBarrier
     static const double wg[n/2] = {0.1279381953467522,0.1258374563468283,0.1216704729278034,0.1155056680537256,0.1074442701159656,0.0976186521041139,
                                    0.0861901615319533,0.0733464814110803,0.0592985849154368,0.0442774388174198,0.0285313886289337,0.0123412297999872};
 
-    const double a  = 0.5*q_eps*std::max(N, 1e10);
+    // Exact bulk band-edge minimum of V(x) near W = E/(2a) (where turning points x2 and x3 coalesce)
+    double v_bot = phi - Vbend;
+    if( c_im > 1e-30 )
+    {
+      double xmin = E/(2*a);
+      const double x_lo = E/(3*a);
+      for(int it=0; it<8; ++it)
+      {
+        const double f  = 2*a*xmin*xmin*xmin - E*xmin*xmin + c_im;
+        const double df = 6*a*xmin*xmin - 2*E*xmin;
+        if( std::fabs(df) < 1e-30 ) break;
+        const double step = f/df;
+        xmin = std::max(x_lo, xmin - step);
+        if( std::fabs(step) <= 1e-12*xmin ) break;
+      }
+      v_bot = phi - E*xmin + a*xmin*xmin - c_im/xmin;
+    }
+
     // energies below the top that count: down to the bulk band edge, 12 kT below the Fermi level,
     // and to where the transmission (at least as small as the triangular barrier's) is below 1e-17
     const double C  = 1.0246e8*std::sqrt(m)*2.0/3.0;
     double umax = std::pow(E/(C*kT), 2) + std::pow(40*E/C, 2.0/3.0);
     umax = std::min(umax, std::max(top, 0.0) + 12*kT);
-    umax = std::min(umax, std::max(Q/(4*a) - im, 0.0));
+    umax = std::min(umax, std::max(top - v_bot, 0.0));
 
     // two panels: the peak moves from the top (thermionic) to the Fermi level (field emission)
     for(int panel=0; panel<2 && umax>0; ++panel)
@@ -106,7 +202,7 @@ namespace SchottkyBarrier
         const double u = mid + (i<n/2 ? -h*xg[i] : h*xg[i-n/2]);
         const double x = (top-u)/kT;
         const double f = x > 30 ? std::exp(-x) : 1.0/(1.0+std::exp(x));
-        I += wg[i%(n/2)]*h/kT*f*std::exp(-wkb(u, E, a, m));
+        I += wg[i%(n/2)]*h/kT*f*std::exp(-wkb(im + u, E, a, c_im, m));
       }
     }
     return kT*std::log(I/I0);
@@ -209,6 +305,27 @@ namespace SchottkyBarrier
     std::vector< std::pair<const FVM_Node *, PetscScalar> > dVnb;    // neighbour potentials
   };
 
+  /// Space-charge contribution to the surface normal field (scaled V/cm) from Gauss's law on the
+  /// contact's control volume, with carriers in equilibrium with the metal at phi_v = V - Ve.
+  /// Exact (vol/S) on a resolved mesh, smoothly bounded by the 1D depletion/Debye screening depth
+  /// so coarse or wedge-shaped Voronoi cells (vol/S >> W_dep) cannot invent unphysical fields.
+  inline PetscScalar cv_charge_field(const SemiconductorSimulationRegion * region, const FVM_NodeData * data,
+                                     PetscScalar phi_v, PetscScalar n, PetscScalar p, PetscScalar T,
+                                     PetscScalar d_cv, PetscScalar phi_maj)
+  {
+    using namespace PhysicalUnit;
+    const PetscScalar big = 1e3*std::pow(cm, -3)*1e20;
+    const PetscScalar ns  = std::min(electrons<PetscScalar>(region, data, phi_v, n, p, T), big);
+    const PetscScalar ps  = std::min(holes<PetscScalar>(region, data, phi_v, n, p, T), big);
+    const PetscScalar N   = std::max(std::fabs(data->Net_doping()), 1e10*std::pow(cm, -3));
+    const PetscScalar cs  = ns + ps;
+    const PetscScalar eps = data->eps();
+    const PetscScalar d_phys = std::sqrt(2.0*eps/e*(std::max(phi_maj, PetscScalar(0.0))*N/((N+cs)*(N+cs)) + (kb*T/e)/(N+cs)));
+    const PetscScalar r   = d_cv/d_phys, r2 = r*r;
+    const PetscScalar d_eff = r > 1e6 ? d_phys : d_cv/std::pow(1.0 + r2*r2, 0.25);
+    return e*(data->Net_doping() + ps - ns)*d_eff/eps;
+  }
+
   /**
    * x: the solution array of the running solver (psi at local_offset()+psi_offset), or NULL to take
    * the potentials stored on the nodes.  The region's material must be mapped to this node.
@@ -225,31 +342,31 @@ namespace SchottkyBarrier
     const PetscScalar eps = data->eps(), S = node->outside_boundary_surface_area(), vol = node->volume();
     if( S <= 0 ) return s;
 
-    // charge of the control volume, its carriers in equilibrium with the metal at the potential V
-    // (bounded: a potential far off during the iterations)
-    const PetscScalar big = 1e3*std::pow(cm, -3)*1e20;
-    const PetscScalar ns = std::min(electrons<PetscScalar>(region, data, V - Ve, n, p, T), big);
-    const PetscScalar ps = std::min(holes<PetscScalar>(region, data, V - Ve, n, p, T), big);
-    PetscScalar flux = e*(data->Net_doping() + ps - ns)*vol/eps, laplace = 0;
-    FVM_Node::fvm_neighbor_node_iterator it = node->neighbor_node_begin();
-    for(; it != node->neighbor_node_end(); ++it)
-    {
-      const FVM_Node * nb = (*it).first;
-      const PetscScalar g    = node->cv_surface_area(nb)/(*(node->root_node()) - *(nb->root_node())).size();
-      const PetscScalar V_nb = x ? x[nb->local_offset()+psi_offset] : nb->node_data()->psi();
-      flux += g*(V_nb - V);
-      laplace += g;
-      if( jacobian ) s.dVnb.push_back( std::make_pair(nb, g/S) );
-    }
-
     const PetscScalar chi = data->affinity()/e;
     const PetscScalar dEc = (region->material()->band->EgNarrowToEc(p, n, T) - data->dEcStrain())/e;
     const PetscScalar dEv = (region->material()->band->EgNarrowToEv(p, n, T) + data->dEvStrain())/e;
     const PetscScalar Eg  = region->material()->band->Eg(T)/e;
 
     const double uE = PhysicalUnit::V/cm, u3 = std::pow(cm, -3);
-    const double en = flux/S/uE, vd = (V + WF - Ve)/PhysicalUnit::V, dop = data->Net_doping()/u3;
+    const double dop  = data->Net_doping()/u3;
     const double phin = (WF - chi - dEc)/PhysicalUnit::V, phip = (Eg - dEv - WF + chi)/PhysicalUnit::V;
+    const PetscScalar d_cv    = vol/S;
+    const PetscScalar phi_maj = (dop >= 0.0 ? phin : phip)*PhysicalUnit::V;
+
+    PetscScalar lap_flux = 0, laplace = 0;
+    FVM_Node::fvm_neighbor_node_iterator it = node->neighbor_node_begin();
+    for(; it != node->neighbor_node_end(); ++it)
+    {
+      const FVM_Node * nb = (*it).first;
+      const PetscScalar g    = node->cv_surface_area(nb)/(*(node->root_node()) - *(nb->root_node())).size();
+      const PetscScalar V_nb = x ? x[nb->local_offset()+psi_offset] : nb->node_data()->psi();
+      lap_flux += g*(V_nb - V);
+      laplace  += g;
+      if( jacobian ) s.dVnb.push_back( std::make_pair(nb, g/S) );
+    }
+
+    const PetscScalar q_field = cv_charge_field(region, data, V - Ve, n, p, T, d_cv, phi_maj);
+    const double en = (q_field + lap_flux/S)/uE, vd = (V + WF - Ve)/PhysicalUnit::V;
     const double t = T/K, er = eps/eps0;
 
     s.D = shift(en, vd, dop, phin, phip, t, er, o)*PhysicalUnit::V;
@@ -261,9 +378,9 @@ namespace SchottkyBarrier
     const double dv = (shift(en, vd+hv, dop, phin, phip, t, er, o) - shift(en, vd-hv, dop, phin, phip, t, er, o))/(2*hv);
     s.dT  = (shift(en, vd, dop, phin, phip, t+0.01, er, o) - shift(en, vd, dop, phin, phip, t-0.01, er, o))/0.02*PhysicalUnit::V/K;
     const PetscScalar h = 1e-5*PhysicalUnit::V;
-    const PetscScalar dns = ns < big ? (electrons<PetscScalar>(region, data, V-Ve+h, n, p, T) - electrons<PetscScalar>(region, data, V-Ve-h, n, p, T))/(2*h) : 0;
-    const PetscScalar dps = ps < big ? (holes<PetscScalar>(region, data, V-Ve+h, n, p, T) - holes<PetscScalar>(region, data, V-Ve-h, n, p, T))/(2*h) : 0;
-    s.dv  = dv + de*e*(dps - dns)*vol/eps/S;
+    const PetscScalar dq_dV = (cv_charge_field(region, data, V-Ve+h, n, p, T, d_cv, phi_maj)
+                             - cv_charge_field(region, data, V-Ve-h, n, p, T, d_cv, phi_maj))/(2*h);
+    s.dv  = dv + de*dq_dV;
     s.dV  = -de*laplace/S + s.dv;
     s.dVe = -s.dv;
     for(unsigned int i=0; i<s.dVnb.size(); ++i) s.dVnb[i].second *= de;
@@ -281,7 +398,8 @@ namespace SchottkyBarrier
     region->material()->mapping(node->root_node(), data, 0.0);
     const PetscScalar ni = region->material()->band->ni(T);
     const PetscScalar Vi = V + data->affinity()/e + data->Eg()/(2*e) + kb*T*std::log(data->Nc()/data->Nv())/(2*e);
-    const PetscScalar n = ni*std::exp(e/(kb*T)*Vi), p = ni*std::exp(-e/(kb*T)*Vi);
+    const PetscScalar arg = std::max(PetscScalar(-100.0), std::min(PetscScalar(100.0), e/(kb*T)*Vi));
+    const PetscScalar n = ni*std::exp(arg), p = ni*std::exp(-arg);
     return state(node, region, o, WF, V, n, p, T, Ve, x, jacobian, 0);
   }
 
@@ -332,7 +450,9 @@ namespace SchottkyBarrier
                     int T_offset=-1)
   {
     const PetscInt g = node->global_offset();
-    const PetscScalar c = dI/(1.0 - s.dv);
+    const PetscScalar d = 1.0 - s.dv;
+    const PetscScalar denom = std::fabs(d) > 1e-6 ? d : (d >= 0.0 ? 1e-6 : -1e-6);
+    const PetscScalar c = dI/denom;
     VecSetValue(pdI_pdx, g+psi_offset, c*(s.dV - s.dv), ADD_VALUES);
     if( T_offset >= 0 ) VecSetValue(pdI_pdx, g+T_offset, c*s.dT, ADD_VALUES);
     for(unsigned int i=0; i<s.dVnb.size(); ++i)

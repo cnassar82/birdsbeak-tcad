@@ -96,11 +96,11 @@ class DeviceModels:
     silicide_resistive: bool = False
     # Schottky contacts: thermionic-field and field emission through the barrier, with image-force
     # lowering (Genius Tunneling=, 2026-12-30). off = thermionic emission over the barrier only. The masses
-    # (in m0) are silicon's: electrons 0.19 = complex band structure of Si[111] at CoSi2/Si; holes 0.49 = heavy
-    # hole, chosen by a fit to measured p-type contact resistivities (NiSi, 1.7e18-3.1e20 cm^-3).
+    # (in m0) are silicon's: electrons 0.19 = complex band structure of Si[111] at CoSi2/Si; holes 0.25 = effective
+    # hole tunnelling mass in silicon (matches NiSi on p+ Si, Stavitski 2008, with the image-rounded WKB barrier).
     schottky_tunneling: bool = True
     schottky_mn: float = 0.19
-    schottky_mp: float = 0.49
+    schottky_mp: float = 0.16
 
     def __post_init__(self):
         if isinstance(self.quantum, bool):          # projects saved before holes were an option
@@ -117,7 +117,7 @@ class DeviceModels:
         if not self.schottky_tunneling:
             return " Tunneling=false"
         return "".join(f" {key}={value:g}" for key, value, default in (
-            ("Tunnel.mn", self.schottky_mn, 0.19), ("Tunnel.mp", self.schottky_mp, 0.49)) if value != default)
+            ("Tunnel.mn", self.schottky_mn, 0.19), ("Tunnel.mp", self.schottky_mp, 0.25)) if value != default)
 
     def check(self):
         for value in (self.schottky_mn, self.schottky_mp):

@@ -783,7 +783,7 @@ int BoundaryConditionCollector::Set_BC_SchottkyContact ( const Parser::Card &c )
   _bcs[bc_index]->scalar("workfunction") = c.get_real ( "workfunction",4.7 ) *V;
   _bcs[bc_index]->flag("tunneling")   = c.get_bool ( "tunneling", true );
   _bcs[bc_index]->scalar("tunnel.mn") = c.get_real ( "tunnel.mn", 0.19 );
-  _bcs[bc_index]->scalar("tunnel.mp") = c.get_real ( "tunnel.mp", 0.49 );
+  _bcs[bc_index]->scalar("tunnel.mp") = c.get_real ( "tunnel.mp", 0.16 );
   _bcs[bc_index]->build_ext_circuit ( ExternalCircuit::build(c) );
   _bcs[bc_index]->z_width() = c.get_real ( "z.width", _bcs[bc_index]->z_width() /um ) *um;
 
@@ -832,7 +832,7 @@ int BoundaryConditionCollector::Set_BC_IF_Metal_Schottky(const Parser::Card &c)
   _bcs[bc_index] = new IF_Metal_SchottkyBC ( _system, Identifier );
   _bcs[bc_index]->flag("tunneling")   = c.get_bool ( "tunneling", true );
   _bcs[bc_index]->scalar("tunnel.mn") = c.get_real ( "tunnel.mn", 0.19 );
-  _bcs[bc_index]->scalar("tunnel.mp") = c.get_real ( "tunnel.mp", 0.49 );
+  _bcs[bc_index]->scalar("tunnel.mp") = c.get_real ( "tunnel.mp", 0.16 );
   return 0;
 }
 
@@ -1270,7 +1270,7 @@ int BoundaryConditionCollector::Set_Electrode_SchottkyContact ( const Parser::Ca
           _bcs[bc_index]->scalar("workfunction") = c.get_real ( "workfunction",4.7 ) *V;
           _bcs[bc_index]->flag("tunneling")   = c.get_bool ( "tunneling", true );
           _bcs[bc_index]->scalar("tunnel.mn") = c.get_real ( "tunnel.mn", 0.19 );
-          _bcs[bc_index]->scalar("tunnel.mp") = c.get_real ( "tunnel.mp", 0.49 );
+          _bcs[bc_index]->scalar("tunnel.mp") = c.get_real ( "tunnel.mp", 0.16 );
           _bcs[bc_index]->electrode_label()  = region_label;
           break;
         }

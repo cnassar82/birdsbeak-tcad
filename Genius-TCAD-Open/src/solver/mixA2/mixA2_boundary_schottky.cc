@@ -213,13 +213,13 @@ void SchottkyContactBC::MixA_DDM2_Function(PetscScalar * x, Vec f, InsertMode &a
                                  / (SolverSpecify::dt_last+SolverSpecify::dt) * fvm_nodes[i]->volume();
                 PetscScalar Tp = -((2-r)/(1-r)*p - 1.0/(r*(1-r))*node_data->p() + (1-r)/r*node_data->p_last())
                                  / (SolverSpecify::dt_last+SolverSpecify::dt) * fvm_nodes[i]->volume();
-                inject_current += -(Tn+Tp);
+                inject_current += -Tn + Tp;
               }
               else //first order
               {
                 PetscScalar Tn = -(n - node_data->n())/SolverSpecify::dt*fvm_nodes[i]->volume();
                 PetscScalar Tp = -(p - node_data->p())/SolverSpecify::dt*fvm_nodes[i]->volume();
-                inject_current += -(Tn+Tp);
+                inject_current += -Tn + Tp;
               }
             }
             current_buffer.push_back(inject_current);
@@ -500,13 +500,13 @@ void SchottkyContactBC::MixA_DDM2_Jacobian(PetscScalar * x, SparseMatrix<PetscSc
                                  / (SolverSpecify::dt_last+SolverSpecify::dt)*fvm_nodes[i]->volume();
                 AutoDScalar Tp = -((2-r)/(1-r)*p - 1.0/(r*(1-r))*node_data->p() + (1-r)/r*node_data->p_last())
                                  / (SolverSpecify::dt_last+SolverSpecify::dt)*fvm_nodes[i]->volume();
-                current_emit += -(Tn+Tp);
+                current_emit += -Tn + Tp;
               }
               else //first order
               {
                 AutoDScalar Tn = -(n - node_data->n())/SolverSpecify::dt*fvm_nodes[i]->volume();
                 AutoDScalar Tp = -(p - node_data->p())/SolverSpecify::dt*fvm_nodes[i]->volume();
-                current_emit += -(Tn+Tp);
+                current_emit += -Tn + Tp;
               }
             }
 

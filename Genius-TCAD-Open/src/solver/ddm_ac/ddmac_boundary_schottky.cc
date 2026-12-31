@@ -258,6 +258,17 @@ void SchottkyContactBC::DDMAC_Fill_Matrix_Vector( Mat A, Vec b, const Mat J, con
 
               MatSetValues(A, 1, &bc_global_offset_im, col_re.size(), &col_re[0], &A3[0], ADD_VALUES);
               MatSetValues(A, 1, &bc_global_offset_im, col_im.size(), &col_im[0], &A4[0], ADD_VALUES);
+
+              // boundary control-volume carrier storage j*omega*e*(dn - dp)*vol so KCL holds with interior I_disp
+              std::complex<PetscScalar> Cs = mna_scaling*j*omega*e*fvm_nodes[i]->volume()*current_scale;
+              MatSetValue(A, bc_global_offset_re, col_re[node_n_offset],  Cs.real(), ADD_VALUES);
+              MatSetValue(A, bc_global_offset_re, col_im[node_n_offset], -Cs.imag(), ADD_VALUES);
+              MatSetValue(A, bc_global_offset_im, col_re[node_n_offset],  Cs.imag(), ADD_VALUES);
+              MatSetValue(A, bc_global_offset_im, col_im[node_n_offset],  Cs.real(), ADD_VALUES);
+              MatSetValue(A, bc_global_offset_re, col_re[node_p_offset], -Cs.real(), ADD_VALUES);
+              MatSetValue(A, bc_global_offset_re, col_im[node_p_offset],  Cs.imag(), ADD_VALUES);
+              MatSetValue(A, bc_global_offset_im, col_re[node_p_offset], -Cs.imag(), ADD_VALUES);
+              MatSetValue(A, bc_global_offset_im, col_im[node_p_offset], -Cs.real(), ADD_VALUES);
             }
 
             // compute displacement current
@@ -493,6 +504,9 @@ void SchottkyContactBC::DDMAC_Update_Solution(const PetscScalar * lxx, const Mat
           IacRe += -(Fn.getADValue(n)+Fp.getADValue(n))*x_real[n]*current_scale;
           IacIm += -(Fn.getADValue(n)+Fp.getADValue(n))*x_imag[n]*current_scale;
         }
+        // boundary control-volume carrier storage j*omega*e*(dn - dp)*vol
+        IacRe += -omega*e*(x_imag[0] - x_imag[1])*fvm_node->volume()*current_scale;
+        IacIm +=  omega*e*(x_real[0] - x_real[1])*fvm_node->volume()*current_scale;
 
         // displacement current
 

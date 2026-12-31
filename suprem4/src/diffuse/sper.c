@@ -266,7 +266,10 @@ void low_temp_hold_active( int after )
 	n_kept = nn;
 	kept = salloc( double, 4 * nn );
     }
-    if ( !kept || n_kept != nn ) return;
+    if ( !kept || n_kept != nn ) {
+	if ( after ) { free( kept ); kept = NULL; n_kept = 0; }
+	return;
+    }
     for ( k = 0; k < 4; k++ ) {
 	int cs = imptosol[dopant[k]], as = imptosol[active[k]];
 	for ( i = 0; i < nn; i++ ) {

@@ -38,11 +38,17 @@ private:
 #endif
   }
 
-  // metallic: resistivity linear in the device temperature, not below 1/5 of its 300 K value (residual)
-  PetscScalar conductance() const
+  // metallic: resistivity linear in temperature, not below 1/5 of its 300 K value (residual)
+  PetscScalar conductance(PetscScalar T) const
   {
-    if( _T_device <= 0.0 ) return CONDUCTANCE;
-    return CONDUCTANCE/std::max(0.2, 1.0 + TCR*(_T_device - 300.0*K));
+    if( T <= 0.0 ) return CONDUCTANCE;
+    return CONDUCTANCE/std::max(0.2, 1.0 + TCR*(T - 300.0*K));
+  }
+  AutoDScalar conductance(const AutoDScalar &T) const
+  {
+    if( T.getValue() <= 0.0 ) return CONDUCTANCE;
+    AutoDScalar f = 1.0 + TCR*(T - 300.0*K);
+    return f.getValue() > 0.2 ? CONDUCTANCE/f : AutoDScalar(CONDUCTANCE/0.2);
   }
 
 public:
@@ -52,14 +58,14 @@ public:
   PetscScalar Permittivity  ()                      const { return PERMITTI;    }
   PetscScalar Permeability  ()                      const { return PERMEABI;    }
   PetscScalar Affinity      (const PetscScalar &Tl) const { return AFFINITY;    }
-  PetscScalar Conductance   ()                      const { return conductance(); }
+  PetscScalar Conductance   ()                      const { return conductance(_T_device); }
   PetscScalar ThermalVn     (const PetscScalar &Tl) const { return 1e6*cm/s;    }
 
   PetscScalar CurrentDensity(const PetscScalar &E, const PetscScalar &Tl) const
-  { return E*conductance(); }
+  { return E*conductance(Tl); }
 
   AutoDScalar CurrentDensity(const AutoDScalar &E, const AutoDScalar &Tl) const
-  { return E*conductance(); }
+  { return E*conductance(Tl); }
 
   void G4Material(std::vector<Atom> &atoms, std::vector<double> & fraction) const
   {

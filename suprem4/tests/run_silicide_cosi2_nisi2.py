@@ -370,6 +370,84 @@ quit
         print(f"  PASS CoSi2 dopant conservation (rel err {rel*100:.2f}%) & MC BCA implant through CoSi2")
 
 
+def test_pushout_isolation_and_masked_restart():
+    """Push-out must not leak across oxide into an isolated poly gate, and .str restart must keep the masked metal budget."""
+    with tempfile.TemporaryDirectory() as td:
+        work = Path(td)
+        # 1. Oxide-encapsulated doped polysilicon gate next to silicided S/D silicon
+        iso_deck = """
+line x loc=0.0 spac=0.05 tag=left
+line x loc=0.3 spac=0.025 tag=g1
+line x loc=0.7 spac=0.025 tag=g2
+line x loc=1.0 spac=0.05 tag=right
+line y loc=0.0 spac=0.005 tag=top
+line y loc=0.3 spac=0.05 tag=bot
+region silicon xlo=left xhi=right ylo=top yhi=bot
+bound exposed xlo=left xhi=right ylo=top yhi=top
+bound backside xlo=left xhi=right ylo=bot yhi=bot
+initialize arsenic conc=1e20 orient=100
+deposit oxide thick=0.010 divisions=2
+deposit poly thick=0.080 divisions=3 arsenic conc=1e20
+etch poly start x=0.0 y=-0.2
+etch continue x=0.3 y=-0.2
+etch continue x=0.3 y=-0.005
+etch done x=0.0 y=-0.005
+etch poly start x=0.7 y=-0.2
+etch continue x=1.0 y=-0.2
+etch continue x=1.0 y=-0.005
+etch done x=0.7 y=-0.005
+deposit oxide thick=0.030 divisions=2
+etch oxide start x=0.0 y=-0.2
+etch continue x=0.25 y=-0.2
+etch continue x=0.25 y=0.005
+etch done x=0.0 y=0.005
+etch oxide start x=0.75 y=-0.2
+etch continue x=1.0 y=-0.2
+etch continue x=1.0 y=0.005
+etch done x=0.75 y=0.005
+structure outfile=pre.str
+deposit nickel thick=0.010 divisions=2
+diffuse time=0.5 temp=450 nitrogen
+etch nickel all
+structure outfile=post.str
+quit
+"""
+        run_deck(iso_deck, work)
+        poly_before = dopant_dose(work / "pre.str", 2, {4})
+        poly_after = dopant_dose(work / "post.str", 2, {4})
+        assert poly_before > 0 and abs(poly_after / poly_before - 1) < 1e-4, (
+            f"isolated poly gate As dose changed across oxide: {poly_before:.4e} -> {poly_after:.4e}"
+        )
+
+        # 2. Masked 2D .str restart (75% oxide / 25% open Si window)
+        mask_init = """
+line x loc=0.0 spac=0.05 tag=left
+line x loc=0.25 spac=0.025 tag=win
+line x loc=1.0 spac=0.05 tag=right
+line y loc=0.0 spac=0.005 tag=top
+line y loc=0.3 spac=0.05 tag=bot
+region silicon xlo=left xhi=right ylo=top yhi=bot
+bound exposed xlo=left xhi=right ylo=top yhi=top
+bound backside xlo=left xhi=right ylo=bot yhi=bot
+initialize boron conc=1e15 orient=100
+deposit oxide thick=0.05 divisions=2
+etch oxide start x=0.0 y=-0.1
+etch continue x=0.25 y=-0.1
+etch continue x=0.25 y=0.01
+etch done x=0.0 y=0.01
+deposit cobalt thick=0.015 divisions=2
+"""
+        run_deck(mask_init + "diffuse time=0.5 temp=550 nitrogen\netch cobalt all\ndiffuse time=0.5 temp=700 nitrogen\nstructure outfile=cont.str\nquit\n", work)
+        run_deck(mask_init + "structure outfile=mid.str\nquit\n", work)
+        run_deck("initialize infile=mid.str\ndiffuse time=0.5 temp=550 nitrogen\netch cobalt all\ndiffuse time=0.5 temp=700 nitrogen\nstructure outfile=split.str\nquit\n", work)
+        a_cont = material_area(work / "cont.str", 13)
+        a_split = material_area(work / "split.str", 13)
+        assert a_cont > 0 and abs(a_split / a_cont - 1) < 0.12, (
+            f"masked 2D .str restart CoSi2 area mismatch: cont={a_cont:.6f}, split={a_split:.6f}"
+        )
+        print(f"  PASS push-out poly isolation ({100*(poly_after/poly_before-1):+.4f} %) and masked .str restart (ratio={a_split/a_cont:.3f})")
+
+
 def test_tisi2_regression():
     """Verify existing Ti -> TiSi2 behavior is preserved."""
     with tempfile.TemporaryDirectory() as td:
@@ -412,5 +490,6 @@ if __name__ == "__main__":
     test_nisi_to_nisi2_two_phase_and_keywords()
     test_nisi2_amorphous_low_temp()
     test_dopant_conservation_and_mc_implant()
+    test_pushout_isolation_and_masked_restart()
     test_tisi2_regression()
     print("ALL SUPREM-IV SILICIDE TESTS PASSED.")

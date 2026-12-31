@@ -777,16 +777,37 @@ static void silicide_clean_up(void)
     { extern int geometry_core_after_geometry(const char *); geometry_core_after_geometry("silicide"); }
 }
 
-/* sum of concentration x area over silicon, poly and the silicides of cobalt and nickel, and over
- * those silicides alone */
-static void silicide_dose(int slot, double *all, double *sil)
+/* mark Si/Poly regions that actually share a point with a Co or Ni silicide so cleanup
+ * rescaling never perturbs oxide-isolated regions (e.g., an unsilicided poly gate). */
+static void silicide_touching_regs(int *touch, int maxr)
+{
+    int e, k, n;
+    unsigned char *pt_sil = calloc((size_t)(np > 0 ? np : 1), 1);
+    memset(touch, 0, sizeof(int) * (size_t)maxr);
+    if (!pt_sil) return;
+    for (n = 0; n < nn; n++) {
+        int m = mat_nd(n);
+        if (m == CoSi || m == CoSi2 || m == NiSi || m == NiSi2) pt_sil[nd[n]->pt] = 1;
+    }
+    for (e = 0; e < ne; e++) {
+        int r = tri[e]->regnum, mat = mat_reg(r);
+        if (r < 0 || r >= maxr || (mat != Si && mat != Poly) || touch[r]) continue;
+        for (k = 0; k < 3; k++) if (pt_sil[nd[tri[e]->nd[k]]->pt]) { touch[r] = 1; break; }
+    }
+    free(pt_sil);
+}
+
+/* sum of concentration x area over silicide-touching silicon/poly and the silicides of cobalt and nickel,
+ * and over those silicides alone */
+static void silicide_dose(int slot, const int *touch, double *all, double *sil)
 {
     int e, k;
     *all = *sil = 0;
     for (e = 0; e < ne; e++) {
-        int mat = mat_reg(tri[e]->regnum), is_sil = mat == CoSi || mat == CoSi2 || mat == NiSi || mat == NiSi2;
+        int r = tri[e]->regnum, mat = mat_reg(r);
+        int is_sil = mat == CoSi || mat == CoSi2 || mat == NiSi || mat == NiSi2;
         double x[3], y[3], c = 0, a;
-        if (!is_sil && mat != Si && mat != Poly) continue;
+        if (!is_sil && !((mat == Si || mat == Poly) && touch && touch[r])) continue;
         for (k = 0; k < 3; k++) {
             int n = tri[e]->nd[k];
             x[k] = pt[nd[n]->pt]->cord[0]; y[k] = pt[nd[n]->pt]->cord[1];
@@ -799,31 +820,54 @@ static void silicide_dose(int slot, double *all, double *sil)
 }
 
 /* cobalt and nickel: the geometry pass moves the surfaces of thin layers, which changed the dose by 1-3 %;
- * the difference is put back into the silicides, or over the whole stack where it is too large for a thin
+ * the difference is put back into the silicides, or over the touching stack where it is too large for a thin
  * silicide (2026-12-30) */
 static void silicide_clean_up_conserving(void)
 {
     static const int imp[8] = { As, P, Sb, B, Asa, Pa, Sba, Ba };
     double before[8], all, sil;
+    int touch[MAXREG];
     int i, n;
-    for (i = 0; i < 8; i++) if (imptosol[imp[i]] >= 0) silicide_dose(imptosol[imp[i]], &before[i], &sil);
+    silicide_touching_regs(touch, MAXREG);
+    for (i = 0; i < 8; i++) if (imptosol[imp[i]] >= 0) silicide_dose(imptosol[imp[i]], touch, &before[i], &sil);
     silicide_clean_up();
-    for (i = 0; i < 8; i++) {
-        int slot = imptosol[imp[i]];
-        double scale;
-        int whole;
-        if (slot < 0) continue;
-        silicide_dose(slot, &all, &sil);
-        if (!(all > 0)) continue;
-        scale = sil > 0 ? 1 + (before[i] - all) / sil : 0;
-        whole = scale < 0.7 || scale > 1.5;
-        if (whole) scale = before[i] / all;
-        if (whole && (scale < 0.9 || scale > 1.1)) continue;
-        for (n = 0; n < nn; n++) {
-            int mat = mat_nd(n);
-            if (mat == CoSi || mat == CoSi2 || mat == NiSi || mat == NiSi2 || (whole && (mat == Si || mat == Poly)))
-                sol_nd(n, slot) *= scale;
+    silicide_touching_regs(touch, MAXREG);
+    {
+        unsigned char *nd_touch = calloc((size_t)(nn > 0 ? nn : 1), 1);
+        int e, k;
+        if (nd_touch) {
+            for (e = 0; e < ne; e++) {
+                int r = tri[e]->regnum;
+                if (r >= 0 && r < MAXREG && touch[r])
+                    for (k = 0; k < 3; k++) nd_touch[tri[e]->nd[k]] = 1;
+            }
         }
+        for (i = 0; i < 8; i++) {
+            int slot = imptosol[imp[i]];
+            double scale;
+            int whole;
+            if (slot < 0) continue;
+            silicide_dose(slot, touch, &all, &sil);
+            if (!(all > 0)) continue;
+            scale = sil > 0 ? 1 + (before[i] - all) / sil : 0;
+            whole = scale < 0.7 || scale > 1.5;
+            if (whole) scale = before[i] / all;
+            if (whole && (scale < 0.9 || scale > 1.1)) continue;
+            for (n = 0; n < nn; n++) {
+                int mat = mat_nd(n);
+                if (mat == CoSi || mat == CoSi2 || mat == NiSi || mat == NiSi2 ||
+                    (whole && (mat == Si || mat == Poly) && (!nd_touch || nd_touch[n])))
+                    sol_nd(n, slot) *= scale;
+            }
+        }
+        /* Clamp active <= total after rescaling */
+        for (i = 0; i < 4; i++) {
+            int st = imptosol[imp[i]], sa = imptosol[imp[i + 4]];
+            if (st < 0 || sa < 0) continue;
+            for (n = 0; n < nn; n++)
+                if (sol_nd(n, sa) > sol_nd(n, st)) sol_nd(n, sa) = sol_nd(n, st);
+        }
+        free(nd_touch);
     }
 }
 

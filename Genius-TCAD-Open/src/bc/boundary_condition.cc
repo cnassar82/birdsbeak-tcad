@@ -644,7 +644,7 @@ SchottkyContactBC::SchottkyContactBC(SimulationSystem  & system, const std::stri
   flag("reflection") = false;
   flag("tunneling")   = true;    // thermionic-field and field emission, schottky_barrier.h
   scalar("tunnel.mn") = 0.19;
-  scalar("tunnel.mp") = 0.49;
+  scalar("tunnel.mp") = 0.16;
 }
 
 
@@ -653,7 +653,7 @@ IF_Metal_SchottkyBC::IF_Metal_SchottkyBC(SimulationSystem  & system, const std::
   MESSAGE<<"  Initializing \""<< label <<"\" as Resistance Schottky Contact BC..."<<std::endl; RECORD();
   flag("tunneling")   = true;    // thermionic-field and field emission, schottky_barrier.h
   scalar("tunnel.mn") = 0.19;
-  scalar("tunnel.mp") = 0.49;
+  scalar("tunnel.mp") = 0.16;
   _current_flow = 0.0;
 }
 

@@ -269,10 +269,13 @@ int diffuse( char *par, struct par_str *param )
 	const char *mt = suprem_option("SUPREM4_MIN_DIFFUSION_TEMP");
 	double tmin = mt ? atof(mt) : 0;
 	const double tmax_c = (t_start_c > t_end_c) ? t_start_c : t_end_c;
-	if (tmin > 500 && tmax_c < tmin && tmax_c >= 500 && !getenv("SUPREM4_MIN_DIFFUSION_TEMP")) {
-	    int r;
-	    for (r = 0; r < nreg; r++) if (mat_reg(r) == CoSi2) hold_active = 1;
-	    if (hold_active) tmin = 500;
+	if (tmin > 500 && tmax_c >= 500 && !getenv("SUPREM4_MIN_DIFFUSION_TEMP")) {
+	    int r, has_cosi2 = 0;
+	    for (r = 0; r < nreg; r++) if (mat_reg(r) == CoSi2) has_cosi2 = 1;
+	    if (has_cosi2) {
+		if (tmax_c < tmin) hold_active = 1;
+		tmin = 500;
+	    }
 	}
 	if (tmin > 0 && tmax_c < tmin) {
 	    fprintf(stderr, "[diffuse] %.0f -> %.0f C is below %.0f C: negligible diffusion, step skipped (%.4g min)\n",

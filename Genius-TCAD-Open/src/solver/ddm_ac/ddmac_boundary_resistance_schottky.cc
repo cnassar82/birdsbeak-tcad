@@ -232,6 +232,14 @@ void IF_Metal_SchottkyBC::DDMAC_Fill_Matrix_Vector( Mat A, Vec b, const Mat J, c
     // add schottky current to resistance region
     MatSetValues(A, 1, &resistance_node_psi_offset_re, col_re.size(), &col_re[0], (Fn+Fp).getADValue(), ADD_VALUES);
     MatSetValues(A, 1, &resistance_node_psi_offset_im, col_im.size(), &col_im[0], (Fn+Fp).getADValue(), ADD_VALUES);
+    // boundary control-volume carrier storage -j*omega*e*(dn - dp)*vol
+    {
+      const PetscScalar wv = omega*e*semiconductor_node->volume();
+      MatSetValue(A, resistance_node_psi_offset_re, col_im[node_n_offset],  wv, ADD_VALUES);
+      MatSetValue(A, resistance_node_psi_offset_im, col_re[node_n_offset], -wv, ADD_VALUES);
+      MatSetValue(A, resistance_node_psi_offset_re, col_im[node_p_offset], -wv, ADD_VALUES);
+      MatSetValue(A, resistance_node_psi_offset_im, col_re[node_p_offset],  wv, ADD_VALUES);
+    }
     
     
     // compute displacement current

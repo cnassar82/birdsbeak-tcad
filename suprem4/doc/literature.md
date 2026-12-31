@@ -127,7 +127,7 @@ Comparison of the models with these sources: `doc/silicide_literature_validation
 | Pisch, MRS Proc. 402, 51 (1995) (abstract) | Arsenic diffusivity in CoSi2 | `data/modelrc` |
 | Hoummada (2006), as shown in [SISPAD 2013, P14](https://in4.iue.tuwien.ac.at/pdfs/sispad2013/P14.pdf) | Arsenic pushed ahead of NiSi (SIMS); segregation and range fitted to it | `data/modelrc`, `src/oxide/geometry_core.c` |
 | Berkeley ERL-96-36 (1996), [PDF](https://www2.eecs.berkeley.edu/Pubs/TechRpts/1996/ERL-96-36.pdf) | Boron out-diffusion from CoSi2; CoSi2 thickness | validation |
-| N. Stavitski et al., IEEE Electron Device Lett. 29, 378 (2008), [PDF](https://ris.utwente.nl/ws/files/6873332/stavitski_edl.pdf) | Contact resistivity of NiSi on n- and p-type silicon; hole tunnelling mass fitted to it | `Genius-TCAD-Open/include/bc/schottky_barrier.h` |
+| N. Stavitski et al., IEEE Electron Device Lett. 29, 378 (2008), [PDF](https://ris.utwente.nl/ws/files/6873332/stavitski_edl.pdf) | Contact resistivity of NiSi on n- and p-type silicon (validated against exact image-rounded WKB with Si $m_t=0.19$, $m_{lh}=0.16$) | `Genius-TCAD-Open/include/bc/schottky_barrier.h` |
 | Spraggs, thesis, University of Surrey (1993), [PDF](https://openresearch.surrey.ac.uk/view/delivery/44SUR_INST/12139360180002346/13140286530002346) | CoSi2/n-Si diode: I-V, temperature dependence, C-V | validation |
 | R. J. Hauenstein et al., J. Vac. Sci. Technol. A 4, 860 (1986), [PDF](https://authors.library.caltech.edu/records/12193/files/HAUjvsta86.pdf) | NiSi2/n-Si(111) diodes, type A and type B | validation |
 | J. C. Hensel et al., Appl. Phys. Lett. 44, 913 (1984) | Resistivity of CoSi2 and NiSi2 against temperature | `Genius-TCAD-Open/src/material/` |

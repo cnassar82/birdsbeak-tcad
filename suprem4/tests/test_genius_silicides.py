@@ -317,6 +317,26 @@ def test_schottky_capacitance_genius():
         assert abs(doping / 1e16 - 1) < 0.1, f"C-V doping {doping:.3e} cm-3 (1e16 in the silicon), C = {cap} F"
         print(f"  PASS ACSWEEP: C(0 V)={cap[0]:.3e} F, C(-1 V)={cap[1]:.3e} F, doping from C-V {doping:.2e} (1e16)")
 
+    # High-doping AC check: boundary CV carrier storage must preserve positive capacitance and AC KCL
+    with tempfile.TemporaryDirectory() as td:
+        out, _ = _diode(Path(td), "phosphorus", "1e19",
+                        contact_export.DeviceModels(mobility="IALM", damping=True, schottky_tunneling=True),
+                        ac.format("19"))
+        lines = (out / "ac19.dat").read_text(encoding="utf-8").splitlines()
+        head = [m.group(1) for m in (re.match(r"^#\s+\d+\s+(.+)$", x) for x in lines) if m]
+        row = [float(x) for x in next(x for x in lines if x.strip() and not x.startswith("#")).split()]
+        col = lambda pat: row[next(i for i, h in enumerate(head) if re.match(pat, h, re.I))]  # noqa: E731
+        c_aa = col(r"c\(anode,anode[\[)]")
+        c_ac = col(r"c\(anode,cathode[\[)]")
+        g_aa = col(r"g\(anode,anode[\[)]")
+        g_ac = col(r"g\(anode,cathode[\[)]")
+        kcl_c = abs(c_aa + c_ac) / max(abs(c_aa), 1e-30)
+        kcl_g = abs(g_aa + g_ac) / max(abs(g_aa), 1e-30)
+        assert c_aa > 0 and kcl_c < 1e-4 and kcl_g < 1e-4, (
+            f"1e19 AC KCL/C failure: C(a,a)={c_aa:.3e}, C(a,c)={c_ac:.3e} (err={kcl_c:.2e}), G err={kcl_g:.2e}"
+        )
+        print(f"  PASS ACSWEEP 1e19 (tunnelling): C(a,a)={c_aa:.3e} F > 0, KCL err C={kcl_c:.1e}, G={kcl_g:.1e}")
+
 
 def test_fusi_gate_device_mesh():
     """Verify regrid device inserts 1 nm structured channel rows under a CoSi2 FUSI gate."""

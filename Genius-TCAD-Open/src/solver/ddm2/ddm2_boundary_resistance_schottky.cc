@@ -197,14 +197,14 @@ void IF_Metal_SchottkyBC::DDM2_Function(PetscScalar * x, Vec f, InsertMode &add_
         PetscScalar Tp = -((2-r)/(1-r)*p - 1.0/(r*(1-r))*semiconductor_node_data->p() + (1-r)/r*semiconductor_node_data->p_last())
                          / (SolverSpecify::dt_last+SolverSpecify::dt) * semiconductor_node->volume();
         inject_current += Tn;
-        inject_current += Tp;
+        inject_current -= Tp;
       }
       else //first order
       {
         PetscScalar Tn = -(n - semiconductor_node_data->n())/SolverSpecify::dt*semiconductor_node->volume();
         PetscScalar Tp = -(p - semiconductor_node_data->p())/SolverSpecify::dt*semiconductor_node->volume();
         inject_current += Tn;
-        inject_current += Tp;
+        inject_current -= Tp;
       }
     }
 
@@ -443,7 +443,7 @@ void IF_Metal_SchottkyBC::DDM2_Jacobian(PetscScalar * x, SparseMatrix<PetscScala
                          / (SolverSpecify::dt_last+SolverSpecify::dt)*semiconductor_node->volume();
         // ADD to Jacobian matrix
         jac->add( resistance_node->global_offset(),  semiconductor_node->global_offset() +1,  Tn.getADValue(3) );
-        jac->add( resistance_node->global_offset(),  semiconductor_node->global_offset() +2,  Tp.getADValue(4) );
+        jac->add( resistance_node->global_offset(),  semiconductor_node->global_offset() +2,  -Tp.getADValue(4) );
       }
       else //first order
       {
@@ -451,7 +451,7 @@ void IF_Metal_SchottkyBC::DDM2_Jacobian(PetscScalar * x, SparseMatrix<PetscScala
         AutoDScalar Tp = -(p - semiconductor_node_data->p())/SolverSpecify::dt*semiconductor_node->volume();
         // ADD to Jacobian matrix
         jac->add( resistance_node->global_offset(),  semiconductor_node->global_offset() +1,  Tn.getADValue(3) );
-        jac->add( resistance_node->global_offset(),  semiconductor_node->global_offset() +2,  Tp.getADValue(4) );
+        jac->add( resistance_node->global_offset(),  semiconductor_node->global_offset() +2,  -Tp.getADValue(4) );
       }
     }
 
