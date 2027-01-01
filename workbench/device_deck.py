@@ -9,6 +9,8 @@ makes, and `test` cards write the standard measurements:
             dit=1e12 adds interface traps (cm-2 eV-1, uniform over the gap) on every Si/insulator interface
             nint=3e11 sets the interface charge that scatters the channel carriers in IALM (cm-2)
             temp=350 the ambient temperature; self_heating=lattice rth=2e4 the device heats itself (thermal.py)
+    trap type=bulk charge=acceptor density=1e16 energy=0.2 sigma=1e-15     one level of traps, eV from midgap; any number
+            of cards; type=interface density= in cm-2; shape=tail density=1e14 width=0.05 a tail from the band edge, per eV
     CONTACT Type=GateContact ID=gate WorkFunction=5.29   placed on the conductor under GDS label "gate";
             Label=<label> names another label, Label=backside the wafer backside; Material= picks a conductor;
             Label=a+b wires the conductors under several labels to one electrode (Kelvin force and sense)
@@ -21,6 +23,10 @@ makes, and `test` cards write the standard measurements:
     test see contact=drain bias=1.8 let=10 x=1.2     a particle strike: current spike, collected charge
     test optical contact=cathode bias=3 wavelength=0.633 intensity=1     photocurrent, quantum efficiency, light pulse
     test inverter vdd=1.8 load=1e4 cap=1e-14         resistor-loaded inverter: transfer curve, noise margins, delays
+    test hysteresis vds=0.05 vgs.stop=1.8 rates=1e4,1e6,1e8     the gate up and down: window of VT (reliability.py)
+    test bti vds=-0.05 vgs.stop=-1.8 vgs.stress=-2.8            negative bias stress: VT shift up to 10 years
+    test hci vds=0.05 vds.high=1.8 vgs.stop=1.8 vds.stress=3 vgs.stress=1.2     hot carriers: damage, life against stress
+    test tddb vgs.stress=8,9,10                      life of the gate oxide at these voltages
     SOLVE Type=DCSWEEP ...                           Genius cards after a test run within that test
 
 The workbench writes IMPORT, the CONTACT cards, equilibrium and END, and GLOBAL and METHOD unless the file
@@ -30,13 +36,14 @@ Biases are written in the device's own polarity: a PMOS file has negative voltag
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 import json
 from pathlib import Path
 import re
 
-from contact_export import CONDUCTORS, MOBILITY_MODELS, TAT_MODELS, DeviceModels
+from contact_export import CONDUCTORS, MOBILITY_MODELS, TAT_MODELS, DeviceModels, TrapCard
 from electrical import MEASUREMENTS
+import reliability
 import thermal
 import time_tests
 
@@ -46,7 +53,8 @@ TOKEN = re.compile(r"""[^\s=]+\s*=\s*(?:"[^"]*"|'[^']*'|\S+)|\S+""")
 KINDS = {"transfer": MEASUREMENTS[1], "output": MEASUREMENTS[0], "bvdss": MEASUREMENTS[2], "cv": MEASUREMENTS[3],
          "gummel": MEASUREMENTS[4], "icvce": MEASUREMENTS[5], "diode": MEASUREMENTS[6], "ac": MEASUREMENTS[7],
          "transient": time_tests.TRANSIENT, "see": time_tests.SEE, "optical": time_tests.OPTICAL,
-         "inverter": time_tests.INVERTER, "custom": "custom"}
+         "inverter": time_tests.INVERTER, "hysteresis": reliability.HYSTERESIS, "bti": reliability.BTI,
+         "hci": reliability.HCI, "tddb": reliability.TDDB, "custom": "custom"}
 CUSTOM = "custom"
 # test card keyword -> measurement_cards field, per test
 KEYS = {
@@ -82,6 +90,18 @@ KEYS = {
                 "t.on": "t_on", "t.edge": "t_edge", "t.stop": "t_stop", "dt.max": "dt_max", "ramp": "ramp_step"},
     "inverter": {"drain": "drain", "gate": "gate", "source": "source", "prefix": "prefix", "vdd": "vdd", "load": "load",
                  "cap": "cap", "vin.step": "sweep_step", "t.edge": "t_edge", "t.hold": "t_hold", "dt.max": "dt_max"},
+    "hysteresis": {"drain": "drain", "gate": "gate", "source": "source", "prefix": "prefix", "vds": "drain_bias", "vgs.start": "start",
+                   "vgs.stop": "stop", "vgs.step": "sweep_step", "rates": "rates", "criterion": "criterion", "ramp": "ramp_step",
+                   "temps": "temperatures"},
+    "bti": {"drain": "drain", "gate": "gate", "source": "source", "prefix": "prefix", "vds": "drain_bias", "vgs.start": "start",
+            "vgs.stop": "stop", "vgs.step": "sweep_step", "vgs.stress": "gate_stress", "times": "times", "limit": "limit",
+            "criterion": "criterion", "nf": "nf", "nit": "nit", "ramp": "ramp_step", "temps": "temperatures"},
+    "hci": {"drain": "drain", "gate": "gate", "source": "source", "prefix": "prefix", "vds": "drain_bias", "vds.high": "drain_bias_high",
+            "vgs.start": "start", "vgs.stop": "stop", "vgs.step": "sweep_step", "vds.stress": "drain_stress",
+            "vgs.stress": "gate_stress", "times": "times", "limit": "limit", "criterion": "criterion", "rate": "rate", "power": "power",
+            "measured": "measured_loss", "measured.time": "measured_time", "ramp": "ramp_step"},
+    "tddb": {"gate": "gate", "prefix": "prefix", "vgs.stress": "levels", "width": "width", "area": "area", "weibull": "slope",
+             "ppm": "share", "ramp": "ramp_step", "temps": "temperatures"},
     "custom": {"prefix": "prefix"},
 }
 DEFAULTS = {
@@ -110,12 +130,21 @@ DEFAULTS = {
                 "t_edge": "", "t_stop": "", "dt_max": "", "ramp_step": "0.1"},
     "inverter": {"drain": "drain", "gate": "gate", "source": "source", "prefix": "inverter", "cap": "", "sweep_step": "0.05",
                  "t_edge": "2e-11", "t_hold": "", "dt_max": ""},
+    "hysteresis": {"drain": "drain", "gate": "gate", "source": "source", "prefix": "hysteresis", "start": "0", "sweep_step": "0.02",
+                   "criterion": "1e-7", "ramp_step": "0.1", "temperatures": ""},
+    "bti": {"drain": "drain", "gate": "gate", "source": "source", "prefix": "bti", "start": "0", "sweep_step": "0.05",
+            "times": "1, 100, 1e4, 1e6", "limit": "0.05", "criterion": "1e-7", "nf": "", "nit": "", "ramp_step": "0.1", "temperatures": ""},
+    "hci": {"drain": "drain", "gate": "gate", "source": "source", "prefix": "hci", "start": "0", "sweep_step": "0.05",
+            "times": "1, 100, 1e4, 1e6", "limit": "10", "criterion": "1e-7", "rate": "", "power": "",
+            "measured_loss": "", "measured_time": "", "ramp_step": "0.1"},
+    "tddb": {"gate": "gate", "prefix": "tddb", "width": "1", "area": "", "slope": "2", "share": "100", "ramp_step": "0.2", "temperatures": ""},
     "custom": {"prefix": "custom"},
 }
 REQUIRED = {"transfer": ("vds", "vgs.stop"), "output": ("vgs", "vds.stop"), "bvdss": ("vds.stop",),
             "cv": ("vg.start", "vg.stop"), "gummel": ("vce", "vbe.stop"), "icvce": ("ib", "vce.stop"),
             "diode": (), "ac": ("vgs", "vds"), "transient": ("v.high",), "see": ("bias", "let"), "optical": ("bias",),
-            "inverter": ("vdd", "load"), "custom": ("prefix",)}
+            "inverter": ("vdd", "load"), "hysteresis": ("vds", "vgs.stop", "rates"), "bti": ("vds", "vgs.stop", "vgs.stress"),
+            "hci": ("vds", "vds.high", "vgs.stop", "vds.stress", "vgs.stress"), "tddb": ("vgs.stress",), "custom": ("prefix",)}
 IMPACT = {"local": "Local", "existing": "Existing model"}
 MATERIALS = {"poly": 4, "polysilicon": 4, "aluminum": 6, "aluminium": 6, "al": 6, "titanium": 9, "ti": 9,
              "tisi2": 10, "silicide": 10, "molybdenum": 11, "mo": 11,
@@ -205,7 +234,7 @@ def flag(value: str, name: str) -> bool:
 
 
 def physics(params: dict[str, str], line: int) -> DeviceModels:
-    names = {item.name: item.type for item in fields(DeviceModels)}
+    names = {item.name: item.type for item in fields(DeviceModels) if item.name != "traps"}
     values = {}
     for key, value in params.items():
         name = key.casefold()
@@ -234,6 +263,29 @@ def physics(params: dict[str, str], line: int) -> DeviceModels:
         return DeviceModels.from_dict(values)
     except ValueError as error:
         raise ValueError(f"Line {line}: {error}") from None
+
+
+def trap(params: dict[str, str], line: int) -> TrapCard:
+    """A `trap` card."""
+    names = {item.name.replace("_", ""): item.name for item in fields(TrapCard)}
+    values = {}
+    for key, value in params.items():
+        name = names.get(key.casefold().replace("_", "").replace(".", ""))
+        if name is None:
+            raise ValueError(f"Line {line}: trap has no {key}= (use {', '.join(names)}).")
+        if name in ("type", "charge", "shape"):
+            values[name] = value.casefold()
+            continue
+        try:
+            values[name] = float(value)
+        except ValueError:
+            raise ValueError(f"Line {line}: {key}= needs a number.") from None
+    card = TrapCard(**values)
+    try:
+        card.check()
+    except ValueError as error:
+        raise ValueError(f"Line {line}: {error}") from None
+    return card
 
 
 def contact(params: dict[str, str], line: int) -> dict:
@@ -353,7 +405,7 @@ def test_card(kind: str, values: dict[str, str]) -> str:
 def parse(text: str, path: str = "") -> DeviceDeck:
     """Read a device file whose {{factor}} values are already filled in."""
     deck = DeviceDeck(str(path), DeviceModels())
-    seen_physics = False
+    seen_physics, traps = False, []
     for line, raw in enumerate(text.splitlines(), 1):
         if ENV_LINE.match(raw):   # a Genius environment switch (runner.deck_environment) applies to every run
             deck.options.append(raw.strip())
@@ -367,6 +419,10 @@ def parse(text: str, path: str = "") -> DeviceDeck:
             if seen_physics:
                 raise ValueError(f"Line {line}: write one physics card.")
             deck.models, seen_physics = physics(params, line), True
+        elif command == "trap":
+            if deck.tests:
+                raise ValueError(f"Line {line}: put trap cards before the first test.")
+            traps.append(trap(params, line))
         elif command == "contact":
             if deck.tests:
                 raise ValueError(f"Line {line}: put CONTACT cards before the first test.")
@@ -389,6 +445,7 @@ def parse(text: str, path: str = "") -> DeviceDeck:
                              "a run of your own).")
         else:
             deck.options.append(raw.strip())
+    deck.models = replace(deck.models, traps=tuple(traps))
     prefixes = []
     for item in deck.tests:
         try:

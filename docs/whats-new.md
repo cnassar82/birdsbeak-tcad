@@ -19,6 +19,9 @@ This page records notable changes in each release of Bird's Beak TCAD, including
 - **Heat and transient solvers of Genius corrected:** a forward diode missed about 85 % of its heat, source and drain currents left out the displacement current through the oxide, and particle strikes crashed in 3D. This matters if you wrote such Genius files yourself.
 - **Tunneling along a path:** `bbt=nonlocal` and `tat=nonlocal` follow the real shape of the bands in 2D devices, for leakage at gate corners, strongly leaking junctions, low temperature, and tunnel transistors. Within a factor of 2 of a published diode at 295–392 K without fitted tunneling constants; two more heavily doped diodes are not reproduced ([Leakage models](device-simulation.md#leakage-models), [Validation](validation.md#11-tunneling-in-junctions)).
 - **Published band-to-band constants for silicon:** `bbt_constants=indirect` for `bbt=local` and `bbt=hurkx`. The defaults are unchanged.
+- **Traps and hysteresis:** `trap` cards put trap levels or band tails into the silicon or at its interfaces, and `test hysteresis` shows how far $V_T$ shifts between the gate going up and down ([Traps](device-simulation.md#traps)).
+- **Ageing:** `test bti`, `test hci` and `test tddb` estimate the $V_T$ shift under negative bias stress, hot-carrier damage, and the life of the gate oxide. The laws come from published samples and need your own constants for a real process; the hot-carrier test cannot predict the loss of current ([Validation](validation.md#15-traps-hysteresis-and-ageing)).
+- **Transients with traps corrected:** terminal currents missed each other by 0.09 to 0.3 %.
 - **Leakage and breakdown sweeps 2.4 to 4.7 times as fast** (`tat=on`, `bbt=`, `impact=local`), with the same currents.
 - **Changed DC results:** breakdown and substrate current with both `vandort=on` and `impact=local`. The quasi-Fermi levels left out the van Dort shift.
 

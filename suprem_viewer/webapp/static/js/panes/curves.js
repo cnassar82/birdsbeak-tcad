@@ -116,7 +116,7 @@ export class CurvesPane extends Pane {
         x: o.x.map((v) => (v === null ? NaN : st.absX ? Math.abs(v) : v)), y: o.y.map((v) => (v === null ? NaN : st.logY ? Math.abs(v) : v)) });
     });
     const yl = st.y === TEST_Y ? this.groups[0].measurement?.y_label || "each curve's test column" : st.y;
-    this.chart.set({ series, ylog: st.logY, xlog: /^f(requency)? \[Hz\]$/i.test(st.x || ""), xlabel: st.absX ? `|${st.x}|` : st.x, ylabel: (st.logY ? `|${yl}|` : yl) + (st.width !== 1 ? `  (× ${st.width} µm)` : ""), keepView });
+    this.chart.set({ series, ylog: st.logY, xlog: /^f(requency)? \[Hz\]$/i.test(st.x || "") || !!(this.groups[0]?.measurement?.log_x && st.x === this.groups[0].measurement.x), xlabel: st.absX ? `|${st.x}|` : st.x, ylabel: (st.logY ? `|${yl}|` : yl) + (st.width !== 1 ? `  (× ${st.width} µm)` : ""), keepView });
     this.status(`${k} simulated curve(s), ${this.overlays.length} reference series${st.width !== 1 ? `; currents × ${st.width} µm` : ""}`);
   }
 

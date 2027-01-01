@@ -54,6 +54,7 @@
 #include "field_source.h"
 #include "enum_solution.h"
 #include "spice_ckt.h"
+#include "aging.h"
 
 
 #ifdef TCAD_SOLVERS
@@ -269,6 +270,11 @@ int SolverControl::mainloop()
 
     if(c.key() == "ATTACH")
       this->set_electrode_source ( c );
+
+    if(c.key() == "AGING")
+    {
+      if( this->do_aging ( c ) != 0 ) return 1;
+    }
 
     if(c.key() == "EXTEND")
       this->extend_to_3d( c );
@@ -1316,6 +1322,34 @@ int SolverControl::do_solve( const Parser::Card & c )
 
 
 
+int  SolverControl::do_aging  ( const Parser::Card & c )
+{
+  const std::string prefix = c.get_string("out.prefix", "");
+  const std::string file = prefix.empty() ? "" : prefix + ".dat";
+  if( c.is_enum_value("type", "stress") )
+    return aging_stress(system(), c.get_string("electrode", ""), c.get_real("hc.length", 6.5e-6)*cm, file) ? 0 : 1;
+
+  AgingLaw law;
+  law.Nf         = c.get_real("nf", 0.0);
+  law.Nf_power   = c.get_real("nf.power", 1.5);
+  law.Nit        = c.get_real("nit", 0.0);
+  law.Nit_power  = c.get_real("nit.power", 1.5);
+  law.Nit_tox    = c.get_real("nit.tox", 0.0);
+  law.hot        = c.get_real("hc.rate", 0.0);
+  law.hot_power  = c.get_real("hc.power", 0.5);
+  law.hot_energy = c.get_real("hc.energy", 3.7);
+  law.hot_lambda = c.get_real("hc.lambda", 1.06e-6);
+  law.hot_max    = c.get_real("hc.max", 1e13);
+  if( law.Nf < 0 || law.Nit < 0 || law.hot < 0 || law.hot_power <= 0 || law.hot_energy <= 0 || law.hot_lambda <= 0 || law.hot_max < 0 )
+  {
+    MESSAGE<<"ERROR at " <<c.get_fileline()<< " AGING: a negative density, or an HC parameter that is not positive." << std::endl; RECORD();
+    return 1;
+  }
+  return aging_damage(system(), law, file) ? 0 : 1;
+}
+
+
+//------------------------------------------------------------------------------
 int  SolverControl::set_electrode_source  ( const Parser::Card & c )
 {
 

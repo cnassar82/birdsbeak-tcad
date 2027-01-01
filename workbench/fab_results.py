@@ -81,6 +81,13 @@ ELECTRICAL = (
     ("NMH_V", "NMH", "V", 1.0),
     ("tpHL_s", "tpHL", "ps", 1e12),
     ("tpLH_s", "tpLH", "ps", 1e12),
+    ("window_mV", "VT window", "mV", 1.0),
+    ("dVT_mV", "ΔVT (10 y)", "mV", 1.0),
+    ("life_ratio", "Hot carriers: life at the supply / at the stress", "", 1.0),
+    ("lifetime_s", "Life", "s", 1.0),
+    ("t_ppm_E_s", "Oxide life (E model)", "s", 1.0),
+    ("t_ppm_1E_s", "Oxide life (1/E model)", "s", 1.0),
+    ("V10y_E_V", "V for 10 y", "V", 1.0),
 )
 _CACHE: dict = {}
 _LOCK = threading.Lock()

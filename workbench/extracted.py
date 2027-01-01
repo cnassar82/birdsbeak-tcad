@@ -88,13 +88,37 @@ LABELS = {
     "tpLH_s": ("Delay, output rising (tpLH)", "s"),
     "tpd_s": ("Propagation delay (mean)", "s"),
     "E_supply_J": ("Energy from the supply, one pulse", "J/µm"),
+    "window_mV": ("Widest VT window between the gate going up and down", "mV"),
+    "window_rate_V_s": ("Rate of the widest window", "V/s"),
+    "dVT_mV": ("VT shift after 10 years of stress", "mV"),
+    "dgm_pct": ("Change of gm after 10 years", "%"),
+    "dIon_pct": ("Change of the current at VGS stop after 10 years", "%"),
+    "dIdlin_pct": ("Change of the linear current after 10 years (charge only)", "%"),
+    "Idsat_A": ("Saturation current before the stress", "A/µm"),
+    "dIdsat_pct": ("Change of the saturation current after 10 years (charge only)", "%"),
+    "dIdsat_rev_pct": ("The same with source and drain exchanged", "%"),
+    "life_ratio": ("Life at the supply over life at the stress voltage", ""),
+    "n_time": ("Power of the time", ""),
+    "lifetime_s": ("Time to the allowed damage", "s"),
+    "dNf_cm2": ("Largest fixed charge after 10 years", "cm⁻²"),
+    "dNit_cm2": ("Largest density of new interface traps after 10 years", "cm⁻²"),
+    "F_heat_MV_cm": ("Largest field that heats the carriers", "MV/cm"),
+    "x_damage_um": ("Place of the largest damage", "µm"),
+    "E_ox_MV_cm": ("Largest field in the gate oxide", "MV/cm"),
+    "t63_E_s": ("Life of 63 % of the oxides (E model)", "s"),
+    "t63_1E_s": ("Life of 63 % of the oxides (1/E model)", "s"),
+    "t_ppm_E_s": ("Time to the allowed failures (E model)", "s"),
+    "t_ppm_1E_s": ("Time to the allowed failures (1/E model)", "s"),
+    "V10y_E_V": ("Gate voltage for 10 years (E model)", "V"),
+    "V10y_1E_V": ("Gate voltage for 10 years (1/E model)", "V"),
+    "area_cm2": ("Gate area", "cm²"),
 }
 GAMMA = re.compile(r"gamma_vbs(\d+(?:\.\d+)?)_V05")
 # Conditions of a result, shown with the value they qualify rather than as rows of their own.
 CONTEXT = {"criterion_A", "last_voltage_V", "last_Vds_V", "max_abs_Id_A", "points", "Vg_min_V", "Vg_max_V",
            "target_V", "Ion_Vgs_V", "Ioff_Vgs_V", "Vds_V", "Vbs_V", "status", "detail", "gamma_V05",
            "Ion_Vds_V", "Idlin_Vgs_V", "Idlin_Vds_V", "frequency_Hz", "current_sum_error", "kcl_error",
-           "T_min_K", "T_max_K", "Ea_at_V"}
+           "T_min_K", "T_max_K", "Ea_at_V", "T_K", "stress_V", "ppm"}
 OK_STATUS = {"curve_ready", "criterion_reached", "ok", "OK", "measured", "curves_ready", "Completed"}
 
 

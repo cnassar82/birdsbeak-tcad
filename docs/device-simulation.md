@@ -63,6 +63,27 @@ The `physics` card generates the Genius `BOUNDARY`, `PMI`, and `MODEL` cards for
 | `rth=` | `0` | Thermal resistance from the simulated backside to the ambient, in K·µm/W: the value for 1 µm of device width. Needs `self_heating=`. `0` holds the backside at `temp`. |
 | `schottky_mn=`, `schottky_mp=` | `0.19`, `0.16` | Electron and hole tunneling masses through Schottky barriers, in units of $m_0$ (range `0.01` to `5`). |
 
+### Traps
+
+`dit=` gives uniform interface traps. For others, add `trap` cards below the `physics` card (**+ Traps…** in the Electrical view), as many as you need:
+
+```text
+trap type=interface charge=acceptor density=5e11 energy=0.2 sigma=1e-16
+trap type=bulk charge=donor density=1e16 energy=-0.3
+trap type=interface shape=tail charge=acceptor density=1e13 width=0.05
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `type=` | `interface` | `interface`: every silicon/insulator interface. `bulk`: everywhere in the silicon. |
+| `charge=` | `acceptor` | `acceptor`: negative when occupied. `donor`: positive when empty. |
+| `density=` | required | In cm⁻² at interfaces, cm⁻³ in the bulk. With `shape=tail`: at the band edge, per eV. |
+| `energy=` | `0` | Level in eV from midgap, positive towards the conduction band ($-0.56$ to $0.56$). |
+| `sigma=` | `1e-15` | Capture cross section in cm²; `sigman=` and `sigmap=` set electrons and holes apart. It decides how fast the traps follow. |
+| `shape=`, `width=` | `level`, `0.05` | `tail`: density falling as $\exp(-\Delta E/\text{width})$ from the conduction band (acceptors) or valence band (donors). One of each with `dit=` makes a U. |
+
+The traps work in DC, AC and transient tests. They do not feed `tat=`, which has midgap traps of its own.
+
 ### Leakage models
 
 Every leakage mechanism has its own switch on the `physics` card, and in Wafer Fab under **Physics… → Leakage and generation**: `srh`, `auger`, `tat`, `bbt`, `impact`, `surface_recomb`, `dit`, `gate_tunneling`, `hot_carrier`, and `schottky_tunneling`. A file that names none of them gives the same terminal currents as before.
@@ -249,12 +270,17 @@ Each `test` card launches one self-contained Genius run and writes a `<prefix>.m
 | `test inverter` | Transistor with a load resistor to the supply: $V_{out}$–$V_{in}$, then a pulse on the gate | **`vdd`**, **`load`** (Ω), `cap` (F at the output), `vin.step` (`0.05`), `t.edge` (`2e-11` s), `t.hold`, `dt.max` |
 | `test see` | Particle strike (single event) with the contact held at a bias | **`bias`**, **`let`** (MeV·cm²/mg), `vgs`, `x`, `y`, `z`, `angle` (from the vertical), `radius` (`0.05` µm), `t.char` (`2e-12` s), `t.peak`, `t.stop` (`1e-9`), `dt.max`, `ramp` (`0.1`) |
 | `test optical` | Light from above: steady photocurrent, then a light pulse. 2D only | **`bias`**, `wavelength` (`0.633` µm, 0.2–1.2), `intensity` (`1` W/cm²), `t.on` (`1e-9` s), `t.edge`, `t.stop`, `dt.max`, `ramp` (`0.1`) |
+| `test hysteresis` | Gate up and down at each rate; window between the two thresholds. 2D only | **`vds`**, **`vgs.stop`**, **`rates`** (V/s, comma-separated), `vgs.start` (`0`), `vgs.step` (`0.02`), `criterion` (`1e-7`), `temps` |
+| `test bti` | Transfer curve before and after negative gate stress, up to 10 years. 2D only | **`vds`**, **`vgs.stop`**, **`vgs.stress`** (negative), `times` (`1,100,1e4,1e6` s), `limit` (`0.05` V), `criterion`, `nf` (`1.35e11`), `nit` (`2.2e12`), `temps` |
+| `test hci` | Hot-carrier stress at the drain: damage, and life at the supply over life at the stress. 2D only | **`vds`**, **`vds.high`** (supply), **`vgs.stop`**, **`vds.stress`**, **`vgs.stress`**, `measured` (%), `measured.time` (s), `limit` (`10` %), `times`, `rate` (`1.1e12`), `power` (`0.26`) |
+| `test tddb` | Life of the gate oxide at a list of gate voltages. 2D only | **`vgs.stress`**, `width` (`1` µm), `area` (cm², default: this transistor), `weibull` (`2`), `ppm` (`100`), `temps` |
 | `test custom` | Runs your own Genius `SOLVE` / `EXPORT` / `HOOK` cards that follow it (no automatic extraction) | **`prefix`** |
 
-Every test accepts `prefix=` (unique per device, defaults `transfer`, `output`, `bvdss`, `cv`, `ac`, `diode`, `gummel`, `icvce`, `transient`, `inverter`, `see`, `optical`) and terminal overrides matching your `CONTACT ID=` names:
+Every test accepts `prefix=` (unique per device, defaults `transfer`, `output`, `bvdss`, `cv`, `ac`, `diode`, `gummel`, `icvce`, `transient`, `inverter`, `see`, `optical`, `hysteresis`, `bti`, `hci`, `tddb`) and terminal overrides matching your `CONTACT ID=` names:
 
 - `transfer`: `drain`, `gate`, `source` (defaults match those names) and `body` (empty by default; required when `vbs=` is set)
-- `output`, `bvdss`, `ac`, `inverter`: `drain`, `gate`, `source`
+- `output`, `bvdss`, `ac`, `inverter`, `hysteresis`, `bti`, `hci`: `drain`, `gate`, `source`
+- `tddb`: `gate`
 - `transient`: `contact` (default `gate`), `sense` (`drain`)
 - `see`: `contact` (`drain`), `gate`
 - `optical`: `contact` (`cathode`)
@@ -284,6 +310,13 @@ Notes on the tests in time (`transient`, `inverter`, `see`, `optical`):
 - **Strike position:** without `x`, the track goes through the middle of the struck contact. In 2D the charge is spread evenly over 1 µm of width; only a 3D device has a real track. An LET of 1 MeV·cm²/mg creates 10.3 fC per µm of track.
 - **Charge collection takes time.** If the current has not decayed at `t.stop`, the result says that `Q_coll_C` is a lower limit. Raise `t.stop`.
 - **Light** is traced as rays with each material's refractive index, without thin-film interference. A contact over the whole surface keeps it out, and the result says so.
+
+Notes on `hysteresis`, `bti`, `hci` and `tddb`. Read [how far they can be trusted](validation.md#15-traps-hysteresis-and-ageing) first:
+
+- **Hysteresis** needs traps: `dit=` or `trap` cards. Start well below $V_T$, or some traps are full from the start. At very high rates the charging current of the gate makes a window of its own; the result then says so.
+- **Bias stress** is for PMOS transistors (negative gate stress). There is no recovery after the stress and no model for positive stress. For a process of your own, fit `nf` and `nit` to one measured shift.
+- **Hot carriers:** the simulated loss of current is far too small, because the new traps do not lower the mobility. Use the damage profile and `life_ratio`. For a life at the supply, give one measured loss of your transistor at the same stress voltages (`measured=`, `measured.time=`). Below a supply of 3.7 V, `life_ratio` is too optimistic: the law leaves out the ways in which carriers gain enough energy there.
+- **Oxide life** is given by two laws, E and 1/E, which part at low field: take the lower one. Both are for oxides above about 5 nm. Set `area=` to the gate area of the whole chip and `weibull=` to the slope of your oxide.
 
 ## Extracted Parameters
 
@@ -326,6 +359,15 @@ Each completed test writes `<prefix>.measurement.json` containing its curve refe
 | | `QE`, `absorbed` | Electrons in the contact per incident photon, and the absorbed part of the light. |
 | | `t_rise_s`, `t_fall_s` | 10–90 % times of the photocurrent. |
 | `transient`, `see` | `kcl_error` | Largest sum of all terminal currents over the largest current; a solver check, normally below 1e-6. |
+| `hysteresis` | `window_mV`, `window_rate_V_s` | Widest window (threshold going back minus threshold going out) and its rate. All rates are in the plot **Window**. |
+| `bti` | `dVT_mV`, `dgm_pct`, `dIon_pct` | Shift of the threshold, and changes of the peak transconductance and of the current at `vgs.stop`, after 10 years. |
+| | `n_time`, `lifetime_s` | Power of the time, and the time to a shift of `limit`. Without `lifetime_s`, a note says why. |
+| `bti`, `hci` | `dNf_cm2`, `dNit_cm2` | Largest fixed charge and largest density of new interface traps after 10 years. |
+| `hci` | `life_ratio`, `lifetime_s` | Life at `vds.high` over life at `vds.stress`; the life at `vds.high` itself, only with `measured=`. |
+| | `x_damage_um`, `F_heat_MV_cm` | Place of the largest damage and the field that heats the carriers there. |
+| | `dIdlin_pct`, `dIdsat_pct`, `dIdsat_rev_pct` | Change of the linear current, of the saturation current, and of that with source and drain exchanged, after 10 years. Lower bounds. |
+| `tddb` | `t63_E_s`, `t63_1E_s`, `t_ppm_E_s`, `t_ppm_1E_s` | Time until 63 % and until `ppm` of the oxides fail at the highest stress voltage, by the E and the 1/E law. |
+| | `V10y_E_V`, `V10y_1E_V` | Gate voltage at which `ppm` of the oxides fail in 10 years, if it lies within `vgs.stress`. |
 | all, with `self_heating=` | `Tmax_K`, `DeltaT_K` | Highest temperature in the device during the test, and its rise above the ambient. |
 | `gummel` | `beta_max`, `beta_max_IC_A`, `beta_max_VBE_V` | Peak DC current gain $I_C/I_B$ and the collector current and $V_{BE}$ where it occurs. |
 | | `NF`, `NE`, `IS_A`, `ISE_A` | Collector and base ideality factors and saturation currents, fitted in the exponential window above $100\times$ the $V_{BE} = 0$ leakage floor (`IC_leak_A`, `IB_leak_A`). |

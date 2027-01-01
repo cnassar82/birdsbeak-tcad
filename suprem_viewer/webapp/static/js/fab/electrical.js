@@ -139,8 +139,8 @@ function toolbar(root, problems) {
     : ["nmos", "pmos", "nfet", "pfet"].includes(type) ? (device?.dim === 1 ? "cap" : "mos")
     : "generic";
   const kinds = device?.dim === 1 && group === "cap"
-    ? ["cv", "diode", "gummel", "icvce", "custom"]
-    : (state.info.kinds[group] || state.info.kinds.mos).filter((k) => k !== "optical" || !(device?.dim > 2));   // light: 2D meshes only
+    ? ["cv", "diode", "gummel", "icvce", "tddb", "custom"]
+    : (state.info.kinds[group] || state.info.kinds.mos).filter((k) => !["optical", "hysteresis", "bti", "hci", "tddb"].includes(k) || !(device?.dim > 2));   // 2D meshes only
   const users = state.info.files[file]?.users || [];
   return h("div", { class: "el-bar" },
     h("span", { class: "muted" }, `genius/${file}` + (users.length ? ` · ${users.join(", ")}` : "")),
@@ -151,12 +151,13 @@ function toolbar(root, problems) {
       kinds.map((k) => h("option", { value: k }, state.info.titles[k] || k))),
     h("button", { title: "Add an electrode: a CONTACT card", onclick: () => cardForm("contact", { labels: device?.labels || [] }, root) }, "+ Contact…"),
     h("button", { title: "The physics models of this device", onclick: () => cardForm("physics", {}, root) }, "Physics…"),
+    h("button", { title: "Add traps in the silicon or at its interfaces: a trap card", onclick: () => cardForm("trap", {}, root) }, "+ Traps…"),
     h("button", { class: dirtyFile(file) ? "primary" : "", title: "Write the file (Ctrl+S)", onclick: () => save(root) }, "Save"),
     dirtyFile(file) ? h("button", { title: "Back to the saved file", onclick: () => { state.texts[file] = state.info.files[file]?.text ?? ""; render(root); } }, "Revert") : null);
 }
 
 // insert a card where it belongs: tests at the end, contacts after the last CONTACT (before the first
-// test), the physics card in place of the old one (or at the top, after the leading comments)
+// test), traps likewise, the physics card in place of the old one (or at the top, after the leading comments)
 function placeCard(text, what, card) {
   const lines = text.replace(/\n$/, "").split("\n");
   const isCard = (l, word) => new RegExp(`^\\s*${word}\\b`, "i").test(l);
@@ -168,8 +169,9 @@ function placeCard(text, what, card) {
       while (i < lines.length && /^\s*(#|$)/.test(lines[i])) i++;
       lines.splice(i, 0, card);
     }
-  } else if (what === "contact") {
-    const last = lines.reduce((a, l, i) => (isCard(l, "contact") ? i : a), -1);
+  } else if (what === "contact" || what === "trap") {
+    const after = what === "trap" && !lines.some((l) => isCard(l, "trap")) ? "physics" : what;      // the first trap card: below physics
+    const last = lines.reduce((a, l, i) => (isCard(l, after) ? i : a), -1);
     const firstTest = lines.findIndex((l) => isCard(l, "test"));
     const at = last >= 0 ? last + 1 : firstTest >= 0 ? firstTest : lines.length;
     lines.splice(at, 0, card);

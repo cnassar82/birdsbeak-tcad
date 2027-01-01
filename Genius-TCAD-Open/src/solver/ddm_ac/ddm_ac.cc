@@ -24,6 +24,9 @@
 #include "parallel.h"
 #include "van_dort.h"
 #include "nonlocal_tunneling.h"
+#include "ddm_solver.h"
+#include "semiconductor_region.h"
+#include "ddm_solver.h"
 #include "ddm_ac/ddm_ac.h"
 #include "ddm_ac/ddmac_utils.h"
 #include "insulator_displacement.h"
@@ -268,6 +271,10 @@ int DDMACSolver::pre_solve_process ( bool /*load_solution*/ )
 
   // flag for indicate ADD_VALUES operator.
   InsertMode add_value_flag = NOT_SET_VALUES;
+
+  // around a steady state, also after a transient
+  for ( unsigned int n=0; n<_system.n_regions(); n++ )
+    if( PMIS_Trap * trap = DDMSolverBase::region_traps(_system.region(n)) ) trap->set_time(0, 0, 0);
 
   // psi, n and p have the same place in DDML1 and in the energy balance model without temperature equations
   PetscMatrix<PetscScalar> *Jac = new PetscMatrix<PetscScalar>(n_global_dofs, n_global_dofs, n_local_dofs, n_local_dofs);

@@ -324,6 +324,7 @@ void InsulatorSemiconductorInterfaceBC::_gate_flow(const GateTarget & target, co
     const double dJ = (band->J_FN_Tunneling(a + h, 1.0) - band->J_FN_Tunneling(std::max(a - h, 0.0), 1.0))/(h + std::min(a, h));
     cc = OxideTunneling::chain(sg*band->J_FN_Tunneling(a, 1.0), dJ, field);
   }
+  flow.E = field.getValue();
   flow.J_CBET = cc.getValue();
   flow.J_VBHT = vv.getValue();
   flow.J_VBET = (vc + cv).getValue();

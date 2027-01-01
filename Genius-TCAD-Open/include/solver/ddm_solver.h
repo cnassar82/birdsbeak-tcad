@@ -29,6 +29,8 @@
 // van Dort QM state, owned by one solver instance (2026-12-02, audit G1)
 struct DDMVanDortState;
 class NonlocalTunneling;
+class PMIS_Trap;
+class SimulationRegion;
 
 /**
  * the common method for device drift-diffusion method solver
@@ -75,6 +77,15 @@ public:
    * IV curve automatically trace
    */
   virtual int solve_iv_trace();
+
+  /**
+   * the traps of a region, NULL if it has none
+   */
+  static PMIS_Trap * region_traps(SimulationRegion * region);
+
+  void set_trap_time();
+  PetscReal trap_LTE_norm();
+  bool traps_need_lower_order();
 
   /**
    * do nonlinear solve with pseudo time step

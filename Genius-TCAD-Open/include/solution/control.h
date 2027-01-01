@@ -171,6 +171,11 @@ public:
   int  set_electrode_source  ( const Parser::Card & c );
 
   /**
+   * aging of the gate interface: keeps the stress of the present operating point, or applies the damage
+   */
+  int  do_aging  ( const Parser::Card & c );
+
+  /**
    * process and do "PMI" card
    */
   int  set_physical_model  ( const Parser::Card & c );

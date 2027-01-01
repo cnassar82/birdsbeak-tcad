@@ -1,7 +1,7 @@
 """Prepare explicitly assigned SUPREM4 contacts for the existing Genius exporter."""
 
 from dataclasses import asdict, dataclass, fields, replace
-from math import isfinite
+from math import exp, isfinite
 from pathlib import Path
 import re
 import shutil
@@ -72,6 +72,60 @@ MOBILITY_MODELS = ("Genius default", "IALM", "Lucent", "Philips", "Lombardi", "H
 # A deck line "# @env NAME=VALUE" sets NAME in that Genius job's environment (runner.deck_environment);
 # Genius reads some model switches, such as the van Dort quantum correction, from its environment.
 ENV_DIRECTIVE = "# @env"
+
+
+@dataclass(frozen=True)
+class TrapCard:
+    """One `trap` card of a device file: traps in the silicon (bulk) or at its insulator interfaces."""
+    type: str = "interface"
+    charge: str = "acceptor"     # acceptor: negative when occupied; donor: positive when empty
+    density: float = 0.0         # level: cm^-3 or cm^-2; tail: at the band edge, per eV
+    energy: float = 0.0          # level: eV from midgap, positive towards the conduction band
+    sigma: float = 1e-15         # capture cross section for electrons and holes, cm^2
+    sigma_n: float | None = None
+    sigma_p: float | None = None
+    shape: str = "level"         # tail: density exp(-(distance from the band edge)/width): acceptors below the
+    width: float = 0.05          #       conduction band, donors above the valence band
+
+    def check(self):
+        if self.type not in ("bulk", "interface"):
+            raise ValueError("trap type= is bulk or interface.")
+        if self.charge not in ("acceptor", "donor"):
+            raise ValueError("trap charge= is acceptor or donor.")
+        if self.shape not in ("level", "tail"):
+            raise ValueError("trap shape= is level or tail.")
+        if not isfinite(self.density) or not 0 < self.density <= (1e21 if self.type == "bulk" else 1e15):
+            raise ValueError("trap needs density= above 0: cm^-3 up to 1e21 in the bulk, cm^-2 up to 1e15 at interfaces (shape=tail: per eV).")
+        if not isfinite(self.energy) or abs(self.energy) > 0.56:
+            raise ValueError("trap energy= is in eV from midgap, between -0.56 (valence band) and 0.56 (conduction band).")
+        if not isfinite(self.width) or not 0.005 <= self.width <= 0.5:
+            raise ValueError("trap width= is the decay of a tail in eV, between 0.005 and 0.5.")
+        for sigma in (self.sigma, self.sigma_n, self.sigma_p):
+            if sigma is not None and (not isfinite(sigma) or not 0 <= sigma <= 1e-10):
+                raise ValueError("trap sigma= is a capture cross section between 0 and 1e-10 cm^2.")
+
+    def levels(self):
+        """[(energy, density)]: a level, or a tail as up to TRAP_LEVELS levels, each with its share at its mean energy."""
+        if self.shape == "level":
+            return [(self.energy, self.density)]
+        end = min(8 * self.width, 0.56)
+        step, out = end / TRAP_LEVELS, []
+        for k in range(TRAP_LEVELS):
+            a, b = k * step / self.width, (k + 1) * step / self.width
+            share = exp(-a) - exp(-b)
+            depth = self.width * ((a + 1) * exp(-a) - (b + 1) * exp(-b)) / share
+            out.append(((0.56 - depth) * (1 if self.charge == "acceptor" else -1), self.density * self.width * share))
+        return out
+
+    def cards(self, region, interfaces):
+        """The Genius cards in one silicon region."""
+        where = ([f"string<Type>=Interface string<interface>={name}" for name in own_interfaces(region, interfaces)]
+                 if self.type == "interface" else ["string<Type>=Bulk"])
+        density = "IF.Density" if self.type == "interface" else "Bulk.Density"
+        electrons, holes = (self.sigma if value is None else value for value in (self.sigma_n, self.sigma_p))
+        return [f"PMI Region={region} Type=Trap {place} string<chargetype>={self.charge.capitalize()} double<energy>={energy:.4f} "
+                f"double<{density}>={value:.5g} double<sigman>={electrons:g} double<sigmap>={holes:g}"
+                for place in where for energy, value in self.levels()]
 
 
 @dataclass(frozen=True)
@@ -148,8 +202,10 @@ class DeviceModels:
     temp: float = 300.0
     self_heating: str = "off"
     rth: float = 0.0
+    traps: tuple = ()            # the `trap` cards of the device file (TrapCard), besides dit
 
     def __post_init__(self):
+        object.__setattr__(self, "traps", tuple(trap if isinstance(trap, TrapCard) else TrapCard(**trap) for trap in self.traps))
         if isinstance(self.quantum, bool):          # projects saved before holes were an option
             object.__setattr__(self, "quantum", "on" if self.quantum else "off")     # the class is frozen
         if isinstance(self.tat, bool) or self.tat == "on":
@@ -203,6 +259,8 @@ class DeviceModels:
         if "nonlocal" in (self.bbt, self.tat) and self.self_heating != "off":
             raise ValueError("bbt=nonlocal and tat=nonlocal do not work with self_heating=. Use bbt=hurkx and tat=hurkx there.")
         thermal.check(self)
+        for trap in self.traps:
+            trap.check()
         if self.nint is not None:
             if not isfinite(self.nint) or not 0 <= self.nint <= 1e14:
                 raise ValueError("Enter a scattering charge (nint) between 0 and 1e14 cm^-2.")
@@ -345,6 +403,10 @@ TRAP_LEVELS = 12   # 0.1 eV apart over the Si gap, the midgap at the boundary be
 OXYNITRIDE_PERMITTIVITY = 6.5   # relative permittivity of SUPREM OxNi (mat_id=5) in Genius SiO2 PMI
 
 
+def own_interfaces(region, interfaces):
+    return [name for name in interfaces if name.startswith(f"{region}_to_") or name.endswith(f"_to_{region}")]
+
+
 def trap_lines(region, interfaces, dit):
     """Genius PMI trap cards for a uniform Dit (cm^-2 eV^-1) on each insulator interface of a Si region.
     Energies are from midgap (Genius Et); the upper half is acceptor-like, the lower half donor-like, so
@@ -352,9 +414,8 @@ def trap_lines(region, interfaces, dit):
     if not dit > 0:
         return []
     step = 1.12 / TRAP_LEVELS
-    own = [name for name in interfaces if name.startswith(f"{region}_to_") or name.endswith(f"_to_{region}")]
     lines = []
-    for name in own:
+    for name in own_interfaces(region, interfaces):
         for k in range(TRAP_LEVELS):
             energy = -0.56 + (k + 0.5) * step
             kind = "Acceptor" if energy > 0 else "Donor"
@@ -378,11 +439,13 @@ def leakage_cards(region, interfaces, models):
     if models.surface_recomb > 0:
         band += [f"real<STAUN>={models.surface_recomb:g}", f"real<STAUP>={models.surface_recomb:g}"]
     cards = trap_lines(region, interfaces, models.dit)
+    for trap in models.traps:
+        cards += trap.cards(region, interfaces)
     if band:
         cards.append(f"PMI Region={region} Type=Band Model=Default {' '.join(band)}")
     if models.impact:
         cards.append(f"PMI Region={region} Type=Impact Model=Valdinoci")
-    words = ["Trap=true"] if models.dit > 0 else []
+    words = ["Trap=true"] if models.dit > 0 or models.traps else []
     if models.density_gradient:
         words.append(models.density_gradient)
     if models.bbt != "off":

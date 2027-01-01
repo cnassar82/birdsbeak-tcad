@@ -23,6 +23,7 @@ from electrical import (
     tagged,
 )
 import thermal
+import reliability
 import time_tests
 from make_genius_contacts import (
     ContactSpec, find_body_edges, find_internal_edges, find_top_edges, parse_suprem, region_extents,
@@ -737,8 +738,9 @@ def test_contents(kind, item, cards, head, options, models, regions, sink, *, wi
             settings = replace(models, temp=temperature)
             values = {**item, "prefix": thermal.name_at(item["prefix"], temperature)}
             extra = {"temps_of": item["prefix"], "temperatures": wanted}
-        test = "SOLVE Type=Equilibrium" if kind == device_deck.CUSTOM else measurement_cards(kind, values)
         own = thermal.add_thermal(head, settings, regions, sink=sink, width=width, ambient=temperature)
+        values = {**values, "ambient": str(thermal.ambient_of(own))}        # the laws of ageing need it
+        test = "SOLVE Type=Equilibrium" if kind == device_deck.CUSTOM else measurement_cards(kind, values)
         if kind == time_tests.INVERTER:
             meta = specification(test)
             own = time_tests.add_circuit(own, meta)
@@ -912,7 +914,8 @@ class StudyJob:
         metrics = {MEASUREMENTS[0]: "curves", MEASUREMENTS[1]: "VT_V", MEASUREMENTS[2]: "BVDSS_V",
                    MEASUREMENTS[3]: "C_min_fF_um2", MEASUREMENTS[4]: "beta_max", MEASUREMENTS[5]: "VA_V",
                    DIODE: "Vf_V", AC: "fT_Hz", time_tests.TRANSIENT: "I_peak_A", time_tests.SEE: "Q_coll_C",
-                   time_tests.OPTICAL: "QE", time_tests.INVERTER: "VM_V", device_deck.CUSTOM: "run_status"}
+                   time_tests.OPTICAL: "QE", time_tests.INVERTER: "VM_V", reliability.HYSTERESIS: "window_mV",
+                   reliability.BTI: "dVT_mV", reliability.HCI: "life_ratio", reliability.TDDB: "t_ppm_E_s", device_deck.CUSTOM: "run_status"}
         columns = [(prefix, metrics[entry["kind"]]) for entry in entries for prefix in thermal.prefixes(entry["values"])
                    if not prefix.endswith(thermal.SUFFIX)]
         measurements = [entry["name"] for entry in self.project.get("measurements", [])]

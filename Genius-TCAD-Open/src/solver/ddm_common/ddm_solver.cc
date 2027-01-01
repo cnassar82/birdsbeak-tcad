@@ -996,12 +996,95 @@ bool DDMSolverBase::keep_jacobian()
 }
 
 
+/**
+ * hands the time derivative of this step to the traps: a n_t + b n_t(last step) + c n_t(last but one), zero in steady state.
+ * They had a scheme and a clock of their own (2026-12-31): the charge in the traps and that of the carriers did not add up, and
+ * the terminal currents of a diode with traps missed each other by up to 0.3 %
+ */
+void DDMSolverBase::set_trap_time()
+{
+  double a = 0.0, b = 0.0, c = 0.0;
+  if( SolverSpecify::TimeDependent )
+  {
+    if( SolverSpecify::TS_type == SolverSpecify::BDF2 && !SolverSpecify::BDF2_LowerOrder )
+    {
+      const double h = SolverSpecify::dt_last + SolverSpecify::dt, r = SolverSpecify::dt_last/h;
+      a = (2-r)/(1-r)/h;
+      b = -1.0/(r*(1-r))/h;
+      c = (1-r)/r/h;
+    }
+    else
+    {
+      a = 1.0/SolverSpecify::dt;
+      b = -a;
+    }
+  }
+  for(unsigned int i=0; i<_system.n_regions(); ++i)
+    if( PMIS_Trap * trap = region_traps(_system.region(i)) ) trap->set_time(a, b, c);
+}
+
+
+PMIS_Trap * DDMSolverBase::region_traps(SimulationRegion * region)
+{
+  if( region->type() != SemiconductorRegion || !region->get_advanced_model()->Trap ) return 0;
+  return dynamic_cast<SemiconductorSimulationRegion *>(region)->material()->trap;
+}
+
+
+/**
+ * the local truncation error of the traps, next to LTE_norm() of the carriers: an occupancy may be wrong by 10 TS.rtol in one
+ * step. Where traps empty into a depleted region nothing else changes, and the steps grew past their time constant
+ */
+PetscReal DDMSolverBase::trap_LTE_norm()
+{
+  const double hn = SolverSpecify::dt, hn1 = SolverSpecify::dt_last, hn2 = SolverSpecify::dt_last_last;
+  double f, c0, c1, c2 = 0.0;
+  if( SolverSpecify::TS_type == SolverSpecify::BDF2 && !SolverSpecify::BDF2_LowerOrder )
+  {
+    f  = hn/(hn + hn1 + hn2);
+    c0 = 1 + hn*(hn + 2*hn1 + hn2)/(hn1*(hn1 + hn2));
+    c1 = -hn*(hn + hn1 + hn2)/(hn1*hn2);
+    c2 = hn*(hn + hn1)/(hn2*(hn1 + hn2));
+  }
+  else
+  {
+    f  = hn/(hn + hn1);
+    c0 = 1 + hn/hn1;
+    c1 = -hn/hn1;
+  }
+  PetscReal largest = 0.0;
+  for(unsigned int i=0; i<_system.n_regions(); ++i)
+    if( PMIS_Trap * trap = region_traps(_system.region(i)) )
+      largest = std::max(largest, PetscReal(trap->step_error(f, c0, c1, c2)));
+  Parallel::max(largest);
+  return largest/(10*SolverSpecify::TS_rtol);
+}
+
+
+/**
+ * @return true if the second order scheme would take a trap out of the range between empty and full
+ */
+bool DDMSolverBase::traps_need_lower_order()
+{
+  const double r = SolverSpecify::dt_last/(SolverSpecify::dt_last + SolverSpecify::dt);
+  unsigned int bad = 0;
+  for(unsigned int i=0; i<_system.n_regions(); ++i)
+    if( PMIS_Trap * trap = region_traps(_system.region(i)) )
+      if( !trap->second_order_ok((1-r)*(1-r)) ) bad++;
+  Parallel::sum(bad);
+  return bad != 0;
+}
+
+
 void DDMSolverBase::snes_solve()
 {
   START_LOG("snes_solve()", "DDMSolverBase");
 
   // a new bias point starts with a new Jacobian
   _jacobian_state = JacobianState();
+
+  // the traps follow the carriers' time scheme
+  set_trap_time();
 
   // van Dort state of this solver (2026-12-02, audit G1); shifts at entry = last accepted bias point
   if(!_vandort) _vandort = vandort_init(_system);
@@ -2359,7 +2442,7 @@ int DDMSolverBase::solve_transient()
          ( ( SolverSpecify::TS_type==SolverSpecify::BDF1 && SolverSpecify::T_Cycles>=2 ) ||
            ( SolverSpecify::TS_type==SolverSpecify::BDF2 && SolverSpecify::T_Cycles>=3 ) ) )
     {
-      PetscReal r = this->LTE_norm() + 1e-10;
+      PetscReal r = std::max(this->LTE_norm(), this->trap_LTE_norm()) + 1e-10;
 
       if ( SolverSpecify::TS_type==SolverSpecify::BDF1 )
         r = std::pow ( r, PetscReal ( -1.0/2 ) );
@@ -2478,7 +2561,7 @@ int DDMSolverBase::solve_transient()
 
     //check if BDF2 can be used?
     if ( SolverSpecify::TS_type==SolverSpecify::BDF2 )
-      SolverSpecify::BDF2_LowerOrder = this->BDF2_positive_defined();
+      SolverSpecify::BDF2_LowerOrder = this->BDF2_positive_defined() || this->traps_need_lower_order();
 
     // use by auto step control and predict
     if( SolverSpecify::AutoStep  || SolverSpecify::Predict )

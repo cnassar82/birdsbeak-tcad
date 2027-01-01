@@ -320,6 +320,7 @@ def test_decks(case_dir: Path, genius_text: str, genius_name: str, width: float 
     import device_deck
     from contact_export import add_leakage
     from implant_study import test_contents
+    import reliability
     import thermal
     import time_tests
     spec = device_deck.parse(genius_text, genius_name)
@@ -361,6 +362,8 @@ def test_decks(case_dir: Path, genius_text: str, genius_name: str, width: float 
         kind, item, extra = entry["kind"], entry["values"], entry["cards"]
         if kind == "BVDSS" and item.get("region") in (None, "", "Silicon", "region_0"):
             item = {**item, "region": silicon}
+        if kind in reliability.KINDS:
+            raise ValueError(f"{genius_name}: the test {item['prefix']} needs a 2D device.")
         if kind == time_tests.OPTICAL:
             raise ValueError(f"{genius_name}: the test {item['prefix']} needs a 2D device: Genius traces light through 2D meshes only.")
         item = time_tests.aimed(kind, item, mesh)

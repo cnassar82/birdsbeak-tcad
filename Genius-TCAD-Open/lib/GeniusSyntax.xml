@@ -1,5 +1,52 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Genius-syntax>
+  <command name="AGING">
+    <description></description>
+    <parameter name="type" type="enum" default="stress">
+      <description></description>
+      <enum>stress</enum>
+      <enum>damage</enum>
+    </parameter>
+    <parameter name="electrode" type="string" default="">
+      <description></description>
+    </parameter>
+    <parameter name="out.prefix" type="string" default="">
+      <description></description>
+    </parameter>
+    <parameter name="nf" type="num" default="0">
+      <description></description>
+    </parameter>
+    <parameter name="nf.power" type="num" default="1.5">
+      <description></description>
+    </parameter>
+    <parameter name="nit" type="num" default="0">
+      <description></description>
+    </parameter>
+    <parameter name="nit.power" type="num" default="1.5">
+      <description></description>
+    </parameter>
+    <parameter name="nit.tox" type="num" default="0">
+      <description></description>
+    </parameter>
+    <parameter name="hc.rate" type="num" default="0">
+      <description></description>
+    </parameter>
+    <parameter name="hc.power" type="num" default="0.5">
+      <description></description>
+    </parameter>
+    <parameter name="hc.energy" type="num" default="3.7">
+      <description></description>
+    </parameter>
+    <parameter name="hc.lambda" type="num" default="1.06e-6">
+      <description></description>
+    </parameter>
+    <parameter name="hc.length" type="num" default="6.5e-6">
+      <description></description>
+    </parameter>
+    <parameter name="hc.max" type="num" default="1e13">
+      <description></description>
+    </parameter>
+  </command>
   <command name="ATTACH">
     <description></description>
     <parameter name="contact" type="string" default="">

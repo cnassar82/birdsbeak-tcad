@@ -699,6 +699,10 @@ def test_genius_editor_api():
             assert card == "test bvdss vds.stop=20"
             contact = call("fab/genius-form", {"what": "contact", "labels": ["drain"]})
             assert [c["value"] for c in contact["fields"][2]["choices"]] == ["drain", "top", "backside", "internal"]
+            traps = call("fab/genius-form", {"what": "trap"})
+            assert call("fab/genius-card", {"what": "trap", "values": {f["name"]: f["default"] for f in traps["fields"]}})["card"] == (
+                "trap type=interface charge=acceptor density=1e11 energy=0 sigma=1e-15")
+            assert "density" in error("fab/genius-card", {"what": "trap", "values": {"density": "-1"}})
             text = item["text"] + card + "\n"
             saved = call("fab/genius-save", {"path": deck, "file": "nmos_l2.inp", "text": text, "base": item["base"]})
             assert saved["problems"] == [] and (project / "genius" / "nmos_l2.inp").read_text() == text

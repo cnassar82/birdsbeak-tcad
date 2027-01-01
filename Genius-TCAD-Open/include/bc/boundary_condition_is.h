@@ -27,6 +27,8 @@
 #include "boundary_condition.h"
 
 
+struct AgingLaw;
+
 /**
  * The insulator-to-semiconductor interface
  */
@@ -156,8 +158,10 @@ public:
     std::vector< std::pair<BoundaryCondition *, Value> > electrodes;
     /// current densities of the three tunneling channels
     PetscScalar J_CBET, J_VBHT, J_VBET;
+    /// field of the insulator, positive: V(gate) > V(channel)
+    PetscScalar E;
 
-    GateFlow() : J_CBET(0.0), J_VBHT(0.0), J_VBET(0.0) {}
+    GateFlow() : J_CBET(0.0), J_VBHT(0.0), J_VBET(0.0), E(0.0) {}
     void add(const SimulationRegion * region, const FVM_Node * node, unsigned int offset, const Value & f);
   };
 
@@ -166,6 +170,24 @@ public:
    * of the van Dort shift (eV) of a node to the potentials, by global column
    */
   void gate_current_ac(const std::map<const FVM_Node *, std::map<PetscInt, double> > & shifts, std::vector<GateFlow::AcTerm> & terms) const;
+
+  /**
+   * a node of the interface under stress, and its damage (src/solver/ddm_common/aging.cc)
+   */
+  struct AgingNode
+  {
+    const Node * node;
+    double area, t;              // of the interface; to the gate, 0: no gate opposite
+    double E, n, p;              // field of the insulator, positive: V(gate) > V(channel); carriers
+    double F, K;                 // heating field [V/cm], current per width
+    double charge;               // interface charge without the damage
+    double Nf, Nit;              // damage, cm^-2
+  };
+
+  bool has_gate() const { return _gate_target_total > 0; }
+  const std::vector<AgingNode> & aging_nodes() const { return _aging; }
+  void aging_stress(const double I_per_width, const std::map<unsigned int, double> & heat);      // heating field by node id
+  void aging_damage(const AgingLaw & law);
 
 private:
 
@@ -183,6 +205,8 @@ private:
   };
 
   std::vector<GateTarget> _gate_target;
+  std::vector<AgingNode> _aging;
+  std::vector<int> _aging_levels;        // of the traps in the semiconductor
   std::set<const SimulationRegion *> _gate_regions;
   unsigned int _gate_target_total;       // of all processors
   bool _gate_warned;

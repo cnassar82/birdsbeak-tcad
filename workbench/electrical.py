@@ -6,11 +6,12 @@ from pathlib import Path
 import re
 
 from curves import read_table
+import reliability
 import thermal
 import time_tests
 
 MEASUREMENTS = ("ID–VDS family", "ID–VGS transfer", "BVDSS", "C–V (quasi-static)", "Gummel (IC, IB–VBE)",
-                "IC–VCE family", "Diode I–V", "AC / RF (Y, S, fT, fmax)", *time_tests.KINDS)
+                "IC–VCE family", "Diode I–V", "AC / RF (Y, S, fT, fmax)", *time_tests.KINDS, *reliability.KINDS)
 CV = MEASUREMENTS[3]
 GUMMEL, FAMILY = MEASUREMENTS[4], MEASUREMENTS[5]
 DIODE = MEASUREMENTS[6]
@@ -163,6 +164,8 @@ def measurement_cards(kind, values):
         return ac_cards(values, number, magnitude, fmt)
     if kind in time_tests.KINDS:
         return time_tests.CARDS[kind](values, number, magnitude, fmt)
+    if kind in reliability.KINDS:
+        return reliability.CARDS[kind](values, number, magnitude, fmt)
     drain, gate, source = (values[name] for name in ("drain", "gate", "source"))
     if any(not IDENTIFIER.fullmatch(name) for name in (drain, gate, source)):
         raise ValueError("Enter the existing Genius drain, gate, and source electrode labels.")
@@ -1256,9 +1259,10 @@ def collect_measurements(directory, deck, simulation_status):
                                                  else {"status": "no_curve"})
                     except (OSError, ValueError, KeyError) as error:
                         measurement["result"] = {"status": "unavailable", "detail": str(error)}
-                elif measurement["kind"] in time_tests.KINDS:
+                elif measurement["kind"] in (*time_tests.KINDS, *reliability.KINDS):
                     try:
-                        measurement["result"] = (time_tests.RESULTS[measurement["kind"]](directory, measurement) if curves
+                        results = {**time_tests.RESULTS, **reliability.RESULTS}
+                        measurement["result"] = (results[measurement["kind"]](directory, measurement) if curves
                                                  else {"status": "no_curve"})
                     except (OSError, ValueError, KeyError, IndexError) as error:
                         measurement["result"] = {"status": "unavailable", "detail": str(error)}

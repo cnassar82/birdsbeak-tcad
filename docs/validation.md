@@ -213,3 +213,22 @@ v0.6.0 was 18 to 47 times too high on the first data set, and gave no current fo
 | Inverter output against its load line | equal | within 1 µV |
 | The same transistor in 2D and 3D: temperature rise | equal | 29.8 K / 29.4 K |
 | The same transistor in 2D and 3D: gate charge | equal | 5.231 / 5.227 fC/µm |
+
+## 15. Traps, Hysteresis and Ageing
+
+Traps and hysteresis agree with theory and have not been compared with measurements. The ageing laws were fitted to published samples, which differ widely from one laboratory to the next: use your own constants for a real process. Details: `suprem4/doc/traps_reliability_20261231.md`; test: `suprem4/tests/test_genius_traps_reliability.py`.
+
+| Check | Expected | Simulated |
+|---|---|---|
+| Charge of a trap level, at equilibrium and forward bias | Fermi, Shockley–Read–Hall | within 0.12 % of the density |
+| Rate of emptying / filling over theory | 1 | 1.0000 / 0.995–0.999 |
+| Hysteresis window of $5\times10^{11}$ cm⁻² traps in 5 nm oxide: slow, middling, fast gate | 0, 116 mV, falling | 0.1, 115, 25 mV |
+| $V_T$ shift of $1.34\times10^{11}$ cm⁻² fixed charge | −31.1 mV | −30.9 mV |
+
+| Comparison with measurements | Kind | Result |
+|---|---|---|
+| Negative bias stress, six sets on 2.2–2.7 nm oxide | fitted | rms factor 1.8; single sets 0.5 to 3.8 times the measurement |
+| Hot-carrier damage from 5.5 to 7.5 V drain stress | blind | 3.0 times; measured 3.5 and 3.7 times |
+| Hot-carrier loss of saturation current | blind | **60 to 90 times too small: not usable** |
+| Oxide life, 22 nm oxide at 125–400 °C | fitted | rms factor 1.8 (E model), 2.2 (1/E model) |
+| Oxide life, second laboratory at 25–200 °C | blind | 6 times (E) and 4 times (1/E) shorter than measured; scatter factor 3 and 10 |

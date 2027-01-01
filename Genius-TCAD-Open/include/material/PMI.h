@@ -1284,7 +1284,7 @@ public:
   /**
    * constructor
    */
-  PMIS_Trap(const PMIS_Environment &env):PMIS_Server(env) { }
+  PMIS_Trap(const PMIS_Environment &env):PMIS_Server(env) { set_time(0, 0, 0); }
   /**
    * destructor
    */
@@ -1369,32 +1369,36 @@ public:
                        const PetscScalar & /*omega*/, const unsigned int /*n_dir*/,
                        std::complex<PetscScalar> * /*charge*/, std::complex<PetscScalar> * /*electron*/, std::complex<PetscScalar> * /*hole*/) { return false; }
 
-protected:
+  /**
+   * the time derivative of the trapped electrons as the solver takes it for the carriers:
+   * a n_t + b n_t(last step) + c n_t(last but one); all zero: steady state
+   */
+  void set_time(const PetscScalar a, const PetscScalar b, const PetscScalar c) { _time[0] = a; _time[1] = b; _time[2] = c; }
 
   /**
-   * Dynamic() for the traps of one location, in the form in which the materials store them
+   * largest |f (n_t - c0 n_t(last) - c1 n_t(last but one) - c2 n_t(the one before))|/N of all traps, for the time step control
    */
-  template <class Traps, class Specs>
-  void dynamic_response(const Traps & traps, const Specs & specs, const PetscScalar &p, const PetscScalar &n, const PetscScalar &ni, const PetscScalar &Tl,
-                        const PetscScalar &omega, const unsigned int n_dir,
-                        std::complex<PetscScalar> * charge, std::complex<PetscScalar> * electron, std::complex<PetscScalar> * hole) const
-  {
-    const PetscScalar theta = 1.0e7*cm/s * sqrt(Tl/300/K);      // thermal velocity, as in Calculate()
-    for(typename Traps::const_iterator t=traps.begin(); t!=traps.end(); ++t)
-    {
-      const typename Specs::value_type & spec = specs[t->spec];
-      const PetscScalar An = spec.sigma_n * theta * (n + ni/spec.g_n*exp( spec.E_t/kb/Tl));
-      const PetscScalar Ap = spec.sigma_p * theta * (p + ni/spec.g_p*exp(-spec.E_t/kb/Tl));
-      const std::complex<PetscScalar> lag = -std::complex<PetscScalar>(0, omega)/std::complex<PetscScalar>(An+Ap, omega);
-      for(unsigned int i=0; i<n_dir; ++i)
-      {
-        const std::complex<PetscScalar> dnt = lag*t->n_t_AD.getADValue(i);
-        if(spec.charge_type == Acceptor || spec.charge_type == Donor) charge[i] -= e*dnt;
-        electron[i] -= An*dnt;
-        hole[i]     += Ap*dnt;
-      }
-    }
-  }
+  virtual PetscScalar step_error(const PetscScalar f, const PetscScalar c0, const PetscScalar c1, const PetscScalar c2) const = 0;
+
+  /**
+   * @return false if the second order time scheme could make a trap less than empty or more than full:
+   * n_t(last) < q n_t(last but one), or the same for the empty places
+   */
+  virtual bool second_order_ok(const PetscScalar q) const = 0;
+
+  /**
+   * a new kind of trap without a PMI card, for set_density()
+   */
+  virtual int add_level(const TrapType type, const TrapChargeType charge, const PetscScalar &E_t, const PetscScalar &sigma_n, const PetscScalar &sigma_p) = 0;
+
+  /**
+   * sets the density (per volume or area) of the kind spec at the present node
+   */
+  virtual void set_density(const int spec, const PetscScalar &N) = 0;
+
+protected:
+
+  PetscScalar _time[3];
 
 };
 

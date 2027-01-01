@@ -1740,8 +1740,11 @@ void SemiconductorSimulationRegion::DG_Update_Solution(PetscScalar *lxx)
     {
       // update traps
       mt->mapping(fvm_node->root_node(), node_data, SolverSpecify::clock);
-      mt->trap->Update(true, p, n, node_data->ni(), T_external());
-      mt->trap->Update(false, p, n, node_data->ni(), T_external());
+      // with the intrinsic density and the temperature of the equations: without them a heavily doped or heated node
+      // started the next time step from another occupancy (2026-12-31)
+      const PetscScalar nie = mt->band->nie(p, n, T);
+      mt->trap->Update(true, p, n, nie, T);
+      mt->trap->Update(false, p, n, nie, T);
     }
   }
 

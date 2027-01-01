@@ -35,6 +35,10 @@ TITLES = {"transfer": "ID–VGS transfer (VT, gm, SS, DIBL, Idlin, Idsat, Ioff)"
           "see": "Particle strike (single event): current spike, collected charge",
           "optical": "Light: photocurrent, quantum efficiency, pulse response",
           "inverter": "Inverter with a load resistor: VM, noise margins, delays",
+          "hysteresis": "Hysteresis: VT with the gate going up and down at given rates",
+          "bti": "Bias temperature stress (NBTI): VT shift up to 10 years",
+          "hci": "Hot-carrier stress: where the damage goes, life at the supply",
+          "tddb": "Gate-oxide life (TDDB) at stress voltages",
           "gummel": "Gummel plot (IC, IB–VBE)", "icvce": "IC–VCE family (gain, Early voltage)",
           "custom": "Generic solve (Equilibrium / DC sweep → .vtu / .dat)"}
 PMOS_LIKE = {"pmos", "pnp", "pfet"}
@@ -153,6 +157,59 @@ TEST_FORMS = {
         _f("t_hold", "Time at each level (s)", "Optional. Default: five time constants of the load.", ""),
         _f("dt_max", "Longest time step (s)", "Optional. Default: 1/100 of the whole time.", ""),
     ],
+    "hysteresis": [
+        _f("drain_bias", "Fixed VDS (V)", "", "0.05"),
+        _f("start", "VGS start (V)", "The traps are in steady state here before each rate. Well below VT, or some are full from the start.", "0"),
+        _f("stop", "VGS stop (V)", "Where the gate turns back.", "3.3"),
+        _f("sweep_step", "VGS step (V)", "The largest change in one time step.", "0.02"),
+        _f("rates", "Rates (V/s)", "One loop for each. The window is widest when the ramp takes about as long as the traps need.", "1e4, 1e6, 1e8"),
+        _f("criterion", "VT current criterion (A/µm)", "", "1e-7"),
+        _f("ramp_step", "Ramp step (V)", "", "0.1"),
+        _f("temperatures", "Temperatures (K)", "Optional. Runs the test at each.", ""),
+    ],
+    "bti": [
+        _f("gate_stress", "Gate stress (V)", "Negative for every device: negative bias stress, with the other contacts at 0 V. It hurts "
+           "PMOS transistors, most when hot: set the temperature in Physics.", "-4"),
+        _f("drain_bias", "VDS of the measurement (V)", "", "0.05"),
+        _f("start", "VGS start (V)", "", "0"),
+        _f("stop", "VGS stop (V)", "", "3.3"),
+        _f("sweep_step", "VGS step (V)", "", "0.05"),
+        _f("times", "Stress times (s)", "10 years is always added.", "1, 100, 1e4, 1e6"),
+        _f("limit", "Largest VT shift allowed (V)", "Gives the lifetime.", "0.05"),
+        _f("criterion", "VT current criterion (A/µm)", "", "1e-7"),
+        _f("nf", "Fixed-charge prefactor", "Optional: your process (cm⁻² at 1 MV/cm and 1 s, without the temperature factor). Default 1.35e11, "
+           "from published 2.2–2.7 nm oxides that differ by a factor of two.", ""),
+        _f("nit", "Interface-trap prefactor", "Optional: the same, times nm of oxide. Default 2.2e12.", ""),
+        _f("ramp_step", "Ramp step (V)", "", "0.1"),
+        _f("temperatures", "Temperatures (K)", "Optional. Stress and measurement at each, for example 350, 400.", ""),
+    ],
+    "hci": [
+        _f("drain_stress", "Drain stress (V)", "Above the supply.", "5"),
+        _f("gate_stress", "Gate stress (V)", "Interface damage is largest at a gate voltage a little above VT.", "1.5"),
+        _f("drain_bias", "Low VDS (V)", "VT and the linear current are measured here.", "0.05"),
+        _f("drain_bias_high", "Supply VDS (V)", "The saturation current, forward and with source and drain exchanged; and how much longer the "
+           "device lives here than at the stress.", "3.3"),
+        _f("start", "VGS start (V)", "", "0"),
+        _f("stop", "VGS stop (V)", "", "3.3"),
+        _f("sweep_step", "VGS step (V)", "", "0.05"),
+        _f("times", "Stress times (s)", "10 years is always added.", "1, 100, 1e4, 1e6"),
+        _f("measured_loss", "Measured loss of current (%)", "Optional: of your transistor after a stress at these voltages. Gives the life at the supply.", ""),
+        _f("measured_time", "Stress time of that measurement (s)", "", ""),
+        _f("limit", "Largest loss allowed (%)", "For the life; of the same current as the measured loss.", "10"),
+        _f("criterion", "VT current criterion (A/µm)", "", "1e-7"),
+        _f("rate", "Damage prefactor", "Optional: your process. Default 1.1e12 (cm⁻²), from one 0.7 µm NMOS with lightly doped drains.", ""),
+        _f("power", "Power of the time", "Optional. Default 0.26, the same transistor; 0.5 to 0.7 is usual without lightly doped drains.", ""),
+        _f("ramp_step", "Ramp step (V)", "", "0.1"),
+    ],
+    "tddb": [
+        _f("levels", "Gate stress voltages (V)", "At least two, around the voltage for 10 years. Oxide above 5 nm.", "8, 9, 10"),
+        _f("width", "Gate width (µm)", "The gate area is this times the simulated length.", "1"),
+        _f("area", "Total gate area (cm²)", "Optional: that of a whole chip. Empty: this one transistor.", ""),
+        _f("slope", "Weibull slope", "Spread of the lives. Smaller in thinner oxide; measure it on your process.", "2"),
+        _f("share", "Failures allowed (ppm)", "", "100"),
+        _f("ramp_step", "Ramp step (V)", "", "0.2"),
+        _f("temperatures", "Temperatures (K)", "Optional. The life at each.", ""),
+    ],
     "gummel": [
         _f("collector_bias", "Fixed VCE (V)", "", "2"),
         _f("start", "VBE start (V)", "", "0"),
@@ -184,18 +241,20 @@ TERMINALS = {"transfer": ("drain", "gate", "source", "body"), "output": ("drain"
              "bvdss": ("drain", "gate", "source"), "cv": ("gate", "body"),
              "diode": ("anode", "cathode"), "ac": ("drain", "gate", "source"),
              "transient": ("contact", "sense"), "see": ("contact", "gate"), "optical": ("contact",),
-             "inverter": ("drain", "gate", "source"),
+             "inverter": ("drain", "gate", "source"), "hysteresis": ("drain", "gate", "source"),
+             "bti": ("drain", "gate", "source"), "hci": ("drain", "gate", "source"), "tddb": ("gate",),
              "gummel": ("emitter", "base", "collector"), "icvce": ("emitter", "base", "collector"),
              "custom": ()}
 VOLTAGES = {"gate_bias", "drain_bias", "drain_bias_high", "start", "stop", "levels", "body_biases", "collector_bias", "bias_voltage",
-            "v_low", "v_high", "bias", "vdd"}
+            "v_low", "v_high", "bias", "vdd", "drain_stress"}
 KINDS_FOR = {
-    "mos": ("transfer", "output", "bvdss", "cv", "ac", "transient", "inverter", "see", "optical", "diode", "custom"),
-    "cap": ("cv", "diode", "custom"),
+    "mos": ("transfer", "output", "bvdss", "cv", "ac", "transient", "inverter", "see", "optical", "diode", "hysteresis", "bti", "hci", "tddb",
+            "custom"),
+    "cap": ("cv", "diode", "tddb", "custom"),
     "diode": ("diode", "transient", "see", "optical", "cv", "custom"),
     "bipolar": ("gummel", "icvce", "diode", "transient", "see", "optical", "custom"),
     "generic": ("custom", "cv", "ac", "diode", "gummel", "icvce", "transfer", "output", "bvdss",
-                "transient", "see", "optical", "inverter"),
+                "transient", "see", "optical", "inverter", "hysteresis", "bti", "hci", "tddb"),
 }
 
 # Which contact a form offers for the electrodes of these tests, by the names a device file usually has.
@@ -242,7 +301,7 @@ def test_form(kind: str, device_type: str = "nmos", contacts: list[str] | None =
             field["free"] = True
             if field["name"] == "scan_electrode" and not field["default"]:
                 field["default"] = names[0]
-        if p_type and kind != "cv" and field["name"] in VOLTAGES:   # C-V sweeps both signs already
+        if p_type and kind != "cv" and (field["name"] in VOLTAGES or (kind, field["name"]) == ("hci", "gate_stress")):   # C-V sweeps both signs already
             field["default"] = negate(field["default"])
         out.append(field)
     default_prefix = "solve" if kind == "custom" else device_deck.DEFAULTS[kind]["prefix"]
@@ -375,6 +434,32 @@ def contact_card(values: dict) -> str:
     return card
 
 
+TRAP_FORM = [
+    _f("type", "Where", "interface: at every silicon/insulator interface. bulk: everywhere in the silicon.", "interface", ["interface", "bulk"]),
+    _f("charge", "Charge", "acceptor: negative when occupied; donor: positive when empty.", "acceptor", ["acceptor", "donor"]),
+    _f("density", "Density", "cm⁻² at interfaces, cm⁻³ in the bulk. For a tail: at the band edge, per eV.", "1e11"),
+    _f("shape", "Energy", "level: one energy. tail: falls off exponentially from the band edge (acceptors from the conduction band, donors "
+       "from the valence band); one of each and the uniform interface traps of Physics make a U.", "level", ["level", "tail"]),
+    _f("energy", "Level (eV from midgap)", "Positive towards the conduction band.", "0"),
+    _f("width", "Decay of the tail (eV)", "", "0.05"),
+    _f("sigma", "Capture cross section (cm²)", "Sets how fast the traps follow.", "1e-15"),
+]
+
+
+def trap_card(values: dict) -> str:
+    tail = values.get("shape") == "tail"
+    words = ["trap"]
+    for field in TRAP_FORM:
+        name = field["name"]
+        value = str(values.get(name, field["default"])).strip()
+        if name == ("energy" if tail else "width") or not value or (name == "shape" and not tail):
+            continue
+        words.append(f"{name}={value}")
+    card = " ".join(words)
+    device_deck.trap(device_deck.tokens(card)[1], 1)
+    return card
+
+
 THERMAL = {"temp": "Ambient temperature (K)", "self_heating": "Self-heating", "rth": "Thermal resistance (K·µm/W)"}
 # The Physics form's last section: every mechanism that carries leakage current, each with its own switch.
 LEAKAGE = {
@@ -422,7 +507,7 @@ def physics_form(current: dict | None = None) -> list[dict]:
              "schottky_mn": "Electron tunneling mass of Schottky contacts (m₀).",
              "schottky_mp": "Hole tunneling mass of Schottky contacts (m₀)."}
     out = []
-    known = {item.name: item for item in fields(DeviceModels)}
+    known = {item.name: item for item in fields(DeviceModels) if item.name != "traps"}      # cards of their own
     for item in [i for i in known.values() if i.name not in {**LEAKAGE, **THERMAL}] + [known[n] for n in (*THERMAL, *LEAKAGE)]:
         value = current.get(item.name, getattr(defaults, item.name))
         if item.name == "mobility":
@@ -454,6 +539,8 @@ def physics_card(values: dict) -> str:
     defaults = DeviceModels()
     words = ["physics"]
     for item in fields(DeviceModels):
+        if item.name == "traps":
+            continue
         value = str(values.get(item.name, "")).strip()
         if not value:
             continue
@@ -769,7 +856,8 @@ def vocabulary() -> dict:
                 seen.add(key)
                 tests.append({"name": key, "detail": ""})
     return {
-        "physics": [{"name": item.name, "detail": ""} for item in fields(DeviceModels)],
+        "physics": [{"name": item.name, "detail": ""} for item in fields(DeviceModels) if item.name != "traps"],
+        "trap": [{"name": item["name"], "detail": item["label"]} for item in TRAP_FORM],
         "contact": [{"name": n, "detail": d} for n, d in (("Type", "GateContact | OhmicContact | SchottkyContact"), ("ID", "electrode"),
                     ("WorkFunction", "eV"), ("Label", "GDS label | top | backside | internal | a+b"),
                     ("Depth", "µm below Si surface (internal)"), ("Y", "absolute Y µm (internal)"),
