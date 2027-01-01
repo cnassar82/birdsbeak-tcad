@@ -73,8 +73,8 @@ gate oxide and spacer and lost the damage beyond it.
 A fixed charge of 1.34e11 cm⁻² shifts VT by -30.93 mV (q N/C: -31.09 mV); the time power and activation energy of the law come back as
 0.141 and 0.151 eV (0.14 and 0.15); two processes give the same shift; removing the damage restores the curve exactly.
 
-Limits: rates of the fresh device; no recovery after the stress; no model for positive bias stress; **damage does not lower the
-mobility**; one insulator between gate and silicon.
+Limits: rates of the fresh device; no recovery after the stress; no model for positive bias stress; **damage lowers the mobility only
+with IALM** (below); one insulator between gate and silicon.
 
 ## Negative bias stress (`test bti`)
 
@@ -139,6 +139,10 @@ fitted density is that of the last point the measurement could reach, with more 
 
 Trapped electrons, which dominate the measured loss above VG = 4.5 V, and the effect of temperature are not modelled.
 
+**PMOS:** the law is that of an NMOS, and there is no measurement of a PMOS behind it. The holes get a shorter free path (0.605 times, the
+ratio of Genius' two values for impact ionization), and the test gives no `life_ratio` and no life: the two free paths differ by a factor of
+2000 in `life_ratio` from 0.3 to 0.15 MV/cm.
+
 ## Mobility lost to new interface traps
 
 After `AGING Type=Damage`, every silicon node near the gate takes the trap density of the nearest point of the interface, and IALM adds
@@ -183,6 +187,6 @@ uneven fields are included: `t63 = [sum (A_i/A0) t63_i^-slope]^(-1/slope)`. Medi
 
 ## Not done
 
-- No positive bias stress, no recovery, no mobility loss, no trapped electrons in the oxide, no 3D.
+- No positive bias stress, no recovery, no mobility loss outside IALM, no trapped electrons in the oxide, no 3D.
 - None of the four tests has been run against a transistor that was also simulated from its process.
 - Hysteresis has no measured counterpart here.

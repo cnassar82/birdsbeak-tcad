@@ -3,7 +3,7 @@
 
 Traps: the charge in equilibrium and under forward bias against Fermi and Shockley-Read-Hall statistics, filling and emptying
 in time against the rate of the theory, the same charge after steps that were cut, equal and opposite terminal currents, no
-current at 0 V, and the derivatives of a transient. Hysteresis: no window for a slow gate, q N/C for a middling one, and a
+current at 0 V, the derivatives of a transient, and the same steps on two processes. Hysteresis: no window for a slow gate, q N/C for a middling one, and a
 falling window when the traps cannot follow. Ageing: the VT shift of a known damage, its power of the time and its activation
 energy, the mobility lost to new traps, hot-carrier damage at the drain only and below the spacer too. Breakdown: the published lives the laws were
 fitted to and those they were not. 2D devices only.
@@ -155,6 +155,19 @@ def test_cut_steps(folder, pool):
     print(f"  {cuts[1]} cut steps against {cuts[0]}: trapped charge differs by {np.abs(a - b).max()/trap.density:.1e} N, currents {worst:.1e}")
     assert cuts[1] >= 1 and cuts[0] == 0, cuts
     assert np.abs(a - b).max() < 2e-3 * trap.density and worst < 1e-3
+
+
+def test_processes(folder, pool):
+    """Two processes take the steps of one, and Prefactor scales a uniform density of bulk traps"""
+    trap = TrapCard("bulk", "acceptor", 5e15, 0.35, sigma_n=1e-15, sigma_p=1e-17)
+    cards = pulse(0, 5, "1e-9") + "SOLVE Type=TRANSIENT TS=BDF2 TStart=0 TStep=1e-12 TStop=2e-7 out.prefix=tr"
+    steps = [pool.submit(genius, folder, f"ranks {n}", diode((trap,), cards), ranks=n) for n in (1, 2)]
+    plain = diode((TrapCard("bulk", "acceptor", 1e15, 0.0),), "")
+    scaled = pool.submit(genius, folder, "prefactor", re.sub(r"(double<Bulk.Density>=\S+)", r"\1 double<Prefactor>=0.1", plain))
+    one, two = (len(table(job.result() / "tr.dat")[1]) for job in steps)
+    largest = np.abs(profile(scaled.result() / "eq.vtu")[3]).max()
+    print(f"  traps on one and two processes: {one} and {two} time steps; 1e15 cm-3 with Prefactor=0.1: {largest:.3e} cm-3")
+    assert abs(one - two) <= 1 and abs(largest / 1e14 - 1) < 1e-3
 
 
 def test_derivatives(folder, pool):
@@ -400,11 +413,81 @@ def test_cards():
     print("  cards: trap levels and tails, refusals, forms of the four tests")
 
 
+def write_table(path, columns):
+    """A Genius table of {name: values}"""
+    rows = ["# Variables: ", *(f"#\t{k}\t{name}" for k, name in enumerate(columns, 1)), ""]
+    path.write_text("\n".join(rows + ["\t".join(f"{v:.10e}" for v in row) for row in zip(*columns.values())]) + "\n", encoding="utf-8")
+
+
+def made_up(folder, card, shift, *, curves=None, cut=None):
+    """The result of an ageing test from tables made here: exponential transfer curves with VT at -0.4 V (PMOS) or 0.4 V, moved by
+    shift(time). curves: how many of them Genius finished (the fresh one counts); cut: the last one ends at this share of its sweep."""
+    test = device_deck.parse("CONTACT Type=OhmicContact ID=x\n" + card).tests[0]
+    text = electrical.measurement_cards(test["kind"], {**test["values"], "ambient": "300"})
+    meta = implant_study.specification(text)
+    for old in folder.iterdir():
+        old.unlink()
+    (folder / "d.inp").write_text("GLOBAL TExternal=300\n" + text, encoding="utf-8")
+    prefix, sign = meta["prefix"], 1 if meta["Vds_V"] > 0 else -1
+    sweeps = re.findall(rf"VScan=(\w+) VStart=(\S+) VStep=\S+ VStop=(\S+) out.prefix=({prefix}_(?:fresh|t\d\d)\w*)$", text, re.M)
+    done = len(meta["times"]) + 1 if curves is None else curves
+    for contact, start, stop, name in sweeps:
+        k = 0 if "_fresh" in name else int(name.split("_t")[1][:2])
+        if k >= done:
+            continue
+        share = cut if cut and k == done - 1 else 1.0
+        volts = np.linspace(float(start), float(start) + share * (float(stop) - float(start)), 41)
+        moved = shift(meta["times"][k - 1]) if k else 0.0
+        bias = {"drain": meta["Vds_V"] if contact == "gate" else 0.0, "gate": 3.0 * sign, "source": 0.0}
+        columns = {f"Vapp({c}) [V]": volts if c == contact else np.full(41, bias[c]) for c in bias}
+        drive = sign * columns["Vapp(gate) [V]"] - 0.4 - moved
+        current = 1e-5 * np.where(drive < 0, np.exp(np.minimum(drive, 0) / 0.035), 1 + np.maximum(drive, 0) / 0.035)
+        write_table(folder / f"{name}.dat", {**columns, **{f"I({c}) [A]": current for c in ("drain", "source")}})
+    names = ("x [um]", "E_ox [V/cm]", "F_heat [V/cm]", "I/W [A/cm]", "dNf [cm-2]", "dNit [cm-2]")
+    for name, heat in (("stress", 3e5), ("supply", 1.5e5), *((f"t{k:02}_damage", 3e5) for k in range(1, done))):
+        write_table(folder / f"{prefix}_{name}.dat", dict(zip(names, ([v] for v in (0.5, -5e6, heat, 1.0, 1e11, 1e11)))))
+    electrical.collect_measurements(folder, folder / "d.inp", "Completed" if curves is None and cut is None else "Failed")
+    return json.loads((folder / f"{prefix}.measurement.json").read_text(encoding="utf-8"))["result"]
+
+
+def test_reports():
+    """What bti and hci say after a run that stopped early, for sweeps in any direction, and for a PMOS under hot carriers. No Genius"""
+    law, ten = (lambda t: 0.004 * t**0.15), reliability.TEN_YEARS
+    bti = "test bti vds=-0.05 vgs.stress=-3 times=1,100,1e4 limit=0.05 vgs.start={} vgs.stop={}"
+    after = {"dVT_mV", "dgm_pct", "dIon_pct", "dNf_cm2", "dNit_cm2", "dIdlin_pct", "dIdsat_pct", "dIdsat_rev_pct"}
+    with tempfile.TemporaryDirectory(prefix="reports-") as name:
+        folder = Path(name)
+        for start, stop in ((0, -2), (1, -1), (1.5, -1)):          # the off state first, also at the larger voltage
+            whole = made_up(folder, bti.format(start, stop), law)
+            rows = [[float(x) for x in line.split(",")] for line in (folder / "bti_shift.csv").read_text().splitlines()[1:]]
+            assert whole["status"] == "curve_ready" and "note" not in whole and all(abs(row[1] + 1000 * law(row[0])) < 1.5 for row in rows), (start, stop, rows)
+            assert abs(whole["dVT_mV"] + 1000 * law(ten)) < 1.5 and 0.5 < whole["lifetime_s"] / (0.05 / 0.004) ** (1 / 0.15) < 2, whole
+        for how in ({"curves": 4}, {"cut": 0.5}):                   # no curve at ten years, and half of one
+            early = made_up(folder, bti.format(0, -2), law, **how)
+            assert early["status"] == "stopped_early" and not after & early.keys() and "lifetime_s" not in early, early
+            assert "did not finish the curves after 10 years" in early["note"] and "not reached in 10000 s" in early["note"], early
+        longer = made_up(folder, bti.format(0, -2).replace("1e4", "1e4,1e10"), law)
+        assert abs(longer["dVT_mV"] + 1000 * law(ten)) < 1.5, longer           # not that after 1e10 s
+        assert made_up(folder, bti.format(0, -2), law, curves=1) == {"status": "no_curve"}
+        hci = "test hci vds={0}0.05 vds.high={0}5 vgs.stop={0}3 vds.stress={0}6 vgs.stress={0}1.5 times=1,1e4 measured=1 measured.time=1e4"
+        whole = made_up(folder, hci.format(""), law)
+        assert whole["status"] == "curve_ready" and {"dIdsat_pct", "life_ratio", "lifetime_s"} <= whole.keys(), whole
+        for how in ({"curves": 3}, {"cut": 0.5}):
+            early = made_up(folder, hci.format(""), law, **how)
+            assert early["status"] == "stopped_early" and not after & early.keys() and early["life_ratio"] == whole["life_ratio"], early
+        holes = made_up(folder, hci.format("-"), law)
+        assert not {"life_ratio", "lifetime_s"} & holes.keys() and "PMOS" in holes["note"] and "dNit_cm2" in holes, holes
+        cards = (folder / "d.inp").read_text(encoding="utf-8")
+        assert set(re.findall(r"HC.Lambda=(\S+)", cards)) == {f"{0.605 * reliability.HC_LAMBDA:g}"}, cards[-600:]
+    print("  reports: runs that stopped early, sweeps from a larger off voltage, a PMOS under hot carriers")
+
+
 def main():
-    cases = [test_statistics, test_time, test_cut_steps, test_derivatives, test_hysteresis, test_bti, test_scattering, test_hci, test_tddb]
+    cases = [test_statistics, test_time, test_cut_steps, test_processes, test_derivatives, test_hysteresis, test_bti, test_scattering, test_hci, test_tddb]
     wanted = [case for case in cases if not sys.argv[1:] or any(word in case.__name__ for word in sys.argv[1:])]
     failed = []
     test_cards()
+    test_reports()
     with tempfile.TemporaryDirectory(prefix="genius-traps-") as folder, ThreadPoolExecutor(min(4, os.cpu_count() or 1)) as pool, \
             ThreadPoolExecutor(len(cases)) as outer:
         for case, job in [(case, outer.submit(case, Path(folder), pool)) for case in wanted]:

@@ -41,6 +41,9 @@ NBTI_FIELD = 1.5
 # Hot carriers: dNit = HC_RATE [I/W exp(-3.7 eV/(q l F)) t]^HC_POWER, F: heating field. l = 1.3 eV / (1.23e6 V/cm), so that the
 # field needed for impact ionization is that of its measured coefficient. Rate and power from one 0.7 um LDD NMOS
 HC_RATE, HC_POWER, HC_ENERGY, HC_LAMBDA = 1.1e12, 0.26, 3.7, 1.06e-6
+# The holes of a PMOS have a shorter free path, by the ratio of Genius' two values for impact ionization (6.32e-7 and 1.045e-6 cm).
+# No measurement of a PMOS backs the law: its place of the damage is an estimate, and it gives no life
+HC_LAMBDA_HOLES = 0.605 * HC_LAMBDA
 
 # Median life (s) of an oxide of 1e-3 cm^2 at the field E (MV/cm), from 22 nm oxide at 125-400 C:
 #   E model    ln t = TDDB_E[0] + (TDDB_E[1] - TDDB_E[2] E)/kT
@@ -266,8 +269,9 @@ def hci_cards(values, number, magnitude, fmt):
     loss, after = (magnitude(name) if (values.get(name) or "").strip() else None for name in ("measured_loss", "measured_time"))
     if (loss is None) != (after is None):
         raise ValueError("Give the measured loss of current (measured=, in %) and its stress time (measured.time=) together.")
-    meta.update(stress_V=stress, gate_stress_V=gate_stress, Vdd_V=high, limit_pct=magnitude("limit"), power=power, measured_pct=loss,
-                measured_s=after, saturation=[])
+    length = HC_LAMBDA if vds > 0 else HC_LAMBDA_HOLES
+    meta.update(stress_V=stress, gate_stress_V=gate_stress, Vdd_V=high, limit_pct=magnitude("limit"), power=power, lambda_cm=length,
+                measured_pct=loss, measured_s=after, saturation=[])
     cards = ["SOLVE Type=Equilibrium"]
     bias = _Bias(cards, magnitude("ramp_step"), fmt)
     bias.go(gate, start, prefix + "_ramp")
@@ -299,7 +303,7 @@ def hci_cards(values, number, magnitude, fmt):
     bias.go(gate, stop, prefix + "_ramp")
     for index, time in enumerate(meta["times"], 1):
         name = f"{prefix}_t{index:02}"
-        cards.append(f"AGING Type=Damage HC.Rate={fmt(rate * time**power)} HC.Power={fmt(power)} HC.Energy={HC_ENERGY} HC.Lambda={HC_LAMBDA} "
+        cards.append(f"AGING Type=Damage HC.Rate={fmt(rate * time**power)} HC.Power={fmt(power)} HC.Energy={HC_ENERGY} HC.Lambda={fmt(length)} "
                      f"out.prefix={name}_damage")
         measure(name, time_name(time))
     return time_tests._deck(meta, cards)
@@ -324,103 +328,141 @@ def _power(times, damage):
 
 
 def _aged(directory, measurement):
-    """Metrics of the fresh curve and of each time: [(time, metrics)], the fresh one at time 0."""
+    """{number: metrics} of the curves that Genius finished: 0 the fresh one, k that after the k-th stress time."""
     from electrical import transfer_metrics
-    rows = []
-    for time, curve in zip([0.0, *measurement["times"]], [c for c in measurement["curves"]]):
-        metrics = transfer_metrics(*read_table(directory / curve["file"]), measurement)
-        rows.append((time, metrics))
-    return rows
+    tables = {}
+    for k in range(len(measurement["times"]) + 1):
+        try:
+            table = read_table(directory / (f"{measurement['prefix']}_" + (f"t{k:02}.dat" if k else "fresh.dat")))
+            volts = time_tests._column(table, measurement["x"])
+            tables[k] = table, float(volts.max() - volts.min())
+        except (OSError, ValueError):
+            continue
+    whole = max((span for _, span in tables.values()), default=0.0)
+    return {k: transfer_metrics(*table, measurement) for k, (table, span) in tables.items() if span > 0.999 * whole}
 
 
-def _largest_damage(directory, name):
-    """(fixed charge, interface traps) in cm^-2 of the worst node"""
-    table = time_tests._table(directory, name)
+def _largest_damage(directory, measurement, k):
+    """(fixed charge, interface traps) in cm^-2 of the worst node after the k-th stress time"""
+    table = time_tests._table(directory, f"{measurement['prefix']}_t{k:02}_damage.dat")
     return tuple(float(time_tests._column(table, column).max()) for column in ("dNf [cm-2]", "dNit [cm-2]"))
 
 
-def _common(directory, measurement):
-    """What bti and hci share: (results, [(time, VT shift in mV, VT lin shift in mV, gm change in %, current change in %)])"""
-    found = _aged(directory, measurement)
-    fresh = found[0][1]
-    out = {"status": "curve_ready", "points": len(found), "criterion_A": measurement["criterion_A"], "Vds_V": measurement["Vds_V"],
+def _common(directory, measurement, finished=None):
+    """What bti and hci share: (results, {k: (time, VT shift in mV, VT lin shift in mV, gm change in %, current change in %)}, notes)
+    of the stress times whose curves are whole. finished: the numbers of those whose other curves are."""
+    found = {k: m for k, m in _aged(directory, measurement).items() if finished is None or k in finished}
+    if 0 not in found or len(found) < 2:
+        return {"status": "no_curve"}, {}, []
+    times, fresh = measurement["times"], found[0]
+    ready = TEN_YEARS in [times[k - 1] for k in found if k]
+    missing = [time_name(time) for k, time in enumerate(times, 1) if k not in found]
+    notes = [f"Genius did not finish the curves after {', '.join(missing)} of stress"] if missing else []
+    out = {"status": "curve_ready" if ready else "stopped_early", "points": len(found), "criterion_A": measurement["criterion_A"], "Vds_V": measurement["Vds_V"],
            "T_K": measurement["temperature_K"], "stress_V": measurement["stress_V"]}
     out.update({key: fresh[key] for key in ("VT_V", "VT_lin_V", "gm_max_S", "Ion_A") if key in fresh})
     difference = lambda m, key, scale=1000.0: scale * (m[key] - fresh[key]) if key in m and key in fresh else None  # noqa: E731
     change = lambda m, key: 100 * (m[key] / fresh[key] - 1) if key in m and fresh.get(key) else None  # noqa: E731
-    rows = [(time, difference(m, "VT_V"), difference(m, "VT_lin_V"), change(m, "gm_max_S"), change(m, "Ion_A")) for time, m in found[1:]]
-    return out, rows
+    rows = {k: (times[k - 1], difference(m, "VT_V"), difference(m, "VT_lin_V"), change(m, "gm_max_S"), change(m, "Ion_A"))
+            for k, m in found.items() if k}
+    return out, rows, notes
+
+
+def _after_ten_years(rows):
+    """(number, row) of the 10 years, None without its curve"""
+    return next(((k, row) for k, row in rows.items() if row[0] == TEN_YEARS), None)
 
 
 def bti_result(directory, measurement):
-    out, rows = _common(directory, measurement)
+    out, rows, notes = _common(directory, measurement)
     if not rows:
-        return {"status": "no_curve"}
-    times, shift = [r[0] for r in rows], [r[1] if r[1] is not None else r[2] for r in rows]
-    fixed, traps = _largest_damage(directory, f"{measurement['prefix']}_t{len(rows):02}_damage.dat")
+        return out
+    # one definition of VT for the whole series
+    column = 1 if all(row[1] is not None for row in rows.values()) else 2
+    if column == 2:
+        notes.append("not every curve crosses the current criterion: the shifts are those of the linear threshold")
+    times, shift = [row[0] for row in rows.values()], [row[column] for row in rows.values()]
     table = time_tests._table(directory, measurement["prefix"] + "_stress.dat")
-    out.update({"dVT_mV": shift[-1], "dgm_pct": rows[-1][3], "dIon_pct": rows[-1][4], "E_ox_MV_cm": float(abs(time_tests._column(table, "E_ox [V/cm]")).max()) / 1e6,
-                "dNf_cm2": fixed, "dNit_cm2": traps})
+    out["E_ox_MV_cm"] = float(abs(time_tests._column(table, "E_ox [V/cm]")).max()) / 1e6
+    if last := _after_ten_years(rows):
+        k, row = last
+        fixed, traps = _largest_damage(directory, measurement, k)
+        out.update({"dVT_mV": row[column], "dgm_pct": row[3], "dIon_pct": row[4], "dNf_cm2": fixed, "dNit_cm2": traps})
     power = _power(times, shift)
     if power is not None:
         out["n_time"] = power
     life = _life(times, shift, 1000 * measurement["limit_V"])
-    _lifetime(out, life, times, shift, 1000 * measurement["limit_V"], f"|dVT| = {1000 * measurement['limit_V']:g} mV")
+    _lifetime(out, notes, life, times, shift, 1000 * measurement["limit_V"], f"|dVT| = {1000 * measurement['limit_V']:g} mV")
+    if notes:
+        out["note"] = "; ".join(notes)
     _write(directory, measurement, f"{measurement['prefix']}_shift", "Shift against time",
-           ["Time [s]", "dVT [mV]", "dVT (linear) [mV]", "dgm [%]", "dID [%]"], rows, BTI, "dVT [mV]")
+           ["Time [s]", "dVT [mV]", "dVT (linear) [mV]", "dgm [%]", "dID [%]"], list(rows.values()), BTI, ("dVT [mV]", "dVT (linear) [mV]")[column - 1])
     return {key: value for key, value in out.items() if value is not None}
 
 
-def _lifetime(out, life, times, damage, limit, what):
+def _lifetime(out, notes, life, times, damage, limit, what):
+    """The life, or why there is none: only what the finished curves show"""
     if life is not None:
         out["lifetime_s"] = life
-    elif damage and damage[0] is not None and abs(damage[0]) >= limit:
-        out["note"] = f"{what} is reached before {time_name(times[0])}"
+    elif None in damage:
+        notes.append(f"{what}: no threshold in some curves, so no life")
+    elif abs(damage[0]) >= limit:
+        notes.append(f"{what} is reached before {time_name(times[0])}")
     else:
-        out["note"] = f"{what} is not reached in 10 years"
+        notes.append(f"{what} is not reached in {time_name(times[-1])}")
 
 
-def _heating(directory, name):
-    """(largest rate of the damage, field there in V/cm, x in um) of a stress table: I/W exp(-energy/(lambda F))"""
+def _heating(directory, name, length):
+    """(largest rate of the damage, field there in V/cm, x in um) of a stress table: I/W exp(-energy/(length F))"""
     table = time_tests._table(directory, name)
     heat, current, x = (time_tests._column(table, column) for column in ("F_heat [V/cm]", "I/W [A/cm]", "x [um]"))
     at = int(heat.argmax())
-    return float(current[at]) * exp(-min(HC_ENERGY / (HC_LAMBDA * max(float(heat[at]), 1.0)), 700.0)), float(heat[at]), float(x[at])
+    return float(current[at]) * exp(-min(HC_ENERGY / (length * max(float(heat[at]), 1.0)), 700.0)), float(heat[at]), float(x[at])
 
 
 def hci_result(directory, measurement):
-    out, rows = _common(directory, measurement)
-    if not rows:
-        return {"status": "no_curve"}
-    drive = []
-    for files in measurement["saturation"]:
+    drive = {}
+    for k, files in enumerate(measurement["saturation"]):
         pair = []
-        for file, contact in zip(files, ("drain", "source")):
-            pair.append(abs(float(time_tests._column(time_tests._table(directory, file), f"I({measurement[contact]}) [A]")[-1])))
-        drive.append(pair)
+        for file, contact in zip(files, (measurement["drain"], measurement["source"])):
+            try:
+                table = time_tests._table(directory, file)
+                if abs(time_tests._column(table, f"Vapp({contact}) [V]")[-1] - measurement["Vdd_V"]) < 1e-6:      # else it stopped on the way
+                    pair.append(abs(float(time_tests._column(table, f"I({contact}) [A]")[-1])))
+            except (OSError, ValueError, IndexError):
+                continue
+        if len(pair) == 2:
+            drive[k] = pair
+    out, rows, notes = _common(directory, measurement, drive)
+    if not rows:
+        return out
     change = lambda k, way: 100 * (drive[k][way] / drive[0][way] - 1)  # noqa: E731
-    rows = [(*row, change(k, 0), change(k, 1)) for k, row in enumerate(rows, 1) if k < len(drive)]
-    stressed, heat, x = _heating(directory, measurement["prefix"] + "_stress.dat")
-    supply, _, _ = _heating(directory, measurement["prefix"] + "_supply.dat")
-    _, traps = _largest_damage(directory, f"{measurement['prefix']}_t{len(rows):02}_damage.dat")
-    times = [r[0] for r in rows]
-    out.update({"dVT_mV": rows[-1][1], "dgm_pct": rows[-1][3], "dIdlin_pct": rows[-1][4], "Idsat_A": drive[0][0],
-                "dIdsat_pct": rows[-1][5], "dIdsat_rev_pct": rows[-1][6], "dNit_cm2": traps, "F_heat_MV_cm": heat / 1e6, "x_damage_um": x, "n_time": measurement["power"]})
-    notes = []
-    if stressed > 0 and supply > 1e-290:
+    rows = {k: (*row, change(k, 0), change(k, 1)) for k, row in rows.items()}
+    length, electrons = measurement.get("lambda_cm", HC_LAMBDA), measurement["Vds_V"] > 0
+    stressed, heat, x = _heating(directory, measurement["prefix"] + "_stress.dat", length)
+    supply, _, _ = _heating(directory, measurement["prefix"] + "_supply.dat", length)
+    out.update({"Idsat_A": drive[0][0], "F_heat_MV_cm": heat / 1e6, "x_damage_um": x, "n_time": measurement["power"]})
+    if last := _after_ten_years(rows):
+        k, row = last
+        out.update({"dVT_mV": row[1], "dgm_pct": row[3], "dIdlin_pct": row[4], "dIdsat_pct": row[5], "dIdsat_rev_pct": row[6],
+                    "dNit_cm2": _largest_damage(directory, measurement, k)[1]})
+    if electrons and stressed > 0 and supply > 1e-290:
         out["life_ratio"] = stressed / supply
-    if measurement["measured_pct"] and "life_ratio" in out:
+    if not electrons:
+        notes.append("the law was fitted to an NMOS and no measurement backs it for a PMOS: no life is given, the density of the traps is a guess, "
+                     "and electrons trapped in the oxide are not modelled")
+    elif measurement["measured_pct"] and "life_ratio" in out:
         out["lifetime_s"] = measurement["measured_s"] * (measurement["limit_pct"] / measurement["measured_pct"]) ** (1 / measurement["power"]) * out["life_ratio"]
     else:
         notes.append("the losses of current are a lower bound: the simulated damage stays closer to the drain than a measured one; "
                      "a life needs one measured loss (measured=, measured.time=)")
-    if abs(measurement["Vdd_V"]) < HC_ENERGY:
+    if electrons and abs(measurement["Vdd_V"]) < HC_ENERGY:
         notes.append(f"a supply of {abs(measurement['Vdd_V']):g} V cannot give a carrier {HC_ENERGY} eV in one pass, and the other ways it gets them "
                      "are not modelled: the real life is shorter than life_ratio says")
     if notes:
         out["note"] = "; ".join(notes)
     _write(directory, measurement, f"{measurement['prefix']}_shift", "Change against time",
-           ["Time [s]", "dVT [mV]", "dVT (linear) [mV]", "dgm [%]", "dIDlin [%]", "dIDsat [%]", "dIDsat reversed [%]"], rows, HCI,
+           ["Time [s]", "dVT [mV]", "dVT (linear) [mV]", "dgm [%]", "dIDlin [%]", "dIDsat [%]", "dIDsat reversed [%]"], list(rows.values()), HCI,
            ["dIDlin [%]", "dIDsat [%]", "dIDsat reversed [%]"], "Change of the current [%]")
     return {key: value for key, value in out.items() if value is not None}
 
@@ -466,8 +508,8 @@ def tddb_result(directory, measurement):
             areas = areas * (measurement["area_cm2"] / own)
         life = [device_life(model, field, areas, temperature, slope) for model in ("e", "1/e")]
         rows.append((level, float(field.max()), life[0], life[1], life[0] * early, life[1] * early))
-    first = rows[-1]
-    out = {"status": "curve_ready", "points": len(rows), "T_K": temperature, "stress_V": first[0], "E_ox_MV_cm": first[1],
+    first, whole = rows[-1], len(rows) == len(measurement["levels"])
+    out = {"status": "curve_ready" if whole else "stopped_early", "points": len(rows), "T_K": temperature, "stress_V": first[0], "E_ox_MV_cm": first[1],
            "t63_E_s": first[2], "t63_1E_s": first[3], "t_ppm_E_s": first[4], "t_ppm_1E_s": first[5], "ppm": measurement["ppm"],
            "area_cm2": measurement["area_cm2"] or own}
     notes = []
@@ -476,8 +518,10 @@ def tddb_result(directory, measurement):
             if low[column] >= TEN_YEARS > high[column]:
                 a, b = log(low[column]), log(high[column])
                 out[key] = low[0] + (high[0] - low[0]) * (a - log(TEN_YEARS)) / (a - b)
+    if not whole:
+        notes.append(f"Genius stopped after VG = {first[0]:g} V")
     if "V10y_E_V" not in out:
-        notes.append("the voltage for 10 years (E model) is outside vgs.stress")
+        notes.append("the voltage for 10 years (E model) is outside " + ("vgs.stress" if whole else "the voltages it finished"))
     if thin is not None and thin < 5:
         notes.append(f"the oxide is {thin:.2g} nm: below about 5 nm life follows the gate voltage, and these laws do not hold")
     if notes:

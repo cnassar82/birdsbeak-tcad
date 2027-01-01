@@ -317,7 +317,8 @@ Notes on `hysteresis`, `bti`, `hci` and `tddb`. Read [how far they can be truste
 
 - **Hysteresis** needs traps: `dit=` or `trap` cards. Start well below $V_T$, or some traps are full from the start. At very high rates the charging current of the gate makes a window of its own; the result then says so.
 - **Bias stress** is for PMOS transistors (negative gate stress). There is no recovery after the stress and no model for positive stress. For a process of your own, fit `nf` and `nit` to one measured shift.
-- **Hot carriers:** the simulated loss of current is far too small, most likely because the simulated damage stays closer to the drain than the measured one. Use the damage profile and `life_ratio`. For a life at the supply, give one measured loss of your transistor at the same stress voltages (`measured=`, `measured.time=`). Below a supply of 3.7 V, `life_ratio` is too optimistic: the law leaves out the ways in which carriers gain enough energy there.
+- **Hot carriers:** the simulated loss of current is far too small, most likely because the simulated damage stays closer to the drain than the measured one. Use the damage profile and `life_ratio`. For a life at the supply, give one measured loss of your transistor at the same stress voltages (`measured=`, `measured.time=`). Below a supply of 3.7 V, `life_ratio` is too optimistic: the law leaves out the ways in which carriers gain enough energy there. The law is that of an NMOS: for a PMOS the test shows where the damage goes, but gives no life.
+- **A run that stops early** has the status `stopped_early`, and a note names the stress times without a complete curve. Values after 10 years are then left out.
 - **Oxide life** is given by two laws, E and 1/E, which part at low field: take the lower one. Both are for oxides above about 5 nm. Set `area=` to the gate area of the whole chip and `weibull=` to the slope of your oxide.
 
 ## Extracted Parameters
@@ -365,7 +366,7 @@ Each completed test writes `<prefix>.measurement.json` containing its curve refe
 | `bti` | `dVT_mV`, `dgm_pct`, `dIon_pct` | Shift of the threshold, and changes of the peak transconductance and of the current at `vgs.stop`, after 10 years. |
 | | `n_time`, `lifetime_s` | Power of the time, and the time to a shift of `limit`. Without `lifetime_s`, a note says why. |
 | `bti`, `hci` | `dNf_cm2`, `dNit_cm2` | Largest fixed charge and largest density of new interface traps after 10 years. |
-| `hci` | `life_ratio`, `lifetime_s` | Life at `vds.high` over life at `vds.stress`; the life at `vds.high` itself, only with `measured=`. |
+| `hci` | `life_ratio`, `lifetime_s` | Life at `vds.high` over life at `vds.stress`; the life at `vds.high` itself, only with `measured=`. NMOS only. |
 | | `x_damage_um`, `F_heat_MV_cm` | Place of the largest damage and the field that heats the carriers there. |
 | | `dIdlin_pct`, `dIdsat_pct`, `dIdsat_rev_pct` | Change of the linear current, of the saturation current, and of that with source and drain exchanged, after 10 years. Lower bounds. |
 | `tddb` | `t63_E_s`, `t63_1E_s`, `t_ppm_E_s`, `t_ppm_1E_s` | Time until 63 % and until `ppm` of the oxides fail at the highest stress voltage, by the E and the 1/E law. |

@@ -1381,9 +1381,10 @@ public:
   void set_time(const PetscScalar a, const PetscScalar b, const PetscScalar c) { _time[0] = a; _time[1] = b; _time[2] = c; }
 
   /**
-   * largest |f (n_t - c0 n_t(last) - c1 n_t(last but one) - c2 n_t(the one before))|/N of all traps, for the time step control
+   * largest |f (n_t - c0 n_t(last) - c1 n_t(last but one) - c2 n_t(the one before))|/N of the traps at the present node, for
+   * the time step control. Only for nodes of this processor: the solver does not calculate the traps of the others
    */
-  virtual PetscScalar step_error(const PetscScalar f, const PetscScalar c0, const PetscScalar c1, const PetscScalar c2) const = 0;
+  virtual PetscScalar step_error(const PetscScalar f, const PetscScalar c0, const PetscScalar c1, const PetscScalar c2) = 0;
 
   /**
    * @return false if the second order time scheme could make a trap less than empty or more than full:

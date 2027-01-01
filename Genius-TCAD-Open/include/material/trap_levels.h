@@ -239,12 +239,13 @@ public:
     return true;
   }
 
-  PetscScalar step_error(const PetscScalar f, const PetscScalar c0, const PetscScalar c1, const PetscScalar c2) const
+  PetscScalar step_error(const PetscScalar f, const PetscScalar c0, const PetscScalar c1, const PetscScalar c2)
   {
     PetscScalar largest = 0.0;
-    for(Store::const_iterator it=_store.begin(); it!=_store.end(); ++it)
-      for(Traps::const_iterator t=it->second.begin(); t!=it->second.end(); ++t)
-        if( t->N > 0 ) largest = std::max(largest, std::fabs(f*(t->n_t - c0*t->last[0] - c1*t->last[1] - c2*t->last[2]))/t->N);
+    for(int bulk=0; bulk<2; ++bulk)
+      if( const Traps * traps = _here(bulk == 1) )
+        for(Traps::const_iterator t=traps->begin(); t!=traps->end(); ++t)
+          if( t->N > 0 ) largest = std::max(largest, std::fabs(f*(t->n_t - c0*t->last[0] - c1*t->last[1] - c2*t->last[2]))/t->N);
     return largest;
   }
 
@@ -290,7 +291,7 @@ public:
     {
       const Spec & t = _specs[i];
       if( t.type != Bulk ) continue;
-      PetscScalar N = t.density;
+      PetscScalar N = t.density*t.prefactor;
       if( !t.profile.empty() ) N += ReadRealVariable(t.profile)*t.prefactor;
       if( N > 0 ) _add(i, N);
     }
@@ -384,7 +385,7 @@ public:
             << std::setw(8) << "g_n" << std::setw(8) << "g_p" << std::endl;
       std::stringstream density;
       if( !t.profile.empty() ) density << t.prefactor << " x " << t.profile;
-      else if( t.type == Bulk ) density << t.density*(cm*cm*cm) << " cm^-3";
+      else if( t.type == Bulk ) density << t.density*t.prefactor*(cm*cm*cm) << " cm^-3";
       else density << t.density*t.prefactor*(cm*cm) << " cm^-2";
       out << std::setw(10) << (t.type == Bulk ? "bulk" : "interface") << std::setw(24) << (t.interface.empty() ? "region" : t.interface)
           << std::setw(10) << (t.charge == Acceptor ? "acceptor" : t.charge == Donor ? "donor" : "neutral") << std::setw(16) << density.str()

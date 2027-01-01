@@ -611,7 +611,7 @@ private:
     // CMOS161 2e11, RIT Sub-CMOS 8e11 cm^-2, each from the linear region with the measured series resistance and
     // width (2026-12-23). Set it per process (NINT; nint= on the physics card of a Genius file). The default is for
     // processes without data. The earlier 9.5e11 stood in for resistance and width the decks left out.
-    // Needs a 1 nm first silicon row (regrid device).
+    // Needs a thin first silicon row: regrid device makes it 0.2 to 1 nm, by the doping.
     NINT       = 2.0e11*std::pow(cm,-2);
     NINT_N     = 0.0*std::pow(cm,-2);
     NINT_P     = 0.0*std::pow(cm,-2);

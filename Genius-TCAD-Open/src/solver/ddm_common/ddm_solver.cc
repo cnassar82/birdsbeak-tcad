@@ -1054,8 +1054,20 @@ PetscReal DDMSolverBase::trap_LTE_norm()
   }
   PetscReal largest = 0.0;
   for(unsigned int i=0; i<_system.n_regions(); ++i)
-    if( PMIS_Trap * trap = region_traps(_system.region(i)) )
+  {
+    SimulationRegion * region = _system.region(i);
+    PMIS_Trap * trap = region_traps(region);
+    if( !trap ) continue;
+    // the traps of ghost nodes still have the occupancy of the last step, which looked like an error: more steps on two processes
+    Material::MaterialSemiconductor * mt = dynamic_cast<SemiconductorSimulationRegion *>(region)->material();
+    SimulationRegion::processor_node_iterator it = region->on_processor_nodes_begin();
+    const SimulationRegion::processor_node_iterator end = region->on_processor_nodes_end();
+    for(; it!=end; ++it)
+    {
+      mt->mapping((*it)->root_node(), (*it)->node_data(), SolverSpecify::clock);
       largest = std::max(largest, PetscReal(trap->step_error(f, c0, c1, c2)));
+    }
+  }
   Parallel::max(largest);
   return largest/(10*SolverSpecify::TS_rtol);
 }

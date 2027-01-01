@@ -1032,9 +1032,15 @@ def threshold(columns, data, measurement):
     bias = [vd - vs for vd, vs in zip(drain, source)]
     if not bias or abs(bias[0]) <= 1e-8 or any(not isfinite(v) or abs(v - bias[0]) > 1e-8 for v in bias):
         return {"status": "vds_not_fixed_and_nonzero", "criterion_A": measurement["criterion_A"]}
-    result = current_crossing((vg - vs for vg, vs in zip(gate, source)),
-                              table_column(columns, data, measurement["y"]), measurement["criterion_A"],
-                              low_drive_first=True)
+    volts, currents = [vg - vs for vg, vs in zip(gate, source)], list(table_column(columns, data, measurement["y"]))
+    # The off state comes first. Its voltage can be the larger one (a PMOS from 1.5 to -1 V), and a curve may have been
+    # swept back: where the test says which way its sweep goes and the current grows that way, that decides.
+    known = [(measurement.get("direction", 0) * v, abs(i)) for v, i in zip(volts, currents) if isfinite(v) and isfinite(i)]
+    sure = len(known) > 1 and min(known)[1] < max(known)[1] and min(known)[0] < max(known)[0]
+    if sure and known[0][0] > known[-1][0]:
+        volts.reverse()
+        currents.reverse()
+    result = current_crossing(volts, currents, measurement["criterion_A"], low_drive_first=not sure)
     result["Vds_V"] = bias[0]
     if "voltage_V" in result:
         result["VT_V"] = result.pop("voltage_V")
