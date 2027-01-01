@@ -274,7 +274,7 @@ Each `test` card launches one self-contained Genius run and writes a `<prefix>.m
 | `test optical` | Light from above: steady photocurrent, then a light pulse. 2D only | **`bias`**, `wavelength` (`0.633` µm, 0.2–1.2), `intensity` (`1` W/cm²), `t.on` (`1e-9` s), `t.edge`, `t.stop`, `dt.max`, `ramp` (`0.1`) |
 | `test hysteresis` | Gate up and down at each rate; window between the two thresholds. 2D only | **`vds`**, **`vgs.stop`**, **`rates`** (V/s, comma-separated), `vgs.start` (`0`), `vgs.step` (`0.02`), `criterion` (`1e-7`), `temps` |
 | `test bti` | Transfer curve before and after negative gate stress, up to 10 years. 2D only | **`vds`**, **`vgs.stop`**, **`vgs.stress`** (negative), `times` (`1,100,1e4,1e6` s), `limit` (`0.05` V), `criterion`, `nf` (`1.35e11`), `nit` (`2.2e12`), `temps` |
-| `test hci` | Hot-carrier stress at the drain: damage, and life at the supply over life at the stress. 2D only | **`vds`**, **`vds.high`** (supply), **`vgs.stop`**, **`vds.stress`**, **`vgs.stress`**, `measured` (%), `measured.time` (s), `limit` (`10` %), `times`, `rate` (`1.1e12`), `power` (`0.26`) |
+| `test hci` | Hot-carrier stress at the drain: damage, and life at the supply over life at the stress. 2D only | **`vds`**, **`vds.high`** (supply), **`vgs.stop`**, **`vds.stress`**, **`vgs.stress`**, `measured` (%), `measured.time` (s), `limit` (`10` %), `times`, `rate` (`7.6e12`), `power` (`0.22`) |
 | `test tddb` | Life of the gate oxide at a list of gate voltages. 2D only | **`vgs.stress`**, `width` (`1` µm), `area` (cm², default: this transistor), `weibull` (`2`), `ppm` (`100`), `temps` |
 | `test custom` | Runs your own Genius `SOLVE` / `EXPORT` / `HOOK` cards that follow it (no automatic extraction) | **`prefix`** |
 
@@ -317,7 +317,7 @@ Notes on `hysteresis`, `bti`, `hci` and `tddb`. Read [how far they can be truste
 
 - **Hysteresis** needs traps: `dit=` or `trap` cards. Start well below $V_T$, or some traps are full from the start. At very high rates the charging current of the gate makes a window of its own; the result then says so.
 - **Bias stress** is for PMOS transistors (negative gate stress). There is no recovery after the stress and no model for positive stress. For a process of your own, fit `nf` and `nit` to one measured shift.
-- **Hot carriers:** the simulated loss of current is far too small, most likely because the simulated damage stays closer to the drain than the measured one. Use the damage profile and `life_ratio`. For a life at the supply, give one measured loss of your transistor at the same stress voltages (`measured=`, `measured.time=`). Below a supply of 3.7 V, `life_ratio` is too optimistic: the law leaves out the ways in which carriers gain enough energy there. The law is that of an NMOS: for a PMOS the test shows where the damage goes, but gives no life.
+- **Hot carriers:** the loss of current is good to a factor of about 1.7 on the NMOS technology the law was fitted to, and was 2 to 5 times too large on a second one. For a life at the supply, give one measured loss of your transistor at the same stress voltages (`measured=`, `measured.time=`). The loss grows too slowly with the drain voltage, so `life_ratio` is too small (the real life is longer); below a supply of 3.7 V it is the other way round, because the law leaves out the ways in which carriers gain enough energy there. For a PMOS the test shows where the damage goes, but gives no life.
 - **A run that stops early** has the status `stopped_early`, and a note names the stress times without a complete curve. Values after 10 years are then left out.
 - **Oxide life** is given by two laws, E and 1/E, which part at low field: take the lower one. Both are for oxides above about 5 nm. Set `area=` to the gate area of the whole chip and `weibull=` to the slope of your oxide.
 
@@ -368,7 +368,7 @@ Each completed test writes `<prefix>.measurement.json` containing its curve refe
 | `bti`, `hci` | `dNf_cm2`, `dNit_cm2` | Largest fixed charge and largest density of new interface traps after 10 years. |
 | `hci` | `life_ratio`, `lifetime_s` | Life at `vds.high` over life at `vds.stress`; the life at `vds.high` itself, only with `measured=`. NMOS only. |
 | | `x_damage_um`, `F_heat_MV_cm` | Place of the largest damage and the field that heats the carriers there. |
-| | `dIdlin_pct`, `dIdsat_pct`, `dIdsat_rev_pct` | Change of the linear current, of the saturation current, and of that with source and drain exchanged, after 10 years. Lower bounds. |
+| | `dIdlin_pct`, `dIdsat_pct`, `dIdsat_rev_pct` | Change of the linear current, of the saturation current, and of that with source and drain exchanged, after 10 years. |
 | `tddb` | `t63_E_s`, `t63_1E_s`, `t_ppm_E_s`, `t_ppm_1E_s` | Time until 63 % and until `ppm` of the oxides fail at the highest stress voltage, by the E and the 1/E law. |
 | | `V10y_E_V`, `V10y_1E_V` | Gate voltage at which `ppm` of the oxides fail in 10 years, if it lies within `vgs.stress`. |
 | all, with `self_heating=` | `Tmax_K`, `DeltaT_K` | Highest temperature in the device during the test, and its rise above the ambient. |

@@ -2,9 +2,8 @@
 
 * hysteresis: the gate goes up and down at given rates; traps that follow with a delay shift the two branches.
 * bti (negative bias temperature stress), hci (hot carriers): the device is stressed at one operating point, Genius puts
-  the damage of a time on every node of the gate interface from the field and the heating there (AGING card), and the
-  transfer curve is measured again. hci also gives how much faster the damage grows at the stress voltage than at the
-  supply; its loss of current is a lower bound, because the simulated damage stays closer to the drain than the measured one.
+  the damage of a time on every node of the gate interface from the field and the hot carriers there (AGING card), and the
+  transfer curve is measured again. hci also gives how much faster the damage grows at the stress voltage than at the supply.
 * tddb: the life of the oxide at stress voltages, from the field at every node of the gate interface.
 
 The laws and their constants are below. What they were compared with, and how far they are off: the report
@@ -38,9 +37,12 @@ NF, NF_TIME, NF_EA = 1.35e11, 0.14, 0.15
 NIT, NIT_TIME, NIT_EA = 2.2e12, 0.25, 0.20
 NBTI_FIELD = 1.5
 
-# Hot carriers: dNit = HC_RATE [I/W exp(-3.7 eV/(q l F)) t]^HC_POWER, F: heating field. l = 1.3 eV / (1.23e6 V/cm), so that the
-# field needed for impact ionization is that of its measured coefficient. Rate and power from one 0.7 um LDD NMOS
-HC_RATE, HC_POWER, HC_ENERGY, HC_LAMBDA = 1.1e12, 0.26, 3.7, 1.06e-6
+# Hot carriers: dNit = HC_RATE (K t)^HC_POWER. K: the lucky electrons that reach the interface (A/cm), the integral of
+# J exp(-HC_ENERGY/(HC_LAMBDA F)) exp(-distance/HC_REACH)/HC_REACH over the silicon, F: force of the quasi-Fermi level (Genius, aging.cc).
+# From one NMOS, 15 nm oxide, 0.7 um (Aminzadeh, Oregon State 1993): the rate from the loss of current at VG = 1.5 V, the power from
+# its growth with time, the reach (cm) from the shift of VT. The mean free path (cm) fits the 50 measured substrate currents of the
+# same transistors better than that of bulk silicon (10.6 nm); 3.7 eV from the literature
+HC_RATE, HC_POWER, HC_ENERGY, HC_LAMBDA, HC_REACH = 7.6e12, 0.22, 3.7, 6.8e-7, 1.2e-6
 # The holes of a PMOS have a shorter free path, by the ratio of Genius' two values for impact ionization (6.32e-7 and 1.045e-6 cm).
 # No measurement of a PMOS backs the law: its place of the damage is an estimate, and it gives no life
 HC_LAMBDA_HOLES = 0.605 * HC_LAMBDA
@@ -269,9 +271,10 @@ def hci_cards(values, number, magnitude, fmt):
     loss, after = (magnitude(name) if (values.get(name) or "").strip() else None for name in ("measured_loss", "measured_time"))
     if (loss is None) != (after is None):
         raise ValueError("Give the measured loss of current (measured=, in %) and its stress time (measured.time=) together.")
-    length = HC_LAMBDA if vds > 0 else HC_LAMBDA_HOLES
-    meta.update(stress_V=stress, gate_stress_V=gate_stress, Vdd_V=high, limit_pct=magnitude("limit"), power=power, lambda_cm=length,
-                measured_pct=loss, measured_s=after, saturation=[])
+    keep = (f"AGING Type=Stress HC.Energy={HC_ENERGY} HC.Lambda={fmt(HC_LAMBDA if vds > 0 else HC_LAMBDA_HOLES)} HC.Reach={fmt(HC_REACH)} "
+            f"out.prefix={prefix}")
+    meta.update(stress_V=stress, gate_stress_V=gate_stress, Vdd_V=high, limit_pct=magnitude("limit"), power=power, measured_pct=loss,
+                measured_s=after, saturation=[])
     cards = ["SOLVE Type=Equilibrium"]
     bias = _Bias(cards, magnitude("ramp_step"), fmt)
     bias.go(gate, start, prefix + "_ramp")
@@ -296,15 +299,14 @@ def hci_cards(values, number, magnitude, fmt):
     measure(prefix + "_fresh", "fresh")
     bias.go(gate, gate_stress, prefix + "_ramp")
     bias.go(drain, high, prefix + "_ramp")
-    cards.append(f"AGING Type=Stress Electrode={drain} out.prefix={prefix}_supply")
+    cards.append(f"{keep}_supply")
     bias.go(drain, stress, prefix + "_ramp")
-    cards.append(f"AGING Type=Stress Electrode={drain} out.prefix={prefix}_stress")
+    cards.append(f"{keep}_stress")
     bias.go(drain, vds, prefix + "_ramp")
     bias.go(gate, stop, prefix + "_ramp")
     for index, time in enumerate(meta["times"], 1):
         name = f"{prefix}_t{index:02}"
-        cards.append(f"AGING Type=Damage HC.Rate={fmt(rate * time**power)} HC.Power={fmt(power)} HC.Energy={HC_ENERGY} HC.Lambda={fmt(length)} "
-                     f"out.prefix={name}_damage")
+        cards.append(f"AGING Type=Damage HC.Rate={fmt(rate * time**power)} HC.Power={fmt(power)} out.prefix={name}_damage")
         measure(name, time_name(time))
     return time_tests._deck(meta, cards)
 
@@ -412,12 +414,12 @@ def _lifetime(out, notes, life, times, damage, limit, what):
         notes.append(f"{what} is not reached in {time_name(times[-1])}")
 
 
-def _heating(directory, name, length):
-    """(largest rate of the damage, field there in V/cm, x in um) of a stress table: I/W exp(-energy/(length F))"""
+def _hottest(directory, name):
+    """(hot carriers in A/cm, the field that heated them in V/cm, x in um) where most of them reach the interface"""
     table = time_tests._table(directory, name)
-    heat, current, x = (time_tests._column(table, column) for column in ("F_heat [V/cm]", "I/W [A/cm]", "x [um]"))
-    at = int(heat.argmax())
-    return float(current[at]) * exp(-min(HC_ENERGY / (length * max(float(heat[at]), 1.0)), 700.0)), float(heat[at]), float(x[at])
+    hot, heat, x = (time_tests._column(table, column) for column in ("I_hot [A/cm]", "F_hot [V/cm]", "x [um]"))
+    at = int(hot.argmax())
+    return float(hot[at]), float(heat[at]), float(x[at])
 
 
 def hci_result(directory, measurement):
@@ -438,9 +440,9 @@ def hci_result(directory, measurement):
         return out
     change = lambda k, way: 100 * (drive[k][way] / drive[0][way] - 1)  # noqa: E731
     rows = {k: (*row, change(k, 0), change(k, 1)) for k, row in rows.items()}
-    length, electrons = measurement.get("lambda_cm", HC_LAMBDA), measurement["Vds_V"] > 0
-    stressed, heat, x = _heating(directory, measurement["prefix"] + "_stress.dat", length)
-    supply, _, _ = _heating(directory, measurement["prefix"] + "_supply.dat", length)
+    electrons = measurement["Vds_V"] > 0
+    stressed, heat, x = _hottest(directory, measurement["prefix"] + "_stress.dat")
+    supply, _, _ = _hottest(directory, measurement["prefix"] + "_supply.dat")
     out.update({"Idsat_A": drive[0][0], "F_heat_MV_cm": heat / 1e6, "x_damage_um": x, "n_time": measurement["power"]})
     if last := _after_ten_years(rows):
         k, row = last
@@ -454,8 +456,8 @@ def hci_result(directory, measurement):
     elif measurement["measured_pct"] and "life_ratio" in out:
         out["lifetime_s"] = measurement["measured_s"] * (measurement["limit_pct"] / measurement["measured_pct"]) ** (1 / measurement["power"]) * out["life_ratio"]
     else:
-        notes.append("the losses of current are a lower bound: the simulated damage stays closer to the drain than a measured one; "
-                     "a life needs one measured loss (measured=, measured.time=)")
+        notes.append("the losses of current are those of the transistor the law was fitted to, and were 2 to 5 times too large on a second "
+                     "technology; a life needs one measured loss (measured=, measured.time=)")
     if electrons and abs(measurement["Vdd_V"]) < HC_ENERGY:
         notes.append(f"a supply of {abs(measurement['Vdd_V']):g} V cannot give a carrier {HC_ENERGY} eV in one pass, and the other ways it gets them "
                      "are not modelled: the real life is shorter than life_ratio says")

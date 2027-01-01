@@ -197,8 +197,8 @@ TEST_FORMS = {
         _f("measured_time", "Stress time of that measurement (s)", "", ""),
         _f("limit", "Largest loss allowed (%)", "For the life; of the same current as the measured loss.", "10"),
         _f("criterion", "VT current criterion (A/µm)", "", "1e-7"),
-        _f("rate", "Damage prefactor", "Optional: your process. Default 1.1e12 (cm⁻²), from one 0.7 µm NMOS with lightly doped drains.", ""),
-        _f("power", "Power of the time", "Optional. Default 0.26, the same transistor; 0.5 to 0.7 is usual without lightly doped drains.", ""),
+        _f("rate", "Damage prefactor", "Optional: your process. Default 7.6e12 (cm⁻²), from one 0.7 µm NMOS with lightly doped drains.", ""),
+        _f("power", "Power of the time", "Optional. Default 0.22, the same transistor; 0.5 to 0.7 is usual without lightly doped drains.", ""),
         _f("ramp_step", "Ramp step (V)", "", "0.1"),
     ],
     "tddb": [

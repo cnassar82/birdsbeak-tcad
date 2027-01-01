@@ -1327,7 +1327,15 @@ int  SolverControl::do_aging  ( const Parser::Card & c )
   const std::string prefix = c.get_string("out.prefix", "");
   const std::string file = prefix.empty() ? "" : prefix + ".dat";
   if( c.is_enum_value("type", "stress") )
-    return aging_stress(system(), c.get_string("electrode", ""), c.get_real("hc.length", 6.5e-6)*cm, file) ? 0 : 1;
+  {
+    const HotCarriers hot = {c.get_real("hc.energy", 3.7), c.get_real("hc.lambda", 6.8e-7), c.get_real("hc.reach", 1.2e-6)};
+    if( hot.energy <= 0 || hot.lambda <= 0 || hot.reach <= 0 )
+    {
+      MESSAGE<<"ERROR at " <<c.get_fileline()<< " AGING: HC.Energy, HC.Lambda and HC.Reach must be positive." << std::endl; RECORD();
+      return 1;
+    }
+    return aging_stress(system(), hot, file) ? 0 : 1;
+  }
 
   AgingLaw law;
   law.Nf         = c.get_real("nf", 0.0);
@@ -1337,12 +1345,10 @@ int  SolverControl::do_aging  ( const Parser::Card & c )
   law.Nit_tox    = c.get_real("nit.tox", 0.0);
   law.hot        = c.get_real("hc.rate", 0.0);
   law.hot_power  = c.get_real("hc.power", 0.5);
-  law.hot_energy = c.get_real("hc.energy", 3.7);
-  law.hot_lambda = c.get_real("hc.lambda", 1.06e-6);
   law.hot_max    = c.get_real("hc.max", 1e13);
-  if( law.Nf < 0 || law.Nit < 0 || law.hot < 0 || law.hot_power <= 0 || law.hot_energy <= 0 || law.hot_lambda <= 0 || law.hot_max < 0 )
+  if( law.Nf < 0 || law.Nit < 0 || law.hot < 0 || law.hot_power <= 0 || law.hot_max < 0 )
   {
-    MESSAGE<<"ERROR at " <<c.get_fileline()<< " AGING: a negative density, or an HC parameter that is not positive." << std::endl; RECORD();
+    MESSAGE<<"ERROR at " <<c.get_fileline()<< " AGING: a negative density, or HC.Power is not positive." << std::endl; RECORD();
     return 1;
   }
   return aging_damage(system(), law, file) ? 0 : 1;

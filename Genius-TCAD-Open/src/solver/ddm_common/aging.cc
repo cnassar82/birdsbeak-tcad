@@ -8,11 +8,9 @@
 #include <fstream>
 #include <iomanip>
 #include <map>
-#include <set>
 
 #include "aging.h"
 #include "mesh_base.h"
-#include "boundary_info.h"
 #include "elem.h"
 #include "simulation_system.h"
 #include "semiconductor_region.h"
@@ -38,131 +36,52 @@ static const unsigned int LEVELS = 12;
 static const double GAP = 1.12;
 
 
-/// force of the quasi-Fermi level on the more numerous carrier along the interface, V/cm, as a vector. Not that of the
-/// potential: the built-in field of a junction heats nothing
-static VectorValue<Real> driving_force(const FVM_Node * node)
-{
-  const FVM_NodeData * d = node->node_data();
-  const bool holes = d->p() > d->n();
-  const double Q = holes ? d->qFp() : d->qFn();
-  const std::vector< VectorValue<Real> > & g = node->gradient();
-  const VectorValue<Real> & norm = node->norm();
-  VectorValue<Real> grad;
-  unsigned int k = 0;
-  for(FVM_Node::fvm_neighbor_node_iterator nb=node->neighbor_node_begin(); nb!=node->neighbor_node_end(); ++nb, ++k)
-  {
-    const FVM_NodeData * dn = nb->first->node_data();
-    grad += (g[k] - (g[k]*norm)*norm)*(((holes ? dn->qFp() : dn->qFn()) - Q)/e);
-  }
-  return grad*((holes ? 1.0 : -1.0)/(V/cm));
-}
-
-
 /**
- * Carriers gain and lose energy over a length: the field that heats them at x is the mean of the force behind them with the
- * weight exp(-distance/length)/length, the solution of the energy balance with a constant relaxation length. The force of
- * the place itself is that of one mesh node at the drain, and damage depends on it exponentially.
+ * Lucky electrons (Tam, Ko, Hu 1984), from wherever they get hot: an element of the semiconductor with the current density J
+ * and the force F on the quasi-Fermi level of its carriers sends J exp(-energy/(lambda F)) of them on their way, and
+ * exp(-distance/reach) of these arrive at a point of the interface. The force is the one that impact ionization uses.
  *
- * The carriers follow the surface of the semiconductor, whatever insulators cover it: from the gate oxide to below the
- * spacer, and along the walls of a trench. \p nodes: {x, y, Fx, Fy} by id; \p next: the nodes an edge of the surface away.
- * @return the heating field by id
+ * Not the force along the interface: with the gate well below the drain the current leaves the surface before the carriers
+ * are hot, and that force hardly grows with the drain voltage any more.
  */
-static std::map<unsigned int, double> heating_field(const std::map<unsigned int, std::vector<double> > & nodes,
-                                                    const std::map<unsigned int, std::set<unsigned int> > & next, const double length)
+struct HotSource { double x, y, F, K; };       // cm, cm, V/cm, A
+
+
+/// the hot carriers of a semiconductor region from all processors; flat devices only
+static std::vector<HotSource> hot_sources(const SimulationSystem & system, const SemiconductorSimulationRegion * semi, const HotCarriers & hot)
 {
-  // the lines of the surface, each from one end to the other; one without ends from any of its nodes, and twice round
-  std::vector< std::vector<unsigned int> > lines;
-  std::set<unsigned int> seen;
-  for(int round=0; round<2; ++round)
-    for(std::map<unsigned int, std::set<unsigned int> >::const_iterator it=next.begin(); it!=next.end(); ++it)
-    {
-      if( seen.count(it->first) || (round == 0 && it->second.size() == 2) ) continue;
-      std::vector<unsigned int> line;
-      unsigned int at = it->first;
-      bool more = true;
-      while( more )
-      {
-        line.push_back(at);
-        seen.insert(at);
-        more = false;
-        const std::set<unsigned int> & near = next.find(at)->second;
-        for(std::set<unsigned int>::const_iterator n=near.begin(); n!=near.end() && !more; ++n)
-          if( !seen.count(*n) ) { at = *n; more = true; }
-      }
-      if( round == 1 && line.size() > 2 )
-      {
-        const size_t once = line.size();
-        for(size_t i=0; i<once; ++i) line.push_back(line[i]);
-      }
-      lines.push_back(line);
-    }
-
-  std::map<unsigned int, double> F;
-  for(size_t l=0; l<lines.size(); ++l)
-    for(int way=0; way<2; ++way)        // carriers that move to the end, and to the beginning
-    {
-      std::vector<unsigned int> line = lines[l];
-      if( way ) std::reverse(line.begin(), line.end());
-      double G = 0.0;
-      for(size_t k=0; k+1<line.size(); ++k)
-      {
-        const std::vector<double> & a = nodes.find(line[k])->second, & b = nodes.find(line[k+1])->second;
-        const double tx = b[0]-a[0], ty = b[1]-a[1], d = std::sqrt(tx*tx + ty*ty);
-        if( d <= 0 ) continue;
-        const double w = length > 0 ? std::exp(-d/length) : 0.0;
-        G = G*w + (1-w)*0.5*(std::max((a[2]*tx + a[3]*ty)/d, 0.0) + std::max((b[2]*tx + b[3]*ty)/d, 0.0));
-        F[line[k+1]] = std::max(F[line[k+1]], G);
-      }
-    }
-  return F;
-}
-
-
-/// the heating field at the surface of a semiconductor region, by the id of the node
-static std::map<unsigned int, double> heating_field(SimulationSystem & system, const SemiconductorSimulationRegion * semi, const double length)
-{
+  std::vector<HotSource> found;
+  if( system.mesh().mesh_dimension() != 2 ) return found;
   std::vector<double> all;
-  std::vector<unsigned int> edges;
-  std::set<short int> surfaces;
-  const BoundaryConditionCollector * bcs = system.get_bcs();
-  for(unsigned int n=0; n<bcs->n_bcs(); ++n)
+  for(unsigned int i=0; i<semi->n_cell(); ++i)
   {
-    const Interface * bc = dynamic_cast<const Interface *>(bcs->get_bc(n));
-    if( bc && bc->bc_regions().first == semi ) surfaces.insert(bc->boundary_id());
-  }
-  std::vector<unsigned int> elems;
-  std::vector<unsigned short int> sides;
-  std::vector<short int> ids;
-  const MeshBase & mesh = system.mesh();
-  mesh.boundary_info->build_active_side_list(elems, sides, ids);
-  for(size_t i=0; i<elems.size(); ++i)
-  {
-    if( !surfaces.count(ids[i]) ) continue;
-    AutoPtr<Elem> side = mesh.elem(elems[i])->build_side(sides[i], false);
-    if( side->n_nodes() != 2 ) continue;
-    edges.push_back(side->node(0));
-    edges.push_back(side->node(1));
-    for(unsigned int k=0; k<2; ++k)
+    const Elem * elem = semi->get_region_elem(i);
+    if( !elem->on_processor() ) continue;
+    const FVM_CellData * cell = semi->get_region_elem_data(i);
+    const double Jn = cell->Jn().size(), Jp = cell->Jp().size();
+    const bool holes = Jp > Jn;
+    std::vector<PetscScalar> Q;
+    for(unsigned int n=0; n<elem->n_nodes(); ++n)
     {
-      const FVM_Node * node = semi->region_fvm_node(side->get_node(k));
-      if( !node || !node->on_processor() ) continue;
-      const VectorValue<Real> force = driving_force(node);
-      const double row[] = {double(side->node(k)), (*side->get_node(k))(0), (*side->get_node(k))(1), force(0), force(1)};
-      all.insert(all.end(), row, row + 5);
+      const FVM_NodeData * d = elem->get_fvm_node(n)->node_data();
+      Q.push_back((holes ? d->qFp() : d->qFn())/e);
     }
+    const double F = elem->gradient(Q).size()/(V/cm);
+    if( F <= 0 ) continue;
+    const double K = std::max(Jn, Jp)*elem->volume()/A*std::exp(-hot.energy/(hot.lambda*F));
+    const Point c = elem->centroid();
+    const double row[] = {c(0)/cm, c(1)/cm, F, K};
+    if( K > 0 ) all.insert(all.end(), row, row + 4);
   }
   Parallel::allgather(all);
-  Parallel::allgather(edges);
-  std::map<unsigned int, std::vector<double> > nodes;
-  for(size_t i=0; i+5<=all.size(); i+=5) nodes[static_cast<unsigned int>(all[i])] = std::vector<double>(all.begin()+i+1, all.begin()+i+5);
-  std::map<unsigned int, std::set<unsigned int> > next;
-  for(size_t i=0; i+2<=edges.size(); i+=2)
-    if( nodes.count(edges[i]) && nodes.count(edges[i+1]) )
-    {
-      next[edges[i]].insert(edges[i+1]);
-      next[edges[i+1]].insert(edges[i]);
-    }
-  return heating_field(nodes, next, length);
+  double largest = 0.0;
+  for(size_t i=0; i+4<=all.size(); i+=4) largest = std::max(largest, all[i+3]);
+  for(size_t i=0; i+4<=all.size(); i+=4)
+  {
+    const HotSource s = {all[i], all[i+1], all[i+2], all[i+3]};
+    if( s.K > 1e-12*largest ) found.push_back(s);
+  }
+  return found;
 }
 
 
@@ -179,7 +98,7 @@ static std::vector<Interface *> gated_interfaces(SimulationSystem & system)
 }
 
 
-void Interface::aging_stress(const double I_per_width, const std::map<unsigned int, double> & heat)
+void Interface::aging_stress(const std::vector<HotSource> & sources, const double reach)
 {
   const SemiconductorSimulationRegion * semi = dynamic_cast<const SemiconductorSimulationRegion *>(bc_regions().first);
   std::map<const Node *, double> charge;       // without the damage
@@ -212,9 +131,15 @@ void Interface::aging_stress(const double I_per_width, const std::map<unsigned i
     }
     a.n = d->n();
     a.p = d->p();
-    const std::map<unsigned int, double>::const_iterator F = heat.find((*it)->id());
-    a.F = F == heat.end() ? 0.0 : F->second;
-    a.K = I_per_width;
+    a.F = a.K = 0.0;
+    for(size_t k=0; k<sources.size(); ++k)
+    {
+      const double dx = (**it)(0)/cm - sources[k].x, dy = (**it)(1)/cm - sources[k].y;
+      const double K = sources[k].K*std::exp(-std::sqrt(dx*dx + dy*dy)/reach)/reach;
+      a.K += K;
+      a.F += K*sources[k].F;
+    }
+    if( a.K > 0 ) a.F /= a.K;
     a.charge = charge.count(*it) ? charge[*it] : d->interface_charge();
     a.Nf = a.Nit = 0.0;
     _aging.push_back(a);
@@ -242,8 +167,7 @@ void Interface::aging_damage(const AgingLaw & law)
       a.Nf  = law.Nf*std::pow(E, law.Nf_power);
       a.Nit = law.Nit*std::pow(E, law.Nit_power)*std::pow(nm/a.t, law.Nit_tox);
     }
-    if( law.hot > 0 && a.K > 0 && a.F > 0 )
-      a.Nit += std::min(law.hot_max, law.hot*std::pow(a.K/(A/cm)*std::exp(-law.hot_energy/(law.hot_lambda*a.F)), law.hot_power));
+    if( law.hot > 0 && a.K > 0 ) a.Nit += std::min(law.hot_max, law.hot*std::pow(a.K, law.hot_power));
 
     FVM_Node * node = get_region_fvm_node(a.node, semi);
     node->node_data()->interface_charge() = a.charge + e*a.Nf/(cm*cm);
@@ -298,7 +222,7 @@ static void scattering(SimulationSystem & system, const std::vector<Interface *>
 }
 
 
-/// writes the nodes of all interfaces, and returns the largest field [V/cm], heating field [V/cm] and damage [cm^-2]
+/// writes the nodes of all interfaces, and returns the largest field [V/cm], hot-carrier current [A/cm] and damage [cm^-2]
 static std::vector<double> report(const std::vector<Interface *> & interfaces, const std::string & file)
 {
   std::vector<double> largest(4, 0.0);
@@ -308,7 +232,7 @@ static std::vector<double> report(const std::vector<Interface *> & interfaces, c
     out.open(file.c_str());
     out<<"# Title: Aging of the gate interface\n# Variables: \n";
     const char * name[] = {"Interface", "x [um]", "y [um]", "Length [um]", "Insulator [nm]", "E_ox [V/cm]", "n [cm-3]", "p [cm-3]",
-                           "F_heat [V/cm]", "I/W [A/cm]", "dNf [cm-2]", "dNit [cm-2]"};
+                           "F_hot [V/cm]", "I_hot [A/cm]", "dNf [cm-2]", "dNit [cm-2]"};
     for(int i=0; i<12; ++i) out<<"#\t"<<i+1<<"\t"<<name[i]<<"\n";
     out<<"\n"<<std::scientific<<std::setprecision(8);
   }
@@ -319,10 +243,10 @@ static std::vector<double> report(const std::vector<Interface *> & interfaces, c
     for(size_t i=0; i<nodes.size(); ++i)
     {
       const Interface::AgingNode & a = nodes[i];
-      const double row[] = {(*a.node)(0)/um, (*a.node)(1)/um, a.area/um, a.t/nm, a.E/(V/cm), a.n*cm*cm*cm, a.p*cm*cm*cm, a.F, a.K/(A/cm), a.Nf, a.Nit};
+      const double row[] = {(*a.node)(0)/um, (*a.node)(1)/um, a.area/um, a.t/nm, a.E/(V/cm), a.n*cm*cm*cm, a.p*cm*cm*cm, a.F, a.K, a.Nf, a.Nit};
       v.insert(v.end(), row, row + 11);
       largest[0] = std::max(largest[0], std::fabs(row[4]));
-      largest[1] = std::max(largest[1], a.F);
+      largest[1] = std::max(largest[1], a.K);
       largest[2] = std::max(largest[2], a.Nf);
       largest[3] = std::max(largest[3], a.Nit);
     }
@@ -343,44 +267,23 @@ static std::vector<double> report(const std::vector<Interface *> & interfaces, c
 }
 
 
-bool aging_stress(SimulationSystem & system, const std::string & electrode, const double length, const std::string & file)
+bool aging_stress(SimulationSystem & system, const HotCarriers & hot, const std::string & file)
 {
-  double I = 0.0;
-  if( !electrode.empty() )
-  {
-    // a contact drawn as a region has a boundary with every region it touches
-    BoundaryConditionCollector * bcs = system.get_bcs();
-    std::vector<std::string> names = bcs->electrode_bc_by_contact(electrode);
-    if( names.empty() && bcs->is_electrode(electrode) ) names.push_back(electrode);
-    if( names.empty() )
-    {
-      MESSAGE<<"ERROR: AGING: electrode "<<electrode<<" is not in the device."<<std::endl; RECORD();
-      return false;
-    }
-    for(size_t i=0; i<names.size(); ++i)
-    {
-      const BoundaryCondition * bc = bcs->get_bc(names[i]);
-      I += bc->ext_circuit()->current()/bc->z_width();
-    }
-    I = std::fabs(I);
-  }
   const std::vector<Interface *> interfaces = gated_interfaces(system);
   if( interfaces.empty() )
   {
     MESSAGE<<"ERROR: AGING: no gate within 30 nm of the semiconductor through a single insulator."<<std::endl; RECORD();
     return false;
   }
-  std::map<const SimulationRegion *, std::map<unsigned int, double> > heat;
+  std::map<const SimulationRegion *, std::vector<HotSource> > sources;
   for(size_t i=0; i<interfaces.size(); ++i)
   {
     const SimulationRegion * region = interfaces[i]->bc_regions().first;
-    if( !heat.count(region) ) heat[region] = heating_field(system, dynamic_cast<const SemiconductorSimulationRegion *>(region), length);
-    interfaces[i]->aging_stress(I, heat[region]);
+    if( !sources.count(region) ) sources[region] = hot_sources(system, dynamic_cast<const SemiconductorSimulationRegion *>(region), hot);
+    interfaces[i]->aging_stress(sources[region], hot.reach);
   }
   const std::vector<double> m = report(interfaces, file);
-  MESSAGE<<"Aging: stress kept. Largest oxide field "<<m[0]/1e6<<" MV/cm, largest heating field "<<m[1]/1e6<<" MV/cm";
-  if( !electrode.empty() ) MESSAGE<<", "<<electrode<<" "<<I/(A/um)<<" A/um";
-  MESSAGE<<"."<<std::endl; RECORD();
+  MESSAGE<<"Aging: stress kept. Largest oxide field "<<m[0]/1e6<<" MV/cm, largest hot-carrier current "<<m[1]<<" A/cm."<<std::endl; RECORD();
   return true;
 }
 

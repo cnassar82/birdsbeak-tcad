@@ -28,6 +28,7 @@
 
 
 struct AgingLaw;
+struct HotSource;
 
 /**
  * The insulator-to-semiconductor interface
@@ -179,14 +180,14 @@ public:
     const Node * node;
     double area, t;              // of the interface; to the gate, 0: no gate opposite
     double E, n, p;              // field of the insulator, positive: V(gate) > V(channel); carriers
-    double F, K;                 // heating field [V/cm], current per width
+    double F, K;                 // field that heated the carriers which arrive [V/cm]; these carriers [A/cm]
     double charge;               // interface charge without the damage
     double Nf, Nit;              // damage, cm^-2
   };
 
   bool has_gate() const { return _gate_target_total > 0; }
   const std::vector<AgingNode> & aging_nodes() const { return _aging; }
-  void aging_stress(const double I_per_width, const std::map<unsigned int, double> & heat);      // heating field by node id
+  void aging_stress(const std::vector<HotSource> & sources, const double reach);
   void aging_damage(const AgingLaw & law);
 
 private:

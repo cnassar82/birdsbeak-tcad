@@ -7,9 +7,6 @@
       <enum>stress</enum>
       <enum>damage</enum>
     </parameter>
-    <parameter name="electrode" type="string" default="">
-      <description></description>
-    </parameter>
     <parameter name="out.prefix" type="string" default="">
       <description></description>
     </parameter>
@@ -37,10 +34,10 @@
     <parameter name="hc.energy" type="num" default="3.7">
       <description></description>
     </parameter>
-    <parameter name="hc.lambda" type="num" default="1.06e-6">
+    <parameter name="hc.lambda" type="num" default="6.8e-7">
       <description></description>
     </parameter>
-    <parameter name="hc.length" type="num" default="6.5e-6">
+    <parameter name="hc.reach" type="num" default="1.2e-6">
       <description></description>
     </parameter>
     <parameter name="hc.max" type="num" default="1e13">

@@ -36,10 +36,10 @@ Most new tests agree with theory or with a second solver, but not yet with a waf
 
 **Ageing**
 
-1. `test hci` underestimates the loss of current about 40 to 90 times. New traps now lower the mobility (IALM), with a strength from a published
-   transistor, and that changes the loss by less than 1 % of itself: the mobility was not the reason. The simulated damage stays within 0.1 µm of the
-   drain, the measured one reaches 0.2 µm into the channel. Next step: a law that puts damage there, compared with the measured profile. Then
-   trapped electrons in the oxide and a mechanism for supplies below 3.7 V.
+1. `test hci`: the law now puts damage into the channel and gives the loss of current within a factor of 1.7 on the technology it was fitted
+   to, but 2 to 5 times too much on a second one (8 nm oxide), and the loss grows too slowly with the drain voltage (1.9 times from 5.5 to
+   7.5 V, measured 3.6). Next step: a second technology with measured substrate current, damage and loss. Then trapped electrons in the
+   oxide and a mechanism for supplies below 3.7 V.
 2. No recovery after stress, no positive bias stress. One oxide in `test tddb` lives 6 times longer than predicted.
 
 **Tunneling**
@@ -80,5 +80,5 @@ Adding the first two to the `gui` part of `run_all.sh` is a small job and worth 
 
 1. Add the missing tests to `run_all.sh`, open the pull request, let GitHub check it.
 2. Decide on the RIT 100 nm example, then rerun the examples whose results move.
-3. Place of the damage in `test hci`: the largest known error.
+3. Growth of the loss with the drain voltage in `test hci`, and its error on a second technology.
 4. One measured transistor for hysteresis, C-V frequency and temperature. This turns five "agrees with theory" entries into tested ones.

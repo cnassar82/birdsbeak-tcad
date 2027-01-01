@@ -329,32 +329,76 @@ def test_scattering(folder, pool):
     assert np.allclose(currents["two"], currents["measured"], rtol=1e-5)
 
 
+def measured_nmos(length=0.7):
+    """The LDD NMOS of Aminzadeh (Oregon State 1993): 15 nm oxide, drawn gate `length`, 0.3 um less between the junctions. Channel doping
+    from VT, that of the extensions from 50 measured substrate currents (scatter factor 1.4); drain junction at x = 0.2 + length"""
+    left, right, width = 0.35, 0.35 + length, 0.7 + length
+    middle = (0.56 + right - 0.27) / 2
+    segments = ((0, 0.3, 0.05, 0.01), (0.3, 0.56, 0.01, 0.01), (0.56, middle, 0.01, 0.03), (middle, right - 0.27, 0.03, 0.005),
+                (right - 0.27, right + 0.08, 0.005, 0.005), (right + 0.08, width, 0.005, 0.05))
+    junctions = "".join(f"PROFILE   Type=analytic Ion=Donor N.PEAK={peak} Y.CHAR={depth} X.MIN={x0:.4f} X.MAX={x1:.4f} X.CHAR={side}\n"
+                        for peak, depth, side, x0, x1 in (("1E20", 0.07, 0.03, 0, left - 0.24), ("1E20", 0.07, 0.03, right + 0.24, width),
+                                                          ("1E18", 0.1289, 0.0967, 0, left), ("1E18", 0.1289, 0.0967, right, width)))
+    return """GLOBAL    TExternal=300 DopingScale=1e18 Z.Width=1.0
+MESH      Type=S_Tri3
+""" + "".join(f"X.MESH    WIDTH={b - a:.4f} H1={h1} H2={h2}\n" for a, b, h1, h2 in segments) + f"""Y.MESH    Y.TOP=-0.035 DEPTH=0.02 N.SPACES=2
+Y.MESH    DEPTH=0.015 N.SPACES=4
+Y.MESH    DEPTH=0.05 H1=0.0005 H2=0.004
+Y.MESH    DEPTH=0.75 H1=0.004 H2=0.1
+REGION    Label=Sub    Material=Si
+REGION    Label=Ox     IY.MAX=6 Material=Ox
+REGION    Label=LeftOx  X.MAX={left - 0.005} IY.MAX=6 Material=Ox
+REGION    Label=RightOx X.MIN={right + 0.005} IY.MAX=6 Material=Ox
+REGION    Label=source X.MAX=0.1 IY.MAX=6 Material=Elec
+REGION    Label=drain  X.MIN={width - 0.1:.4f} IY.MAX=6 Material=Elec
+REGION    Label=gate   X.MIN={left - 0.005} X.MAX={right + 0.005} IY.MAX=2 Material=Elec
+FACE      Label=Body  Location=BOTTOM
+DOPING    Type=analytic
+PROFILE   Type=Uniform Ion=Acceptor N.PEAK=9e16 X.MIN=0 X.MAX={width} Y.TOP=0 Y.BOTTOM=1
+{junctions}CONTACT   Type=GateContact ID=gate WorkFunction=4.17 Res=0 Cap=0 Ind=0
+CONTACT   Type=OhmicContact ID=source Res=0 Cap=0 Ind=0
+CONTACT   Type=OhmicContact ID=drain Res=0 Cap=0 Ind=0
+BOUNDARY  Type=OhmicContact ID=Body Res=0 Cap=0 Ind=0
+""" + "".join(f"BOUNDARY  Type=InsulatorInterface ID={name}_to_Sub QF=0\n" for name in ("Ox", "LeftOx", "RightOx")) + f"""MODEL Region=Sub Fermi=false
+PMI Region=Sub Type=Mobility Model=IALM real<NINT>=2e11
+MODEL Region=Sub ESurface=true
+{DDML1}
+"""
+
+
 def test_hci(folder, pool):
-    """Damage at the drain only, on both sides of the edge between gate oxide and spacer, and more loss with source and drain exchanged"""
-    head = transistor(False, 0.015, 0.4, doping=8e16, spacer=True, ldd=2e18)
-    card = "test hci vds=0.05 vds.high=3.3 vgs.stop=3.3 vds.stress=6 vgs.stress=1.5 vgs.step=0.15 times=2e4 measured=1 measured.time=1e4 limit=10"
-    jobs = [pool.submit(fab_test, folder, f"hci{k}", head, text) for k, text in
-            enumerate((card, card.replace("high=3.3", "high=5.5").replace("stress=6", "stress=7.5").replace(" measured=1 measured.time=1e4", "")))]
-    ((work, measurement),), ((_, second),) = (job.result() for job in jobs)
-    result, faster = measurement["result"], second["result"]["life_ratio"] ** reliability.HC_POWER
-    names, data = table(work / "hci_t01_damage.dat")
-    x, heat, traps, region = (data[:, names.index(name)] for name in ("x [um]", "F_heat [V/cm]", "dNit [cm-2]", "Interface"))
+    """Loss of current, shift of VT and profile of the damage against the transistor the law was fitted to, and the length it was not
+    fitted to; more loss with source and drain exchanged; the same hot carriers on two processes"""
+    card = ("test hci vds=0.1 vds.high=5.5 vgs.stop=5.5 vds.stress=7 vgs.stress=1.5 vgs.step=0.25 ramp=0.5 times=2e4 measured=1 "
+            "measured.time=1e4 limit=10")
+    stress = "\n".join(["SOLVE Type=Equilibrium", sweep("gate", 0, 1.5, 0.25, "r"), sweep("drain", 0, 7, 0.5, "r"), "AGING Type=Stress out.prefix=s"])
+    jobs = [pool.submit(fab_test, folder, "hci", measured_nmos(), card),
+            pool.submit(fab_test, folder, "hci_low", measured_nmos(), card.replace("stress=7 ", "stress=6 ").replace(" measured=1 measured.time=1e4", "")),
+            pool.submit(fab_test, folder, "hci_long", measured_nmos(0.8), card)]
+    ranks = [pool.submit(genius, folder, f"hci ranks {n}", measured_nmos() + stress, ranks=n) for n in (1, 2)]
+    ((work, measurement),), ((low, second),), ((long, _),) = (job.result() for job in jobs)
+    result = measurement["result"]
+    loss = [-float((place / "hci_shift.csv").read_text().splitlines()[1].split(",")[5]) for place in (work, low, long)]
+    names, data = table(low / "hci_t01_damage.dat")           # the profile was measured after 6 V
+    x, traps = (data[:, names.index(name)] for name in ("x [um]", "dNit [cm-2]"))
     order = np.argsort(x)
-    x, heat, traps, region = x[order], heat[order], traps[order], region[order]
-    drain, source = x > 0.5, x < 0.5
-    near = drain & (heat > 0.5 * heat.max())
-    jump = np.abs(np.diff(np.log(heat[near]))).max()
-    rows = (work / "hci_shift.csv").read_text().splitlines()
-    print(f"  hci: {traps.max():.2e} cm-2 after 2e4 s at x = {x[traps.argmax()]:.3f} um (source side {traps[source].max():.0e}), linear current "
-          f"{float(rows[1].split(',')[4]):.2f} %, after 10 years {result['dIdlin_pct']:.2f} %, saturation {result['dIdsat_pct']:.2f} %, reversed "
-          f"{result['dIdsat_rev_pct']:.2f} %, heating field between neighbours {jump:.2f} (log)\n"
-          f"  hci: damage at 7.5 V over that at 5.5 V: {faster:.2f} (measured loss of current: 3.5 and 3.7); life at 3.3 V: {result['life_ratio']:.3g} times that at 6 V")
-    assert 2.5 < faster < 4.5 and abs(result["lifetime_s"] / (1e4 * 10 ** (1 / reliability.HC_POWER) * result["life_ratio"]) - 1) < 1e-9
-    assert "lifetime_s" not in second["result"] and "closer to the drain" in second["result"]["note"]
-    assert "one pass" in result["note"] and "one pass" not in second["result"]["note"]          # a supply of 3.3 V and of 5.5 V
-    assert traps[source].max() < 1e-3 * traps.max() and len(set(region[near])) == 2 and jump < 0.3
-    assert 1.2e11 < traps.max() < 2.6e11                # 1.76e11 was measured on the transistor the law was fitted to
-    assert result["dIdsat_rev_pct"] < result["dIdsat_pct"] < 0 and result["dIdlin_pct"] < result["dIdsat_pct"]
+    x, traps = x[order], traps[order]
+    inside = np.interp([0.9 - 0.083, 0.9 - 0.045], x, traps)
+    hot = []
+    for job in ranks:
+        names, data = table(job.result() / "s.dat")
+        hot.append(data[:, names.index("I_hot [A/cm]")])
+    spread = np.abs(hot[1] / hot[0] - 1)[hot[0] > 1e-6 * hot[0].max()].max()
+    print(f"  hci: loss of saturation current after 2e4 s at 7 V {loss[0]:.2f} % (measured 1.72), at 6 V {loss[1]:.2f} % (0.92), 0.8 um at 7 V "
+          f"{loss[2]:.2f} % (1.01, not in the fit); traps at 6 V 83 and 45 nm from the junction {inside[0]:.2e} and {inside[1]:.2e} cm-2 (measured 5.8e10, 1.6e11), "
+          f"largest {traps.max():.2e} at {x[traps.argmax()] - 0.9:+.3f} um\n  hci: after 10 years saturation {result['dIdsat_pct']:.2f} %, reversed "
+          f"{result['dIdsat_rev_pct']:.2f} %; life at 5.5 V {result['life_ratio']:.3g} times that at 7 V; two processes differ by {spread:.1e}")
+    assert all(1 / 2 < a / b < 2 for a, b in zip(loss, (1.72, 0.92, 1.005))), loss
+    assert all(1 / 3 < a / b < 3 for a, b in zip(inside, (5.8e10, 1.61e11))), inside
+    assert 0 < x[traps.argmax()] - 0.9 < 0.15 and traps[x < 0.5].max() < 1e-3 * traps.max() and spread < 1e-3
+    assert abs(result["lifetime_s"] / (1e4 * 10 ** (1 / reliability.HC_POWER) * result["life_ratio"]) - 1) < 1e-9 and result["life_ratio"] > 3
+    assert "lifetime_s" not in second["result"] and "second technology" in second["result"]["note"]
+    assert result["dIdsat_rev_pct"] < result["dIdsat_pct"] < 0
 
 
 def test_tddb(folder, pool):
@@ -443,9 +487,9 @@ def made_up(folder, card, shift, *, curves=None, cut=None):
         drive = sign * columns["Vapp(gate) [V]"] - 0.4 - moved
         current = 1e-5 * np.where(drive < 0, np.exp(np.minimum(drive, 0) / 0.035), 1 + np.maximum(drive, 0) / 0.035)
         write_table(folder / f"{name}.dat", {**columns, **{f"I({c}) [A]": current for c in ("drain", "source")}})
-    names = ("x [um]", "E_ox [V/cm]", "F_heat [V/cm]", "I/W [A/cm]", "dNf [cm-2]", "dNit [cm-2]")
-    for name, heat in (("stress", 3e5), ("supply", 1.5e5), *((f"t{k:02}_damage", 3e5) for k in range(1, done))):
-        write_table(folder / f"{prefix}_{name}.dat", dict(zip(names, ([v] for v in (0.5, -5e6, heat, 1.0, 1e11, 1e11)))))
+    names = ("x [um]", "E_ox [V/cm]", "F_hot [V/cm]", "I_hot [A/cm]", "dNf [cm-2]", "dNit [cm-2]")
+    for name, hot in (("stress", 1e-8), ("supply", 1e-11), *((f"t{k:02}_damage", 1e-8) for k in range(1, done))):
+        write_table(folder / f"{prefix}_{name}.dat", dict(zip(names, ([v] for v in (0.5, -5e6, 3e5, hot, 1e11, 1e11)))))
     electrical.collect_measurements(folder, folder / "d.inp", "Completed" if curves is None and cut is None else "Failed")
     return json.loads((folder / f"{prefix}.measurement.json").read_text(encoding="utf-8"))["result"]
 

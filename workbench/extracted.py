@@ -102,7 +102,7 @@ LABELS = {
     "lifetime_s": ("Time to the allowed damage", "s"),
     "dNf_cm2": ("Largest fixed charge after 10 years", "cm⁻²"),
     "dNit_cm2": ("Largest density of new interface traps after 10 years", "cm⁻²"),
-    "F_heat_MV_cm": ("Largest field that heats the carriers", "MV/cm"),
+    "F_heat_MV_cm": ("Field that heats the carriers at the largest damage", "MV/cm"),
     "x_damage_um": ("Place of the largest damage", "µm"),
     "E_ox_MV_cm": ("Largest field in the gate oxide", "MV/cm"),
     "t63_E_s": ("Life of 63 % of the oxides (E model)", "s"),

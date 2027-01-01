@@ -228,8 +228,9 @@ Traps and hysteresis agree with theory and have not been compared with measureme
 | Comparison with measurements | Kind | Result |
 |---|---|---|
 | Negative bias stress, six sets on 2.2–2.7 nm oxide | fitted | rms factor 1.8; single sets 0.5 to 3.8 times the measurement |
-| Hot-carrier damage from 5.5 to 7.5 V drain stress | blind | 3.0 times; measured 3.5 and 3.7 times |
+| Hot-carrier loss of saturation current, 0.7 µm NMOS, 10 stresses | fitted | rms factor 1.23; growth from 5.5 to 7.5 V 1.9 times, measured 3.6 |
 | Mobility lost to new interface traps, one NMOS (`IALM`) | fitted | within 3 % at five carrier densities, 18 % at the lowest |
-| Hot-carrier loss of saturation current | blind | **about 40 to 90 times too small: not usable** |
+| The same technology at 0.8 µm | blind | 1.3 times too large, rms factor 1.4 |
+| Another technology, 8 nm oxide | blind | **2 to 5 times too large** |
 | Oxide life, 22 nm oxide at 125–400 °C | fitted | rms factor 1.8 (E model), 2.2 (1/E model) |
 | Oxide life, second laboratory at 25–200 °C | blind | 6 times (E) and 4 times (1/E) shorter than measured; scatter factor 3 and 10 |
