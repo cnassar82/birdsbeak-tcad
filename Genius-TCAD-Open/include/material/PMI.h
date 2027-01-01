@@ -504,6 +504,11 @@ public:
   PetscScalar ReadDmin () const;
 
   /**
+   * aux function return the density of interface traps created by ageing at the nearest point of the surface
+   */
+  PetscScalar ReadAgedTraps () const;
+
+  /**
    * aux function return strain tensor
    */
   TensorValue<PetscScalar> ReadStrain() const;

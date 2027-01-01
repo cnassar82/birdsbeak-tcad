@@ -378,6 +378,15 @@ PetscScalar PMIS_Server::ReadDmin () const
   return _dmin;
 }
 
+/**
+ * aux function return the density of interface traps created by ageing at the nearest point of the surface
+ */
+PetscScalar PMIS_Server::ReadAgedTraps () const
+{
+  if(pp_node_data) return (*pp_node_data)->aged_traps();
+  return 0.0;
+}
+
 
 /**
  * aux function return strain tensor

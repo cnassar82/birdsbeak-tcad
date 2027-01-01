@@ -36,8 +36,10 @@ Most new tests agree with theory or with a second solver, but not yet with a waf
 
 **Ageing**
 
-1. `test hci` underestimates the loss of current 60 to 90 times. New interface traps shift the threshold but do not lower the mobility. Next step: let
-   the local trap density enter the interface scattering of IALM. Then add trapped electrons in the oxide and a mechanism for supplies below 3.7 V.
+1. `test hci` underestimates the loss of current about 40 to 90 times. New traps now lower the mobility (IALM), with a strength from a published
+   transistor, and that changes the loss by less than 1 % of itself: the mobility was not the reason. The simulated damage stays within 0.1 µm of the
+   drain, the measured one reaches 0.2 µm into the channel. Next step: a law that puts damage there, compared with the measured profile. Then
+   trapped electrons in the oxide and a mechanism for supplies below 3.7 V.
 2. No recovery after stress, no positive bias stress. One oxide in `test tddb` lives 6 times longer than predicted.
 
 **Tunneling**
@@ -78,5 +80,5 @@ Adding the first two to the `gui` part of `run_all.sh` is a small job and worth 
 
 1. Add the missing tests to `run_all.sh`, open the pull request, let GitHub check it.
 2. Decide on the RIT 100 nm example, then rerun the examples whose results move.
-3. Mobility loss by interface traps in `test hci`: the largest known error.
+3. Place of the damage in `test hci`: the largest known error.
 4. One measured transistor for hysteresis, C-V frequency and temperature. This turns five "agrees with theory" entries into tested ones.

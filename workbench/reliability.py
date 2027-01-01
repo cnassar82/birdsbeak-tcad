@@ -4,7 +4,7 @@
 * bti (negative bias temperature stress), hci (hot carriers): the device is stressed at one operating point, Genius puts
   the damage of a time on every node of the gate interface from the field and the heating there (AGING card), and the
   transfer curve is measured again. hci also gives how much faster the damage grows at the stress voltage than at the
-  supply; its loss of current is a lower bound, because the new traps do not reduce the mobility.
+  supply; its loss of current is a lower bound, because the simulated damage stays closer to the drain than the measured one.
 * tddb: the life of the oxide at stress voltages, from the field at every node of the gate interface.
 
 The laws and their constants are below. What they were compared with, and how far they are off: the report
@@ -412,7 +412,7 @@ def hci_result(directory, measurement):
     if measurement["measured_pct"] and "life_ratio" in out:
         out["lifetime_s"] = measurement["measured_s"] * (measurement["limit_pct"] / measurement["measured_pct"]) ** (1 / measurement["power"]) * out["life_ratio"]
     else:
-        notes.append("the losses of current are a lower bound: only the charge of the traps counts, not the mobility they cost; "
+        notes.append("the losses of current are a lower bound: the simulated damage stays closer to the drain than a measured one; "
                      "a life needs one measured loss (measured=, measured.time=)")
     if abs(measurement["Vdd_V"]) < HC_ENERGY:
         notes.append(f"a supply of {abs(measurement['Vdd_V']):g} V cannot give a carrier {HC_ENERGY} eV in one pass, and the other ways it gets them "

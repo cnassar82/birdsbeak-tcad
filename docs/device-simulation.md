@@ -203,6 +203,8 @@ test transfer vds=0.05 vds.high=3.3 vgs.stop=3.3 criterion=2.5e-7 body=body vbs=
 
 Rather than refitting silicon's intrinsic roughness constants per process, `IALM` isolates process-to-process oxide quality in a single parameter: `NINT` (`nint=` on the `physics` card). Calibrated values across shipped processes span `2e10` cm⁻² (clean thermal gate oxides such as UCB CMOS150 and `decks/rit_pmos150`), `3e11` cm⁻² (`decks/ucbcmos161`), and `6e11` cm⁻² (`decks/rit_subcmos2014`). The built-in default, `2e11` cm⁻², is a sensible starting point when no mobility measurements are available.
 
+Interface traps created by `test bti` and `test hci` also scatter the carriers near them: `IALM` adds `AGED.N` or `AGED.P` (both `0.04`) times the local trap density to `NINT`. The value for electrons is fitted to one published transistor; the value for holes is unchecked. In the other mobility models, new traps only add charge.
+
 For carriers in an accumulation layer (majority carriers in silicon of their own doping type, such as holes in a p-type thin-film body), `Si_mob_IALM.cc` defaults to weighting interface Coulomb scattering by `ACC.COUL = 0.25` and turning off surface roughness (`ACC.SR = 0.0`). Those defaults originated on the silicon-on-glass PFET when its device mesh was still too coarse for the channel. On the structured 1 nm device mesh, `decks/rit_siog_tft/genius/pfet.inp` overrides both weights back to `1`; do the same for other accumulation-mode transistors:
 
 ```
@@ -315,7 +317,7 @@ Notes on `hysteresis`, `bti`, `hci` and `tddb`. Read [how far they can be truste
 
 - **Hysteresis** needs traps: `dit=` or `trap` cards. Start well below $V_T$, or some traps are full from the start. At very high rates the charging current of the gate makes a window of its own; the result then says so.
 - **Bias stress** is for PMOS transistors (negative gate stress). There is no recovery after the stress and no model for positive stress. For a process of your own, fit `nf` and `nit` to one measured shift.
-- **Hot carriers:** the simulated loss of current is far too small, because the new traps do not lower the mobility. Use the damage profile and `life_ratio`. For a life at the supply, give one measured loss of your transistor at the same stress voltages (`measured=`, `measured.time=`). Below a supply of 3.7 V, `life_ratio` is too optimistic: the law leaves out the ways in which carriers gain enough energy there.
+- **Hot carriers:** the simulated loss of current is far too small, most likely because the simulated damage stays closer to the drain than the measured one. Use the damage profile and `life_ratio`. For a life at the supply, give one measured loss of your transistor at the same stress voltages (`measured=`, `measured.time=`). Below a supply of 3.7 V, `life_ratio` is too optimistic: the law leaves out the ways in which carriers gain enough energy there.
 - **Oxide life** is given by two laws, E and 1/E, which part at low field: take the lower one. Both are for oxides above about 5 nm. Set `area=` to the gate area of the whole chip and `weibull=` to the slope of your oxide.
 
 ## Extracted Parameters

@@ -5,7 +5,7 @@ Traps: the charge in equilibrium and under forward bias against Fermi and Shockl
 in time against the rate of the theory, the same charge after steps that were cut, equal and opposite terminal currents, no
 current at 0 V, and the derivatives of a transient. Hysteresis: no window for a slow gate, q N/C for a middling one, and a
 falling window when the traps cannot follow. Ageing: the VT shift of a known damage, its power of the time and its activation
-energy, hot-carrier damage at the drain only and below the spacer too. Breakdown: the published lives the laws were
+energy, the mobility lost to new traps, hot-carrier damage at the drain only and below the spacer too. Breakdown: the published lives the laws were
 fitted to and those they were not. 2D devices only.
 
 Uses PREFIX/lib/genius (BIRDSBEAK_PREFIX) or Genius-TCAD-Open/build/install.
@@ -278,6 +278,44 @@ def test_bti(folder, pool):
     assert "lifetime_s" in both or "note" in both
 
 
+def test_scattering(folder, pool):
+    """New interface traps lower the mobility of IALM as measured: uniform damage in an NMOS of 2 um with 7.7 nm oxide, the change of
+    1/mu per trap extracted as in Matsuoka et al., J. Appl. Phys. 78, 3252 (1995), Fig. 6, stress from the gate"""
+    density, measured = np.array([2.25, 3.35, 4.45, 5.5, 6.65]) * 1e12, np.array([1.22, 1.0, 0.86, 0.79, 0.74]) * 1e-15
+    capacitance, vds = EPS_OX / 7.7e-7, 0.05
+    cards = "\n".join([sweep("drain", 0, vds, 0.05, "r1"), sweep("gate", 0, 3.6, 0.15, "fresh"), sweep("gate", 3.6, 0, -0.6, "r2"),
+                       sweep("drain", vds, 0, -0.05, "r3"), sweep("gate", 0, -2, -0.5, "r4"), "AGING Type=Stress",
+                       sweep("gate", -2, 0, 0.5, "r5"), sweep("drain", 0, vds, 0.05, "r6"), "AGING Type=Damage Nit=1e11 Nit.Power=0 Nit.Tox=0",
+                       sweep("gate", 0, 3.6, 0.15, "aged")])
+
+    def run(name, share, ranks):
+        models = f"PMI Region=Sub Type=Mobility Model=IALM {share}\nMODEL Region=Sub ESurface=true\n"
+        work = genius(folder, f"scatter_{name}", f"{transistor(False, 0.0077, 2.0, doping=1.5e17)}{models}SOLVE Type=Equilibrium\n{cards}\nEND\n",
+                      ranks=ranks, timeout=500)
+        curves = []
+        for curve in ("fresh", "aged"):
+            names, data = table(work / f"{curve}.dat")
+            curves.append((column(names, data, r"Vapp\(gate"), abs(column(names, data, r"I\(drain"))))
+        return curves
+
+    jobs = {name: pool.submit(run, name, *how) for name, how in
+            (("charge", ("real<AGED.N>=0", 1)), ("measured", ("", 1)), ("two", ("", 2)))}
+    slopes, currents = {}, {}
+    for name, job in jobs.items():
+        (gate, fresh), (_, aged) = job.result()
+        gm = np.gradient(fresh, gate)
+        threshold = gate[gm.argmax()] - fresh[gm.argmax()] / gm.max() - vds / 2
+        shift = np.interp(np.interp(threshold, gate, np.log(fresh)), np.log(aged), gate) - threshold
+        inverse = [1 / np.interp(density, capacitance / Q * (gate - v - vds / 2), 2.0 * current / vds / np.maximum(capacitance * (gate - v - vds / 2), 1e-12))
+                   for v, current in ((threshold, fresh), (threshold + shift, aged))]
+        slopes[name], currents[name] = (inverse[1] - inverse[0]) / (capacitance / Q * shift), aged
+    print("  scattering: change of 1/mu per trap [1e-15 V s]", np.round(1e15 * slopes["measured"], 2), "measured", 1e15 * measured,
+          "charge alone", np.round(1e15 * slopes["charge"], 2))
+    assert np.all(abs(slopes["measured"] / measured - 1) < 0.1), slopes
+    assert np.all(slopes["charge"] < 0.75 * measured), slopes
+    assert np.allclose(currents["two"], currents["measured"], rtol=1e-5)
+
+
 def test_hci(folder, pool):
     """Damage at the drain only, on both sides of the edge between gate oxide and spacer, and more loss with source and drain exchanged"""
     head = transistor(False, 0.015, 0.4, doping=8e16, spacer=True, ldd=2e18)
@@ -299,7 +337,7 @@ def test_hci(folder, pool):
           f"{result['dIdsat_rev_pct']:.2f} %, heating field between neighbours {jump:.2f} (log)\n"
           f"  hci: damage at 7.5 V over that at 5.5 V: {faster:.2f} (measured loss of current: 3.5 and 3.7); life at 3.3 V: {result['life_ratio']:.3g} times that at 6 V")
     assert 2.5 < faster < 4.5 and abs(result["lifetime_s"] / (1e4 * 10 ** (1 / reliability.HC_POWER) * result["life_ratio"]) - 1) < 1e-9
-    assert "lifetime_s" not in second["result"] and "mobility" in second["result"]["note"]
+    assert "lifetime_s" not in second["result"] and "closer to the drain" in second["result"]["note"]
     assert "one pass" in result["note"] and "one pass" not in second["result"]["note"]          # a supply of 3.3 V and of 5.5 V
     assert traps[source].max() < 1e-3 * traps.max() and len(set(region[near])) == 2 and jump < 0.3
     assert 1.2e11 < traps.max() < 2.6e11                # 1.76e11 was measured on the transistor the law was fitted to
@@ -363,7 +401,7 @@ def test_cards():
 
 
 def main():
-    cases = [test_statistics, test_time, test_cut_steps, test_derivatives, test_hysteresis, test_bti, test_hci, test_tddb]
+    cases = [test_statistics, test_time, test_cut_steps, test_derivatives, test_hysteresis, test_bti, test_scattering, test_hci, test_tddb]
     wanted = [case for case in cases if not sys.argv[1:] or any(word in case.__name__ for word in sys.argv[1:])]
     failed = []
     test_cards()

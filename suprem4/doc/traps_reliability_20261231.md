@@ -11,7 +11,8 @@ the tests `hysteresis`, `bti`, `hci` and `tddb`. 2D only. Test: `suprem4/tests/t
 | Hysteresis window against the rate of the gate voltage | agrees with theory; not compared with a measurement |
 | `bti`: VT shift of a PMOS under negative bias | law **fitted** to six published sets; rms factor 1.8, single sets up to 3.8 |
 | `hci`: where the damage forms, growth with the drain voltage | growth 3.0 from 5.5 to 7.5 V, measured 3.5 and 3.7 (**blind**) |
-| `hci`: loss of current | **60 to 90 times too small**. Not usable; the test gives a life only from a measured loss |
+| `hci`: loss of current | **about 40 to 90 times too small**. Not usable; the test gives a life only from a measured loss |
+| Mobility lost to new interface traps (IALM) | **fitted** to one NMOS, within 3 % at five carrier densities; small in the hot-carrier test |
 | `tddb`: life against field and temperature | law **fitted** to one oxide (rms factor 1.8); a second one (**blind**) lives 6 times longer than predicted |
 
 All absolute lives depend on the process. The constants are keys of the cards, for values measured on your own.
@@ -111,23 +112,54 @@ simulated damage grows 3.0 times. In life that is a factor of 2, to the safe sid
 
 **The loss of current itself fails:**
 
-| Saturation current at VD = VG = 5.5 V after 20,000 s, VG = 1.5 V | Measured | Simulated |
+| Saturation current at VD = VG = 5.5 V after 20,000 s, VG = 1.5 V | Measured | Default mobility | IALM, traps add charge only | IALM, traps also scatter |
+|---|---|---|---|---|
+| stress at VD = 6.5 V | -1.0 % | -0.017 % | -0.0269 % | -0.0270 % |
+| stress at VD = 7.5 V | -2.3 to -2.7 % | -0.029 % | -0.0466 % | -0.0468 % |
+
+**The mobility is not the reason.** An earlier version of this report said so; the last two columns show it was wrong (next section).
+The place of the damage is the likely one. The simulated traps sit within 0.1 µm of the drain, where the saturated channel hardly feels
+them; the measured ones reach 0.2 µm into the channel. Check, with the same density along the whole gate and the same transistor:
+
+| Traps along the whole gate (cm⁻²) | Charge only | Charge and scattering |
 |---|---|---|
-| stress at VD = 6.5 V | -1.0 % | -0.017 % |
-| stress at VD = 7.5 V | -2.3 to -2.7 % | -0.029 % |
+| 1.6e11 (measured peak at VD = 6 V: 1.76e11) | -1.4 % | -1.5 % |
+| 1e12 | -8.5 % | -9.5 % |
 
-Reasons: traps here only add charge, while real ones also scatter; the measured damage reaches 0.2 µm into the channel, the simulated
-one less than 0.1 µm; and the fitted density is that of the last point the measurement could reach, with more damage expected over
-the drain extension. A larger prefactor cannot repair this. So the test reports
+So traps of the measured density are enough for a loss of 1 % if they reach far enough. This is an upper bound, not a simulation of the
+experiment: the real profile falls off from the drain. What is missing is a law that puts damage further into the channel. Also open: the
+fitted density is that of the last point the measurement could reach, with more damage expected over the drain extension. The test reports
 
-- the place and density of the damage, and the losses as a **lower bound** (with source and drain exchanged the loss is about 12 times
-  larger, as it should be);
+- the place and density of the damage, and the losses as a **lower bound** (with source and drain exchanged the loss is 5 (IALM) to
+  12 times larger, as it should be);
 - `life_ratio`: life at the supply over life at the stress voltage, from the simulated rates;
 - with a supply below 3.7 V, a warning: one pass through the drain cannot give a carrier the 3.7 eV of this law, so `life_ratio`
   grows without bound (1e11 from 2.5 to 1.2 V). Real devices reach that energy in other ways and live shorter;
 - `lifetime_s` only with `measured=` (loss in %) and `measured.time=` from your transistor at these stress voltages.
 
 Trapped electrons, which dominate the measured loss above VG = 4.5 V, and the effect of temperature are not modelled.
+
+## Mobility lost to new interface traps
+
+After `AGING Type=Damage`, every silicon node near the gate takes the trap density of the nearest point of the interface, and IALM adds
+`AGED.N` (electrons) or `AGED.P` (holes) times that density to its scattering charge `NINT`. Without ageing nothing changes. The other
+mobility models do not have it: there, new traps only add charge.
+
+`AGED.N` = 0.04 is **fitted** to [Matsuoka et al. 1995](https://ir.library.osaka-u.ac.jp/repo/ouka/all/51664/jap_78_5_3252.pdf): NMOS, 2 µm,
+7.7 nm oxide, uniform traps from a current through the oxide. Simulated and measured curves were evaluated with the same formulas.
+Change of 1/µ per trap, in 1e-15 V·s:
+
+| Electrons in the channel (1e12 cm⁻²) | 1.1 | 2.2 | 3.3 | 4.4 | 5.5 | 6.6 |
+|---|---|---|---|---|---|---|
+| Measured, stress from the gate | 1.6 | 1.22 | 1.00 | 0.86 | 0.79 | 0.74 |
+| Simulated, 0.04 | 1.89 | 1.25 | 0.99 | 0.86 | 0.78 | 0.76 |
+| Simulated, 0 (charge only) | 1.49 | 0.84 | 0.59 | 0.48 | 0.42 | 0.41 |
+| Measured, stress from the channel | 1.19 | 0.92 | 0.70 | 0.57 | 0.50 | 0.45 |
+
+Half or more of the measured change is not scattering: the traps go on filling above threshold, and the formula counts that as lost
+mobility. Stress from the channel fits better with 0.01. The table is for 1e11 traps per cm² of the whole gap; with
+4e11 the simulated values are 8 to 14 % too high, and 36 % at the lowest carrier density. Limits: one transistor at room temperature, and no data for holes (`AGED.P` is
+the same share, unchecked).
 
 ## Life of the gate oxide (`test tddb`)
 
