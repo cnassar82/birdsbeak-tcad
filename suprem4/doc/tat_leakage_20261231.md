@@ -1,9 +1,11 @@
 # Trap-assisted tunneling and the leakage switches (2026-12-31)
 
-Genius now has trap-assisted tunneling (`MODEL TAT=hurkx`, `physics tat=on`), and every leakage mechanism has a switch on the
+Genius now has trap-assisted tunneling (`MODEL TAT=hurkx`, `physics tat=hurkx` or `tat=on`), and every leakage mechanism has a switch on the
 `physics` card. Test: `suprem4/tests/test_genius_leakage.py`. Nothing here changes the terminal currents of a deck that does not use it.
 
 ## What does not work
+
+Band-to-band constants, low temperature and the current limit are treated in `nonlocal_tunneling_20261231.md` (`BBT=nonlocal`, `TAT=nonlocal`).
 
 - **Band-to-band tunneling at Genius's default constants** is far too strong for the two heavily doped diodes below (up to 2200 and 13
   times with `hurkx`, 35000 and 8200 times with `local`), simulated as abrupt junctions. The real doping profile is not known, so this
@@ -87,4 +89,4 @@ A/m² (inferred from the size of the current with the paper's own lifetime).
 - **Quasi-Fermi levels in the field files** were not flat in equilibrium with `vandort=on` or `quantum=on`.
 - **No gate current** with `poly_depletion=on`, with a gate drawn as a line, or with a silicided gate and `silicide_resistive=on`. v0.6.0 refuses these; later versions compute them (`gate_tunneling_validation.md`).
 - **`impact=local` on a test** wrote a second MODEL card, which reset Fermi statistics, traps and band-to-band tunneling.
-- **`nonlocal`** (impact ionization and band-to-band tunneling) was accepted by Genius but had no model behind it. It is removed.
+- **`nonlocal`** (impact ionization and band-to-band tunneling) was accepted by Genius but had no model behind it. It was removed; `BBT=nonlocal` is now a real model (`nonlocal_tunneling_20261231.md`).

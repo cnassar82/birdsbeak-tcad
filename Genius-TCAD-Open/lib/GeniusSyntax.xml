@@ -1444,12 +1444,14 @@
       <enum>hurkx</enum>
       <enum>local</enum>
       <enum>no</enum>
+      <enum>nonlocal</enum>
     </parameter>
     <parameter name="bbt" type="enum" default="no">
       <description></description>
       <enum>hurkx</enum>
       <enum>local</enum>
       <enum>no</enum>
+      <enum>nonlocal</enum>
     </parameter>
     <parameter name="carrier" type="enum" default="pn">
       <description></description>
@@ -1556,6 +1558,7 @@
       <description></description>
       <enum>hurkx</enum>
       <enum>no</enum>
+      <enum>nonlocal</enum>
     </parameter>
     <parameter name="trap" type="bool" default="false">
       <description></description>

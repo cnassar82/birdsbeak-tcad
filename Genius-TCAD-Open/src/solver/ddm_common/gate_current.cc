@@ -41,6 +41,7 @@
 #include "boundary_condition_collector.h"
 #include "mathfunc.h"
 #include "oxide_tunneling.h"
+#include "carrier_level.h"
 #include "petsc_utils.h"
 #include "parallel.h"
 
@@ -141,15 +142,6 @@ namespace
     const double hb = PhysicalUnit::hbar, c = 2.338*std::pow(hb*hb/(2*mass*PhysicalUnit::me), 1.0/3.0);
     const double p = std::pow(F, 5.0/3.0), D = F*F + F0*F0;       // F^(2/3), without its infinite slope at zero
     return OxideTunneling::chain(c*p*F/D, c*(8.0/3*p*D - 2*p*F*F)/(D*D), field);
-  }
-
-  /// (Fermi level - band edge)/kT at the density u (in units of the density of states) as in the fluxes: ln(u/gamma_f(u)),
-  /// without the limit of gamma_f at very high densities, which intermediate solutions reach
-  AutoDScalar reduced_level(const AutoDScalar & u, bool fermi)
-  {
-    if( !fermi ) return log(u);
-    if( u < 12.0 ) return log(u) - log(gamma_f(u));
-    return sqrt(adtl::pow(0.75*std::sqrt(M_PI)*u, 4.0/3.0) - M_PI*M_PI/6.0);
   }
 
   /// number of unknowns levels() reads at a semiconductor node

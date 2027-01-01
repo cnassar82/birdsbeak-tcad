@@ -31,6 +31,7 @@
 #include "petsc_matrix.h"
 #include "parallel.h"
 #include "petsc_utils.h"
+#include "nonlocal_tunneling.h"
 #include "mat_analysis.h"
 
 using PhysicalUnit::kb;
@@ -974,6 +975,7 @@ void DDM1Solver::build_petsc_sens_residual(Vec x, Vec r)
     SimulationRegion * region = _system.region(n);
     region->DDM1_Function(lxx, r, add_value_flag);
   }
+  if( _nonlocal_tunneling ) _nonlocal_tunneling->function(lxx, r);
 
 #if defined(HAVE_FENV_H) && defined(DEBUG)
   genius_assert( !fetestexcept(FE_INVALID) );
@@ -1144,6 +1146,7 @@ void DDM1Solver::build_petsc_sens_jacobian(Vec x, Mat *, Mat *)
     SimulationRegion * region = _system.region(n);
     region->DDM1_Jacobian(lxx, Jac, add_value_flag);
   }
+  if( _nonlocal_tunneling ) _nonlocal_tunneling->jacobian(lxx, Jac);
 
 
 #if defined(HAVE_FENV_H) && defined(DEBUG)

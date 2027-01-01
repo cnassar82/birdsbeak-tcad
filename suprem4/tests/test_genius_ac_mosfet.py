@@ -113,9 +113,12 @@ def compare(folder, name, deck, bias, env=None, ranks=1, tight=False, rows=None,
     for contact, v in bias.items():
         if v:
             cards.append(sweep(contact, 0, v, np.copysign(min(step, abs(v)), v), "ramp_" + contact))
+    driven = driven or list(bias)
+    ramped = env is VAN_DORT and not tight
+    if ramped:                                      # right after a sweep with large steps: the shifts must be those of its last point
+        cards.append(ac(driven[0], "ramped", stop=1))
     if tight:
         cards.append(f"{DDML1} {TIGHT}")
-    driven = driven or list(bias)
     for contact in driven:
         v = bias[contact]
         cards += [sweep(contact, v - H, v + H, H, "dc_" + contact), sweep(contact, v, v, 1, "back_" + contact)]
@@ -128,6 +131,12 @@ def compare(folder, name, deck, bias, env=None, ranks=1, tight=False, rows=None,
     for contact, v in bias.items():
         # Vdc is the voltage at the silicon, behind a series resistance
         assert " Res=1e4" in deck or abs(column(head, data, rf"Vdc\({contact}")[0] - v) < 1e-9, f"{name}: {contact} is not at {v} V in the AC solve"
+    if ramped:
+        head, data = table(work / "ramped.dat")
+        first, again = (np.array([column(h, d, rf"G\({driven[0]}[^,]*,{i}")[0] for i in contacts])
+                        for h, d in ((head, data), table(work / f"ac_{driven[0]}.dat")))
+        change = np.abs(first - again).max()/np.abs(again).max()
+        assert change < 1e-4, f"{name}: AC right after a sweep with {step} V steps differs by {change:.1e} from AC after a single solve"
     kcl = np.abs(Y.sum(axis=0))/np.abs(Y).max(axis=0)        # [contact, frequency]
     if rows:
         kcl = kcl[:, 3:]
@@ -173,6 +182,8 @@ PLAIN = {
     "TAT, BBT, ionization, van Dort, off state":
         (plain_transistor(model("TAT=hurkx BBT=hurkx II=Local II.Force=GradQf"), doping=HEAVY), dict(OFF, NDrain=3.0),
          dict(env=VAN_DORT, tight=True, rows=["NSubstrate"])),
+    "BBT along a path, van Dort, off state":
+        (plain_transistor(model("BBT=nonlocal"), doping=HEAVY), dict(OFF, NDrain=3.0), dict(env=VAN_DORT, tight=True, rows=["NSubstrate"])),
 }
 
 

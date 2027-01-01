@@ -35,7 +35,7 @@ import json
 from pathlib import Path
 import re
 
-from contact_export import CONDUCTORS, MOBILITY_MODELS, DeviceModels
+from contact_export import CONDUCTORS, MOBILITY_MODELS, TAT_MODELS, DeviceModels
 from electrical import MEASUREMENTS
 import thermal
 import time_tests
@@ -217,8 +217,10 @@ def physics(params: dict[str, str], line: int) -> DeviceModels:
             if not match:
                 raise ValueError(f"Line {line}: mobility= is one of {', '.join(MOBILITY_MODELS)}.")
             values[name] = match[0]
-        elif name in {"bbt", "gate_tunneling", "self_heating"}:
+        elif name in {"bbt", "bbt_constants", "gate_tunneling", "self_heating"}:
             values[name] = value.casefold()
+        elif name == "tat":
+            values[name] = value.casefold() if value.casefold() in TAT_MODELS else "hurkx" if flag(value, name) else "off"     # on: hurkx
         elif name == "quantum":
             values[name] = value.casefold() if value.casefold() in ("holes", "both") else "on" if flag(value, name) else "off"
         elif names[name] in {"bool", bool}:   # annotations may be strings (from __future__ import annotations)

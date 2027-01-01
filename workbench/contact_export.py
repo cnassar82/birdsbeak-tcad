@@ -59,7 +59,12 @@ def conductor_regions(triangles, regions, conductors=CONDUCTORS):
     return found
 
 
-BBT_MODELS = ("off", "local", "hurkx")
+BBT_MODELS = ("off", "local", "hurkx", "nonlocal")
+BBT_CONSTANTS = ("genius", "indirect")
+TAT_MODELS = ("off", "hurkx", "nonlocal")
+# Kane's constants for phonon-assisted tunneling in silicon, 4e14 F^2.5 exp(-1.9e7 V/cm / F) (Hurkx, Klaassen, Knuvers 1992),
+# in Genius' form A / sqrt(Eg) F^P exp(-B Eg^1.5 / F) with Eg = 1.124 eV
+BBT_INDIRECT = "real<A.BTBT>=4.241e14 real<B.BTBT>=1.594e7 real<P.BTBT>=2.5"
 GATE_TUNNELING = ("off", "direct", "fn")
 SRH_OFF = 1e30       # lifetime (s) that turns Shockley-Read-Hall off
 QUANTUM_MODELS = ("off", "on", "holes", "both")
@@ -107,8 +112,10 @@ class DeviceModels:
     # Band-to-band tunneling (gate-induced drain leakage): local = the field alone, A F^P exp(-B/F);
     # hurkx = the same times Hurkx's carrier factor (no net tunneling in equilibrium). The factor can lower
     # the leakage 100x (10 nm FinFET, 2026-12-22), so A and B fitted without it need local. Parameters:
-    # Genius' Si defaults unless the file has a PMI Type=Band card (A.BTBT, B.BTBT, P.BTBT).
+    # Genius' Si defaults unless the file has a PMI Type=Band card (A.BTBT, B.BTBT, P.BTBT) or bbt_constants = indirect.
+    # nonlocal = along the path from the valence to the conduction band, holes and electrons at its two ends (2D; 2026-12-31).
     bbt: str = "off"
+    bbt_constants: str = "genius"    # of local and hurkx: genius = its direct-gap formula; indirect = BBT_INDIRECT
     # Resistive silicide mode (TiSi2, CoSi2, NiSi, NiSi2): keep silicide regions as Genius Resistance
     # regions with their real bulk conductivity (15 uOhm*cm CoSi2/NiSi, 45 uOhm*cm NiSi2, 16 uOhm*cm C54 TiSi2)
     # and enable GLOBAL ResistiveMetal=true instead of collapsing silicide into an ideal Elec electrode.
@@ -125,8 +132,9 @@ class DeviceModels:
     srh: bool = True             # Shockley-Read-Hall recombination and generation at midgap traps
     srh_tau: float = 1e-7        # its lifetime at low doping (s, both carriers): tau / (1 + N / 5e16 cm^-3)
     auger: bool = True
-    # Trap-assisted tunneling: the field shortens the SRH lifetimes (Hurkx 1992; Genius TAT=hurkx, 2026-12-31)
-    tat: bool = False
+    # Trap-assisted tunneling. hurkx = the field shortens the SRH lifetimes (Hurkx 1992; on means this one); nonlocal = the
+    # traps exchange carriers with the bands along paths (2D, slower, also below 250 K). 2026-12-31
+    tat: str = "off"
     impact: bool = False         # impact ionization (Valdinoci) in every test; a test's impact= turns it on for that test
     surface_recomb: float = 0.0  # recombination velocity of the silicon surface under insulators (cm/s, both carriers)
     # Current through the gate insulator, solved together with the device: it leaves the channel and enters the gate.
@@ -144,6 +152,8 @@ class DeviceModels:
     def __post_init__(self):
         if isinstance(self.quantum, bool):          # projects saved before holes were an option
             object.__setattr__(self, "quantum", "on" if self.quantum else "off")     # the class is frozen
+        if isinstance(self.tat, bool) or self.tat == "on":
+            object.__setattr__(self, "tat", "hurkx" if self.tat else "off")
 
     @property
     def density_gradient(self) -> str:
@@ -168,6 +178,12 @@ class DeviceModels:
             raise ValueError(f"Unknown mobility model {self.mobility}.")
         if self.bbt not in BBT_MODELS:
             raise ValueError(f"bbt= is one of {', '.join(BBT_MODELS)}.")
+        if self.bbt_constants not in BBT_CONSTANTS:
+            raise ValueError(f"bbt_constants= is one of {', '.join(BBT_CONSTANTS)}.")
+        if self.bbt_constants != "genius" and self.bbt not in ("local", "hurkx"):
+            raise ValueError("bbt_constants=indirect belongs to bbt=local and bbt=hurkx (bbt=nonlocal has these constants already).")
+        if self.tat not in TAT_MODELS:
+            raise ValueError(f"tat= is one of {', '.join(TAT_MODELS)}.")
         if not isfinite(self.qf) or abs(self.qf) > 1e14:
             raise ValueError("Enter an interface charge between -1e14 and 1e14 cm^-2.")
         if not isfinite(self.poly_active_max) or not 0 <= self.poly_active_max <= 1e22:
@@ -182,8 +198,10 @@ class DeviceModels:
             raise ValueError("Enter an SRH lifetime (srh_tau) between 1e-15 and 1 s.")
         if not isfinite(self.surface_recomb) or not 0 <= self.surface_recomb <= 1e8:
             raise ValueError("Enter a surface recombination velocity between 0 (off) and 1e8 cm/s.")
-        if self.tat and not self.srh:
-            raise ValueError("tat=on shortens the SRH lifetimes: it needs srh=on.")
+        if self.tat != "off" and not self.srh:
+            raise ValueError(f"tat={self.tat} acts on the SRH traps: it needs srh=on.")
+        if "nonlocal" in (self.bbt, self.tat) and self.self_heating != "off":
+            raise ValueError("bbt=nonlocal and tat=nonlocal do not work with self_heating=. Use bbt=hurkx and tat=hurkx there.")
         thermal.check(self)
         if self.nint is not None:
             if not isfinite(self.nint) or not 0 <= self.nint <= 1e14:
@@ -355,6 +373,8 @@ def leakage_cards(region, interfaces, models):
         band += [f"real<TAUN0>={tau:g}", f"real<TAUP0>={tau:g}"]
     if not models.auger:
         band += ["real<AUGN>=0", "real<AUGP>=0"]
+    if models.bbt_constants == "indirect":
+        band.append(BBT_INDIRECT)
     if models.surface_recomb > 0:
         band += [f"real<STAUN>={models.surface_recomb:g}", f"real<STAUP>={models.surface_recomb:g}"]
     cards = trap_lines(region, interfaces, models.dit)
@@ -367,8 +387,8 @@ def leakage_cards(region, interfaces, models):
         words.append(models.density_gradient)
     if models.bbt != "off":
         words.append(f"BBT={models.bbt}")
-    if models.tat:
-        words.append("TAT=hurkx")
+    if models.tat != "off":
+        words.append(f"TAT={models.tat}")
     if models.impact:
         words += ["II=Local", "II.Force=GradQf"]
     if models.gate_tunneling != "off":

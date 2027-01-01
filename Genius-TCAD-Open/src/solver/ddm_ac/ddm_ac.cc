@@ -23,6 +23,7 @@
 #include "petsc_matrix.h"
 #include "parallel.h"
 #include "van_dort.h"
+#include "nonlocal_tunneling.h"
 #include "ddm_ac/ddm_ac.h"
 #include "ddm_ac/ddmac_utils.h"
 #include "insulator_displacement.h"
@@ -284,6 +285,7 @@ int DDMACSolver::pre_solve_process ( bool /*load_solution*/ )
 
   vandort_shifts.clear();
   if( vandort ) add_vandort_derivative(*vandort, lss);
+  if( NonlocalTunneling::on(_system) ) add_nonlocal_tunneling(lss);
 
   // currents through the gate insulator, with the shifts still in place
   gate_terms.clear();
@@ -511,6 +513,44 @@ void DDMACSolver::add_vandort_derivative(DDMVanDortState & vd, PetscScalar * lss
   for(unsigned int k=0; k<vd.nodes.size(); ++k) VanDort::offset(vd, k, vd.nodes[k].shift);
   VecDestroy(PetscDestroyObject(f[0]));
   VecDestroy(PetscDestroyObject(f[1]));
+  MatAssemblyBegin(J_, MAT_FINAL_ASSEMBLY);
+  MatAssemblyEnd(J_, MAT_FINAL_ASSEMBLY);
+}
+
+
+void DDMACSolver::add_nonlocal_tunneling(const PetscScalar * lss)
+{
+  if( !isothermal() )
+  {
+    MESSAGE<<"ERROR: MODEL BBT=nonlocal and TAT=nonlocal: no AC analysis with the energy balance model."<<std::endl; RECORD();
+    genius_error();
+  }
+  NonlocalTunneling tunneling(_system, NonlocalTunneling::DDML1);
+  PetscMatrix<PetscScalar> D(n_global_dofs, n_global_dofs, n_local_dofs, n_local_dofs);
+  tunneling.jacobian(lss, &D);
+  tunneling.shift_jacobian(lss, vandort_shifts, &D);
+  D.close(true);
+
+  PetscInt first, last;
+  MatGetOwnershipRange(D.mat(), &first, &last);
+  std::vector<PetscInt> cols_im;
+  for(PetscInt re=first; re<last; ++re)
+  {
+    PetscInt ncols;
+    const PetscInt * cols;
+    const PetscScalar * vals;
+    MatGetRow(D.mat(), re, &ncols, &cols, &vals);
+    if( ncols )
+    {
+      // psi, n and p of semiconductor nodes only: the imaginary parts are three places further
+      const PetscInt im = re + 3;
+      cols_im.assign(cols, cols + ncols);
+      for(PetscInt i=0; i<ncols; ++i) cols_im[i] += 3;
+      MatSetValues(J_, 1, &re, ncols, cols, vals, ADD_VALUES);
+      MatSetValues(J_, 1, &im, ncols, cols_im.data(), vals, ADD_VALUES);
+    }
+    MatRestoreRow(D.mat(), re, &ncols, &cols, &vals);
+  }
   MatAssemblyBegin(J_, MAT_FINAL_ASSEMBLY);
   MatAssemblyEnd(J_, MAT_FINAL_ASSEMBLY);
 }

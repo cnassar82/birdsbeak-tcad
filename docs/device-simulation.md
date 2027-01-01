@@ -45,11 +45,12 @@ The `physics` card generates the Genius `BOUNDARY`, `PMI`, and `MODEL` cards for
 | `poly_active_max=` | `0` | Cap on electrically active polysilicon doping when `poly_depletion=on`, in cm⁻³ (range $0$ to $10^{22}$; `0` = uncapped SUPREM-IV active doping). |
 | `vandort=` | `off` | `on` enables van Dort (1994) quantum-confinement bandgap widening in the inversion layer (via `GENIUS_VANDORT=1`), splitting $\Delta E_g$ symmetrically across $E_c$ ($+\Delta E_g/2$) and $E_v$ ($-\Delta E_g/2$). Automatically bypassed when `quantum=` is active. |
 | `quantum=` | `off` | Density-gradient quantum correction in silicon (switches `METHOD` to `QDDM` and replaces `vandort`): `on` for electrons (`DG.Elec=true`, NMOS), `holes` for holes (`DG.Hole=true`, PMOS), `both` for both carriers (a capacitor swept through accumulation). For thin fins and films, and in 2D for thin oxides and high channel doping, where `vandort=on` overestimates the threshold shift ([validation](validation.md#13-density-gradient)). Takes 3 to 12 times as long as a classical run, and a 2D device gets a finer first silicon row (0.25 nm). Mobility and workfunction calibrated with `vandort=on` do not carry over. |
-| `bbt=` | `off` | Band-to-band tunneling (for gate-induced drain leakage): `local` uses the electric field alone, while `hurkx` multiplies by Hurkx's carrier occupation factor (which ensures zero net tunneling at equilibrium and can lower leakage by 100×). Genius evaluates $G = (A_{\text{BTBT}}/\sqrt{E_g})\, F^2 (F/(1\,\text{V/cm}))^{P_{\text{BTBT}}-2} \exp(-B_{\text{BTBT}} E_g^{3/2}/F)$ with defaults $P_{\text{BTBT}}=2.0$; override `A.BTBT`, `B.BTBT`, and `P.BTBT` via a `PMI … Type=Band` card (see `decks/rit_finfet10nm/genius/finfet.inp`). |
+| `bbt=` | `off` | Band-to-band tunneling (for gate-induced drain leakage): `local` uses the electric field alone, `hurkx` multiplies by Hurkx's carrier occupation factor (which ensures zero net tunneling at equilibrium and can lower leakage by 100×), and `nonlocal` follows the path between the bands (2D only). See [Leakage models](#leakage-models). For `local` and `hurkx`, Genius evaluates $G = (A_{\text{BTBT}}/\sqrt{E_g})\, F^2 (F/(1\,\text{V/cm}))^{P_{\text{BTBT}}-2} \exp(-B_{\text{BTBT}} E_g^{3/2}/F)$ with defaults $P_{\text{BTBT}}=2.0$; override `A.BTBT`, `B.BTBT`, and `P.BTBT` via a `PMI … Type=Band` card (see `decks/rit_finfet10nm/genius/finfet.inp`). |
+| `bbt_constants=` | `genius` | Constants of `bbt=local` and `bbt=hurkx`: `genius` keeps Genius's direct-gap values; `indirect` uses the published silicon values ($4\times10^{14}\,F^{2.5}\exp(-1.9\times10^7/F)$, Hurkx 1992), which are closer to measured diodes ([validation](validation.md#11-tunneling-in-junctions)). |
 | `srh=` | `on` | Shockley–Read–Hall recombination and generation at midgap traps. `off` removes it (and with it the ordinary junction leakage). |
 | `srh_tau=` | `1e-7` | SRH lifetime of both carriers at low doping, in s (range $10^{-15}$ to $1$); it falls as $\tau/(1 + N/5\times10^{16}\,\text{cm}^{-3})$. |
 | `auger=` | `on` | Auger recombination. |
-| `tat=` | `off` | Trap-assisted tunneling (Hurkx 1992): the electric field shortens the SRH lifetimes. See [Leakage models](#leakage-models). Needs `srh=on`. |
+| `tat=` | `off` | Trap-assisted tunneling: `hurkx` (or `on`) shortens the SRH lifetimes with the electric field (Hurkx 1992); `nonlocal` lets the traps exchange carriers with the bands along tunneling paths (2D only, slower). See [Leakage models](#leakage-models). Needs `srh=on`. |
 | `impact=` | `off` | Valdinoci impact ionization in every test of the file. `impact=local` on a `bvdss` or `diode` test turns it on for that test alone. |
 | `surface_recomb=` | `0` | Surface recombination velocity of silicon under insulators, in cm/s, both carriers (range $0$ to $10^8$; `0` = off). |
 | `gate_tunneling=` | `off` | Current through the gate insulator: `direct` = tunneling at every oxide voltage; `fn` = the Fowler–Nordheim formula alone (thick oxide, high field). See [Leakage models](#leakage-models). |
@@ -66,7 +67,7 @@ The `physics` card generates the Genius `BOUNDARY`, `PMI`, and `MODEL` cards for
 
 Every leakage mechanism has its own switch on the `physics` card, and in Wafer Fab under **Physics… → Leakage and generation**: `srh`, `auger`, `tat`, `bbt`, `impact`, `surface_recomb`, `dit`, `gate_tunneling`, `hot_carrier`, and `schottky_tunneling`. A file that names none of them gives the same terminal currents as before.
 
-**Trap-assisted tunneling (`tat=on`)** divides both SRH lifetimes by $1 + \Gamma(F)$, where $\Gamma$ is Hurkx's integral for a trap in the middle of the gap and a tunneling mass of $0.25\,m_0$:
+**Trap-assisted tunneling (`tat=hurkx`, the same as `tat=on`)** divides both SRH lifetimes by $1 + \Gamma(F)$, where $\Gamma$ is Hurkx's integral for a trap in the middle of the gap and a tunneling mass of $0.25\,m_0$:
 
 $$\Gamma = \int_0^{\Delta E/kT} \exp\left(u - K u^{3/2}\right) du, \qquad K = \frac{4}{3}\,\frac{\sqrt{2m(kT)^3}}{q\hbar F}$$
 
@@ -76,8 +77,22 @@ Limits:
 
 - **Solvers:** drift-diffusion, density gradient (`quantum=on`), and self-heating.
 - **Mesh:** in junctions doped above about $10^{18}\,\text{cm}^{-3}$ the current needs 0.5–1 nm rows through the depletion region (up to 60 % too high at 2 nm, forward bias at $3.5\times10^{18}\,\text{cm}^{-3}$).
-- **Temperature and current:** the generation stops where $pn$ reaches $n_{ie}^2$, so the current density saturates at the order of $q v_{sat} n_{ie}$ (0.06–0.09 A/cm² in a $3.5\times10^{18}\,\text{cm}^{-3}$ junction at 300 K). Below about 250 K, strongly tunneling junctions come out far too low.
+- **Temperature and current:** the generation stops where $pn$ reaches $n_{ie}^2$, so the current density saturates at the order of $q v_{sat} n_{ie}$ (0.06–0.09 A/cm² in a $3.5\times10^{18}\,\text{cm}^{-3}$ junction at 300 K). Below about 250 K, strongly tunneling junctions come out far too low. `tat=nonlocal` does not have this limit.
 - **Run time:** an off-state and on-state sweep of a small 2D transistor takes 34 s with TAT, 22 s with `bbt`, 31 s with `impact`, and 21 s without any of them. In v0.6.0 and earlier these models used a slower assembly (93–130 s).
+
+**Tunneling along a path (`bbt=nonlocal`, `tat=nonlocal`)** replaces the field at one point by the real shape of the bands. Each carrier starts where it is, follows the field through the mesh, and arrives where its energy meets the other band or the trap. Use it for:
+
+- **Gate-induced drain leakage** at the gate corner, where the field changes within a few nanometers.
+- **Strong leakage**, where the local models stop at about 0.1 A/cm².
+- **Temperatures below 250 K.**
+- **Tunnel transistors:** a silicon double-gate example turns on with 46 mV per decade.
+
+Against published diodes the two together are within a factor of 2 from 295 to 392 K without fitted tunneling constants; at 96 K they are 5 to 20 times too low ([validation](validation.md#11-tunneling-in-junctions)).
+
+- **Run time:** a transfer test of the RIT 100 nm NMOS takes 1.4 times as long with both as with `hurkx`, a voltage pulse 6 times. On a small transistor with a fine mesh at high field it is up to 15 times. Two CPU cores halve the added time.
+- **Mesh:** use cells of about 1 nm in the depletion region, and below 1 nm in depth under the gate corner. Coarser meshes leak too much (6 times with 1.4 nm rows and 15 nm columns).
+- **Not available** in 3D or with `self_heating=`; use `hurkx` there.
+- **Constants:** `A.NLBT`, `B.NLBT`, `R.NLBT` (ratio of the hole to the electron mass), and `M.TAT` on a `PMI Type=Band` card.
 
 **Gate current (`gate_tunneling=`, `hot_carrier=on`)** is solved together with the device, for ideal, polysilicon, line, and resistive silicide gates in 2D and 3D. The currents of all contacts add up to zero, and `test ac` includes the gate conductance.
 
@@ -339,7 +354,7 @@ SOLVE Type=DCSWEEP VScan=drain VStart=0 VStep=-0.5 VStop=-10 out.prefix=breakdow
 
 Summary of device-file rules:
 
-- **`physics`** (at most one per file): accepts `mobility` (`default`, `IALM`, `Lucent`, `Philips`, `Lombardi`, `HP`, `Constant`), `qf` (cm⁻²), `dit` (cm⁻² eV⁻¹), `nint` (cm⁻², `IALM` only), `fermi` (`on`/`off`), `damping` (`on`/`off`), `poly_depletion` (`on`/`off`), `poly_active_max` (cm⁻³), `vandort` (`on`/`off`), `quantum` (`off`/`on`/`holes`/`both`), `bbt` (`off`/`local`/`hurkx`), `srh` (`on`/`off`), `srh_tau` (s), `auger` (`on`/`off`), `tat` (`on`/`off`), `impact` (`on`/`off`), `surface_recomb` (cm/s), `gate_tunneling` (`off`/`direct`/`fn`), `hot_carrier` (`on`/`off`), `contact_res` (Ω·µm), `silicide_resistive` (`on`/`off`), `schottky_tunneling` (`on`/`off`), `schottky_mn`, and `schottky_mp` (electron masses). See [Physical Models](#physical-models).
+- **`physics`** (at most one per file): accepts `mobility` (`default`, `IALM`, `Lucent`, `Philips`, `Lombardi`, `HP`, `Constant`), `qf` (cm⁻²), `dit` (cm⁻² eV⁻¹), `nint` (cm⁻², `IALM` only), `fermi` (`on`/`off`), `damping` (`on`/`off`), `poly_depletion` (`on`/`off`), `poly_active_max` (cm⁻³), `vandort` (`on`/`off`), `quantum` (`off`/`on`/`holes`/`both`), `bbt` (`off`/`local`/`hurkx`/`nonlocal`), `bbt_constants` (`genius`/`indirect`), `srh` (`on`/`off`), `srh_tau` (s), `auger` (`on`/`off`), `tat` (`off`/`hurkx`/`nonlocal`), `impact` (`on`/`off`), `surface_recomb` (cm/s), `gate_tunneling` (`off`/`direct`/`fn`), `hot_carrier` (`on`/`off`), `contact_res` (Ω·µm), `silicide_resistive` (`on`/`off`), `schottky_tunneling` (`on`/`off`), `schottky_mn`, and `schottky_mp` (electron masses). See [Physical Models](#physical-models).
 - **`CONTACT`** (must appear before the first `test` card, with unique `ID=`): accepts `Type=GateContact|OhmicContact|SchottkyContact`, `ID=<name>`, `WorkFunction=<eV>` (required for `GateContact` and `SchottkyContact`, 2.0 to 7.0 eV), `Label=<gds-label>|top|topside|backside|internal|<a+b>`, `Material=poly|aluminum|titanium|tisi2|molybdenum|cobalt|cosi|cosi2|nickel|nisi|nisi2`, and for `Label=internal` (`OhmicContact` only) `Depth=<µm>` or `Y=<µm>` plus `Side=both|left|right`.
 - **`test`** (up to 12 tests per device, each with a unique `prefix=`):
     - `transfer`: `vds`, `vgs.stop`, and optionally `vgs.start`, `vgs.step`, `ramp`, `criterion`, `vds.high`, `body`, `vbs`, `phi_b`.

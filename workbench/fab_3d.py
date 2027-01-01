@@ -286,6 +286,8 @@ def mesh_argv(state: Path, deck: Path, layout: Path, device: str, options: dict,
         argv += ["--active-mask", options["active_mask"]]
     argv += ["--elements", options.get("elements", "prism")]
     if models is not None:
+        if "nonlocal" in (models.bbt, models.tat):
+            raise ValueError("bbt=nonlocal and tat=nonlocal work in 2D only. Use bbt=hurkx and tat=hurkx for a 3D device.")
         mobility = "" if models.mobility == "Genius default" else models.mobility
         argv += ["--qf", f"{models.qf:g}", "--mobility", mobility]
         if models.nint is not None:

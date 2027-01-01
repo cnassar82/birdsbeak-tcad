@@ -33,6 +33,7 @@
 #include "simulation_system.h"
 #include "field_source.h"
 #include "ddm_solver.h"
+#include "nonlocal_tunneling.h"
 #include "parallel.h"
 #include "MXMLUtil.h"
 
@@ -46,6 +47,7 @@ using PhysicalUnit::um;
 
 DDMSolverBase::DDMSolverBase(SimulationSystem & system): FVM_FlexNonlinearSolver(system)
 {
+  _nonlocal_tunneling = 0;
   _vandort = 0;    // built at the first snes_solve (2026-12-02, audit G1)
   ksp_rtol_solve = SolverSpecify::ksp_rtol;
   last_pnorm = std::numeric_limits<PetscReal>::max();
@@ -148,6 +150,23 @@ int DDMSolverBase::create_solver()
       MESSAGE<<"ERROR: Region "<<region->name()<<": "<<model<<" works with METHOD Type=DDML1, DDML2, EBML3 and QDDM only."<<std::endl; RECORD();
       genius_error();
     }
+
+  // tunneling along a path has its own matrix entries
+  delete _nonlocal_tunneling;
+  _nonlocal_tunneling = 0;
+  if( NonlocalTunneling::on(_system) )
+  {
+    const bool quantum = this->solver_type() == SolverSpecify::DENSITY_GRADIENT;
+    if( !quantum && this->solver_type() != SolverSpecify::DDML1 )
+    {
+      if( this->solver_type() != SolverSpecify::POISSON )
+      {
+        MESSAGE<<"ERROR: MODEL BBT=nonlocal and TAT=nonlocal work with METHOD Type=DDML1 and QDDM only."<<std::endl; RECORD();
+        genius_error();
+      }
+    }
+    else _nonlocal_tunneling = new NonlocalTunneling(_system, quantum ? NonlocalTunneling::DG : NonlocalTunneling::DDML1);
+  }
 
   // the contact inside a 1D base, which leaves the minority carriers alone
   if( this->solver_type() != SolverSpecify::DDML1 && this->solver_type() != SolverSpecify::POISSON )
@@ -311,6 +330,9 @@ int DDMSolverBase::destroy_solver()
 
   // restore the van Dort band offsets and drop its node pointers with the solver (2026-12-02, audit G1)
   vandort_release();
+
+  delete _nonlocal_tunneling;
+  _nonlocal_tunneling = 0;
 
   return FVM_FlexNonlinearSolver::destroy_solver();
 }
@@ -882,6 +904,7 @@ void DDMSolverBase::ksp_post_solve()
 DDMSolverBase::~DDMSolverBase()
 {
   vandort_release();
+  delete _nonlocal_tunneling;
 }
 
 
@@ -911,6 +934,13 @@ void DDMSolverBase::vandort_predict(PetscScalar w1, PetscScalar w2, PetscScalar 
     sh[k] = std::max(0.0, v);
   }
   vandort_set_shifts(s, sh);
+}
+
+
+void DDMSolverBase::vandort_last_point()
+{
+  if(!_vandort || !_vandort->on || !_vandort->n_hist) return;
+  vandort_set_shifts(*_vandort, _vandort->hist[0]);
 }
 
 
@@ -1405,6 +1435,9 @@ int DDMSolverBase::solve_dcsweep()
         }
       }
     }
+
+    // the AC solver takes the shifts from here (2026-12-31)
+    vandort_last_point();
 
     VecDestroy ( PetscDestroyObject(xs1) );
     VecDestroy ( PetscDestroyObject(xs2) );

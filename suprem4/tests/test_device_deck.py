@@ -130,12 +130,10 @@ def leakage():
     form = {field['name']: field['default'] for field in genius_specs.physics_form({})}
     assert genius_specs.physics_card(form) == 'physics'                 # the defaults write nothing
     assert leakage_cards('si', ['ox_to_si'], DeviceModels()) == ([], [])
-    switched = {'srh': 'off', 'srh_tau': '1e-06', 'auger': 'off', 'tat': 'on', 'bbt': 'hurkx', 'impact': 'on', 'dit': '1e+11',
+    switched = {'srh': 'off', 'srh_tau': '1e-06', 'auger': 'off', 'tat': 'nonlocal', 'bbt': 'nonlocal', 'impact': 'on', 'dit': '1e+11',
                 'surface_recomb': '100', 'gate_tunneling': 'direct', 'hot_carrier': 'on', 'schottky_tunneling': 'off'}
     assert switched.keys() <= form.keys(), switched.keys() - form.keys()
     for name, value in switched.items():
-        if name == 'tat':
-            assert 'TAT=hurkx' in leakage_cards('si', [], device_deck.parse('physics tat=on').models)[1]
         card = genius_specs.physics_card(dict(form, **{name: value}))
         assert card.startswith(f'physics {name}='), card
         back = {f['name']: f['default'] for f in genius_specs.physics_form(genius_specs.file_physics(card))}
@@ -144,6 +142,12 @@ def leakage():
         models = device_deck.parse(card).models
         if name not in ('dit', 'schottky_tunneling'):                   # those two are written with traps and contacts
             assert leakage_cards('si', ['ox_to_si'], models) != ([], []), card
+    for word, model in (('on', ['TAT=hurkx']), ('hurkx', ['TAT=hurkx']), ('nonlocal', ['TAT=nonlocal']), ('off', [])):     # on: files of 2026
+        assert leakage_cards('si', [], device_deck.parse(f'physics tat={word}').models)[1] == model, word
+    for card in ('physics bbt=hurkx bbt_constants=indirect', 'physics bbt=local bbt_constants=indirect'):
+        cards, words = leakage_cards('si', [], device_deck.parse(card).models)
+        assert 'real<P.BTBT>=2.5' in cards[0] and len(cards) == 1, cards
+        assert genius_specs.physics_card({f['name']: f['default'] for f in genius_specs.physics_form(genius_specs.file_physics(card))}) == card
     assert f'{SRH_OFF:g}' in leakage_cards('si', [], DeviceModels(srh=False))[0][0]
     # the header of the 3D route gets the same settings, once
     head = ('BOUNDARY Type=InsulatorInterface ID=ox_to_si QF=1e10\nMODEL Region=si Fermi=false BBT=hurkx\n'
@@ -175,6 +179,16 @@ def leakage():
                                        'test transfer vds=0.05 vgs.stop=1\n', 'd.genius')
         assert len(runs) == 1 and 'Fermi=true Dir.Tunneling=true Tunneling.SelfConsistent=true' in runs[0][2], runs[0][2]
     expect_error('physics tat=on srh=off', 'needs srh=on')
+    expect_error('physics tat=maybe', 'on or off')
+    expect_error('physics bbt=nonlocal bbt_constants=indirect', 'has these constants already')
+    expect_error('physics tat=nonlocal self_heating=lattice', 'do not work with self_heating')
+    for card in ('physics bbt=nonlocal', 'physics tat=nonlocal'):           # a path needs the 2D mesh
+        try:
+            fab_3d.mesh_argv(Path('s'), Path('d'), Path('l'), 'nmos', {}, device_deck.parse(card).models)
+        except ValueError as error:
+            assert '2D only' in str(error)
+        else:
+            raise AssertionError(card + ' accepted in 3D')
     expect_error('physics gate_tunneling=yes', 'gate_tunneling= is one of')
     expect_error('physics srh_tau=0', 'SRH lifetime')
     expect_error('CONTACT Type=OhmicContact ID=d\ntest bvdss vds.stop=3 impact=nonlocal', 'local or existing')

@@ -1002,6 +1002,14 @@ public:
    */
   virtual AutoDScalar BB_Tunneling(const AutoDScalar &Tl, const AutoDScalar &E) =0;
 
+  /**
+   * data of the non-local band to band tunneling model: the uniform field rate A (F/(1 V/cm))^2.5 exp(-B/F) at 300 K,
+   * \p ratio of the tunneling masses of the valence and the conduction band, energy of the \p phonon.
+   * @return false: none for this material
+   */
+  virtual bool BB_Tunneling_Nonlocal(PetscScalar & /*A*/, PetscScalar & /*B*/, PetscScalar & /*ratio*/, PetscScalar & /*phonon*/)
+  { return false; }
+
 
 };
 

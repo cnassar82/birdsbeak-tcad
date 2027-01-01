@@ -566,6 +566,7 @@ int SolverControl::set_model ( const Parser::Card & c )
   // band to band tunneling
   model.BandBandTunneling = false;
   model.BandBandHurkx = false;
+  model.BandBandNonlocal = false;
   if(c.is_parameter_exist("bandbandtunneling") || c.is_parameter_exist("bbt"))
   {
     if(c.is_enum_value("bandbandtunneling", "local") || c.is_enum_value("bbt", "local"))
@@ -577,10 +578,15 @@ int SolverControl::set_model ( const Parser::Card & c )
       model.BandBandTunneling = true;
       model.BandBandHurkx = true;
     }
+    if(c.is_enum_value("bandbandtunneling", "nonlocal") || c.is_enum_value("bbt", "nonlocal"))
+    {
+      model.BandBandNonlocal = true;
+    }
   }
 
   // trap-assisted tunneling: the field shortens the SRH lifetimes
   model.TrapAssistedTunneling = c.is_parameter_exist("tat") && c.is_enum_value("tat", "hurkx");
+  model.TrapAssistedNonlocal  = c.is_parameter_exist("tat") && c.is_enum_value("tat", "nonlocal");
 
   // fermi statistics and incomplete ionization
   model.Fermi                 = c.get_bool("fermi", false);

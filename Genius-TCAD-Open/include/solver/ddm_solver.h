@@ -28,6 +28,7 @@
 
 // van Dort QM state, owned by one solver instance (2026-12-02, audit G1)
 struct DDMVanDortState;
+class NonlocalTunneling;
 
 /**
  * the common method for device drift-diffusion method solver
@@ -220,6 +221,9 @@ public:
   void vandort_history_push();
   void vandort_predict(PetscScalar w1, PetscScalar w2, PetscScalar w3, int order);
 
+  /// after the last point of a DC sweep: its shifts again, instead of the projection to a point that is not solved
+  void vandort_last_point();
+
 protected:
 
   /**
@@ -227,6 +231,9 @@ protected:
    * metal, to the contacts' currents and equations (f), or to the Jacobian matrix when it is given
    */
   void insulator_displacement(const PetscScalar * lxx, Vec f, SparseMatrix<PetscScalar> * jac=NULL);
+
+  /// MODEL BBT=nonlocal, TAT=nonlocal: made in create_solver, 0 without them
+  NonlocalTunneling * _nonlocal_tunneling;
 
   /// boundaries with Thermal.Res= take all the heat of the device; the others become adiabatic
   void set_thermal_resistance();

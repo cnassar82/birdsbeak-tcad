@@ -20,7 +20,7 @@ import json
 from pathlib import Path
 import re
 
-from contact_export import BBT_MODELS, GATE_TUNNELING, QUANTUM_MODELS, MOBILITY_MODELS, DeviceModels
+from contact_export import BBT_CONSTANTS, BBT_MODELS, GATE_TUNNELING, TAT_MODELS, QUANTUM_MODELS, MOBILITY_MODELS, DeviceModels
 import device_deck
 import device_specs
 from thermal import SELF_HEATING
@@ -379,7 +379,7 @@ THERMAL = {"temp": "Ambient temperature (K)", "self_heating": "Self-heating", "r
 # The Physics form's last section: every mechanism that carries leakage current, each with its own switch.
 LEAKAGE = {
     "srh": "SRH generation (thermal)", "srh_tau": "SRH lifetime (s)", "tat": "Trap-assisted tunneling",
-    "bbt": "Band-to-band tunneling", "impact": "Impact ionization", "auger": "Auger recombination",
+    "bbt": "Band-to-band tunneling", "bbt_constants": "Band-to-band constants", "impact": "Impact ionization", "auger": "Auger recombination",
     "surface_recomb": "Surface recombination (cm/s)", "dit": "Interface traps (cm⁻² eV⁻¹)",
     "gate_tunneling": "Gate tunneling", "hot_carrier": "Hot-carrier injection", "schottky_tunneling": "Schottky tunneling",
     "schottky_mn": "Schottky electron mass (m₀)", "schottky_mp": "Schottky hole mass (m₀)",
@@ -396,7 +396,8 @@ def physics_form(current: dict | None = None) -> list[dict]:
              "dit": "Traps at every silicon/insulator interface, uniform over the gap. 0: off.",
              "srh": "Thermal generation and recombination at midgap traps: the ordinary junction leakage.",
              "srh_tau": "At low doping, both carriers; τ/(1 + N/5e16). Junction leakage goes as 1/τ. Genius's default is 1e-7.",
-             "tat": "The junction field shortens the SRH lifetime (Hurkx 1992): leakage of junctions above about 1e17 cm⁻³. Needs SRH.",
+             "tat": "Leakage of junctions above about 1e17 cm⁻³, through the SRH traps. hurkx: the field shortens the SRH lifetime; "
+                    "nonlocal: carriers tunnel along paths to the traps, also below 250 K and at gate corners, slower, 2D only.",
              "impact": "Avalanche in every test (Valdinoci). For a breakdown sweep, use the test's own impact ionization instead: it traces the curve.",
              "auger": "Matters at high densities: heavily doped regions and forward bias.",
              "surface_recomb": "Recombination velocity of the silicon surface under insulators. 0: off.",
@@ -405,7 +406,10 @@ def physics_form(current: dict | None = None) -> list[dict]:
              "nint": "Interface charge that scatters the channel carriers (cm⁻², IALM only). A property of the process: "
                      "use one value for its NMOS and PMOS. Empty: Genius's default; 0: none.",
              "quantum": "Density gradient in silicon (thin oxides, fins and films): on for electrons (NMOS), holes for a PMOS, both; replaces van Dort.",
-             "bbt": "Gate-induced drain leakage and heavily doped junctions. local: the field alone; hurkx: with the carrier factor.",
+             "bbt": "Gate-induced drain leakage and heavily doped junctions. local: the field alone; hurkx: with the carrier factor; "
+                    "nonlocal: along the path between the bands, 2D only, mesh of 1 nm at the junction.",
+             "bbt_constants": "For local and hurkx. genius: Genius's own; indirect: the published silicon constants "
+                              "(Hurkx 1992), closer to measured diodes.",
              "fermi": "Fermi-Dirac statistics.", "poly_depletion": "Poly gate as a doped semiconductor.",
              "poly_active_max": "Cap on the active poly doping (cm⁻³; 0 = none).", "damping": "Potential damping.",
              "silicide_resistive": "Solve silicide regions (TiSi₂, CoSi, CoSi₂, NiSi, NiSi₂) with finite bulk resistivity (Genius ResistiveMetal).",
@@ -425,6 +429,8 @@ def physics_form(current: dict | None = None) -> list[dict]:
             out.append(_f("mobility", "Mobility", hints["mobility"], value, list(MOBILITY_MODELS)))
         elif item.name == "bbt":
             out.append(_f("bbt", "bbt", hints["bbt"], value, list(BBT_MODELS)))
+        elif item.name in ("bbt_constants", "tat"):
+            out.append(_f(item.name, "", hints[item.name], value, list(TAT_MODELS if item.name == "tat" else BBT_CONSTANTS)))
         elif item.name == "gate_tunneling":
             out.append(_f("gate_tunneling", "", hints["gate_tunneling"], value, list(GATE_TUNNELING)))
         elif item.name == "self_heating":
@@ -455,7 +461,7 @@ def physics_card(values: dict) -> str:
         if item.name == "mobility":
             if value != default:
                 words.append(f"mobility={'default' if value == 'Genius default' else value}")
-        elif item.name in ("bbt", "quantum", "gate_tunneling", "self_heating"):
+        elif item.name in ("bbt", "bbt_constants", "tat", "quantum", "gate_tunneling", "self_heating"):
             if value != default:
                 words.append(f"{item.name}={value}")
         elif isinstance(default, bool):

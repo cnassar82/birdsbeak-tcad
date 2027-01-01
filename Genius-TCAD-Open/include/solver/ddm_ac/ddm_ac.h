@@ -253,6 +253,9 @@ private:
    */
   void add_vandort_derivative(DDMVanDortState & vd, PetscScalar * lss);
 
+  /// adds the derivatives of the tunneling along a path (MODEL BBT=nonlocal) to J_, with those of the van Dort shifts
+  void add_nonlocal_tunneling(const PetscScalar * lss);
+
   /**
    * derivative of each van Dort shift to the potentials, for the gate current
    */

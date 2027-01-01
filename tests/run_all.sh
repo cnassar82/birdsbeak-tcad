@@ -163,6 +163,8 @@ echo "  run  suprem4/tests/test_genius_breakdown.py (impact ionization, curve tr
 BIRDSBEAK_PREFIX="$PREFIX" "$PY" "$ROOT/suprem4/tests/test_genius_breakdown.py"
 echo "  run  suprem4/tests/test_genius_leakage.py (trap-assisted tunneling against a measured diode, leakage switches)"
 BIRDSBEAK_PREFIX="$PREFIX" "$PY" "$ROOT/suprem4/tests/test_genius_leakage.py"
+echo "  run  suprem4/tests/test_genius_nonlocal_tunneling.py (tunneling along a path: Kane's formula, measured diodes, tunnel transistor)"
+BIRDSBEAK_PREFIX="$PREFIX" "$PY" "$ROOT/suprem4/tests/test_genius_nonlocal_tunneling.py"
 echo "  run  suprem4/tests/test_genius_gate_current.py (tunneling against measured oxides, gate current in the solution)"
 BIRDSBEAK_PREFIX="$PREFIX" "$PY" "$ROOT/suprem4/tests/test_genius_gate_current.py"
 echo "  run  suprem4/tests/test_genius_assembly.py (assembly from tables against the reference)"

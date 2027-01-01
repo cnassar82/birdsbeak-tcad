@@ -135,9 +135,11 @@ All five silicide materials ($\text{TiSi}_2$, $\text{CoSi}$, $\text{CoSi}_2$, $\
 - $\text{CoSi}$'s growth prefactor is only lower-bounded and its 0.68 eV barrier is an unchecked handbook value; dopant diffusivities in $\text{CoSi}$, $\text{NiSi}$, and $\text{NiSi}_2$ are estimates.
 - Snowplow push-out (7 nm decay length) was calibrated only on As in $\text{NiSi}$ and reused for other dopants and Co silicides.
 
-## 11. Trap-Assisted Tunneling
+## 11. Tunneling in Junctions
 
-`physics tat=on` (Hurkx 1992) against published diode currents. "Fitted" values were adjusted to that data set; "predicted" ones were not. Details: `suprem4/doc/tat_leakage_20261231.md`; test: `suprem4/tests/test_genius_leakage.py`.
+### Local models
+
+`physics tat=hurkx` (Hurkx 1992) against published diode currents. "Fitted" values were adjusted to that data set; "predicted" ones were not. Details: `suprem4/doc/tat_leakage_20261231.md`; test: `suprem4/tests/test_genius_leakage.py`.
 
 | Data | Simulated / measured | Status |
 |---|---|---|
@@ -149,6 +151,21 @@ All five silicide materials ($\text{TiSi}_2$, $\text{CoSi}$, $\text{CoSi}_2$, $\
 | Diodes at $1.5$ and $3.6\times10^{18}$ (same paper, AB3, AB1), with band-to-band tunneling | up to 2200 and 13 times (`bbt=hurkx`), 35000 and 8200 times (`bbt=local`) too high | **Fails**: default band-to-band constants with an abrupt junction |
 
 Without tunneling, SRH alone is 10 to over 100 times too low on the 295 K diode.
+
+### Tunneling along a path
+
+`physics bbt=nonlocal tat=nonlocal`. No tunneling constant was fitted; the doping and lifetimes of the two Klaassen diodes were fitted earlier, with the local model (295 K below 1.9 V, 294 K below 0.4 V). Details: `suprem4/doc/nonlocal_tunneling_20261231.md`; test: `suprem4/tests/test_genius_nonlocal_tunneling.py`.
+
+| Check | Simulated / measured (or theory) | Status |
+|---|---|---|
+| Kane's formula in a uniform field, 1–4 MV/cm | 0.993–1.004 | Theory |
+| Reverse diode, 295–392 K, 1.1–3.3 V (Klaassen 1991, Fig. 4) | 0.57–1.26 | Predicted above 1.9 V |
+| Same diode at 3.3 V, `bbt=local bbt_constants=indirect` | 1.11–1.26 | Predicted |
+| Forward diode, 294 K, 0.1–0.6 V (Fig. 3) | 0.52–0.91 | Doping and lifetime fitted with the local model |
+| Same diode at 96 K, 0.4–0.6 V | 0.05–0.21 | Predicted, **too low**; `tat=hurkx` does not solve |
+| Reverse diode, 1–5 V, stated doping $2.5\times10^{17}$ (arXiv:1712.03011, AB5) | 1.1–0.25 | Lifetime fitted |
+| Diodes at $1.5$ and $3.6\times10^{18}$ (same paper, AB3, AB1) | up to 1000 and 39 times too high | **Fails** with an abrupt junction; the real profile is not published |
+| Silicon tunnel transistor: best swing | 46 mV/decade (thermal limit: 60) | No measurement compared |
 
 ## 12. Gate Tunneling
 
