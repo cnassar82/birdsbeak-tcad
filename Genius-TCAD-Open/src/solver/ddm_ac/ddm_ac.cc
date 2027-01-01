@@ -26,11 +26,9 @@
 #include "nonlocal_tunneling.h"
 #include "ddm_solver.h"
 #include "semiconductor_region.h"
-#include "ddm_solver.h"
 #include "ddm_ac/ddm_ac.h"
 #include "ddm_ac/ddmac_utils.h"
 #include "insulator_displacement.h"
-#include "parallel.h"
 #include "mathfunc.h"  // for PI
 
 

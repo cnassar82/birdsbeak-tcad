@@ -1,8 +1,8 @@
-# Traps, hysteresis and ageing in Genius (2026-12-31)
+# Traps, hysteresis and ageing in Genius (2026-12-31, hot-carrier law refitted 2027-01-01)
 
 New in Genius: one trap model for all semiconductors, accurate in time, and the card `AGING`. New in Wafer Fab: `trap` cards and
 the tests `hysteresis`, `bti`, `hci` and `tddb`. 2D only. Test: `suprem4/tests/test_genius_traps_reliability.py`
-(`bti` and `hci` take about 3 minutes each, the other parts 2).
+(`bti`, `hci` and the transistors from SUPREM take about 3 minutes each, the other parts 2).
 
 ## What to rely on
 
@@ -11,11 +11,12 @@ the tests `hysteresis`, `bti`, `hci` and `tddb`. 2D only. Test: `suprem4/tests/t
 | Charge, filling and emptying of traps; VT shift of a given damage | agrees with theory (below) |
 | Hysteresis window against the rate of the gate voltage | agrees with theory; not compared with a measurement |
 | `bti`: VT shift of a PMOS under negative bias | law **fitted** to six published sets; rms factor 1.8, single sets up to 3.8 |
-| `hci`: loss of current of the transistor behind the law | prefactor **fitted**; 10 stresses with VG up to 3 V, rms factor 1.23 |
-| `hci`: the same technology, 0.8 in place of 0.7 µm | **blind**: 1.3 times too much, rms factor 1.42 |
-| `hci`: another technology, 8 nm oxide | **blind**: 2 to 5 times too much |
-| `hci`: growth of the loss from 5.5 to 7.5 V | too weak: 1.9 times, measured 3.6. Lives at a lower voltage come out too short |
-| Mobility lost to new interface traps (IALM) | **fitted** to one NMOS, within 3 % at five carrier densities; 6 % of the loss in the hot-carrier test (1.44 % with it, 1.36 % without) |
+| `hci`: loss of current of the transistor behind the law | prefactor, mean free path and reach **fitted**; 10 stresses with VG up to 3 V, rms factor 1.19 |
+| `hci`: the same technology, 0.8 in place of 0.7 µm | **blind**: 1.1 times too much, rms factor 1.22 |
+| `hci`: another technology, 8 nm oxide | **blind**: 1.8 to 3.4 times too much |
+| `hci`: a third technology, 17.5 nm oxide, 0.8 µm | **blind**: 0.3 to 0.5 of the measured loss after 1000 s and more |
+| `hci`: growth of the loss from 5.5 to 7.5 V | too weak: 2.7 times, measured 3.6. Lives at a lower voltage come out about 4 times too short |
+| Mobility lost to new interface traps (IALM) | **fitted** to one NMOS, within 3 % at five carrier densities; 6 % of the loss in the hot-carrier test (1.47 % with it, 1.39 % without) |
 | `tddb`: life against field and temperature | law **fitted** to one oxide (rms factor 1.8); a second one (**blind**) lives 6 times longer than predicted |
 
 All absolute lives depend on the process. The constants are keys of the cards, for values measured on your own.
@@ -45,6 +46,13 @@ Corrected:
 `trap` cards of a device file give single levels or exponential tails from a band edge (12 levels). Coupling of `tat=hurkx` to these
 traps, optional in the plan, was not done: tunneling uses its own midgap traps.
 
+The cross sections belong to a thermal velocity of 1e7 cm/s (300 K) for both carriers. Published ones often use 2.3e7 (electrons) and
+1.65e7 cm/s (holes): multiply them by 2.3 and 1.65. `trap` and `dit=` traps do not scatter carriers: `nint=` is fitted with them present.
+
+**Corrected 2027-01-01:** the energy that a captured carrier gives to the crystal had the sign of kT ln(Nc/Nv)/2 wrong in every solver
+(in `DDML2` also its size). DC heat does not change, because both captures happen equally often; transients with self-heating do.
+The AC solver took interface traps for bulk traps in the heat.
+
 ## Hysteresis
 
 The gate goes up and down at each rate, from a steady state. The window is the difference of the two thresholds at a constant
@@ -62,22 +70,35 @@ current, from half the difference of drain and source current, in which most of 
 
 ## The AGING card
 
-`AGING Type=Stress` keeps, for every node of an interface with a gate within 30 nm, the field of the oxide, the carriers, and the
-field that heats them. `AGING Type=Damage` puts fixed charge and interface traps there, in place of earlier damage:
+`AGING Type=Stress` keeps, for every node of the silicon/insulator interfaces that age, the field of the oxide and the hot carriers that
+arrive. `AGING Type=Damage` puts fixed charge and interface traps there, in place of earlier damage:
 
     dNf  = Nf E^Nf.Power                          E in MV/cm, only where the field pulls holes to the surface
-    dNit = Nit E^Nit.Power (1 nm/t)^Nit.Tox + min(HC.Max, HC.Rate [I/W exp(-HC.Energy/(HC.Lambda F))]^HC.Power)
+    dNit = Nit E^Nit.Power (1 nm/t)^Nit.Tox       the same E; t: thickness of the insulator
+           + min(HC.Max, HC.Rate K^HC.Power)      K: hot carriers that arrive, in A/cm
 
-Time and temperature are in the prefactors, which `workbench/reliability.py` computes. The heating field F is the mean of the
-quasi-Fermi force behind the carrier over 65 nm along the silicon surface, whatever insulators cover it. With the local force the
-damage sat on a single mesh node; the mean changes by 10 % between 5 and 1 nm spacing. An earlier version stopped at the edge between
-gate oxide and spacer and lost the damage beyond it.
+    K = sum over the silicon elements of  J A exp(-HC.Energy/(HC.LambdaN F)) exp(-distance/HC.Reach)/HC.Reach
+
+J is the current density, A the area and F the force on the quasi-Fermi level, as for impact ionization. Electrons (`HC.LambdaN`) and holes
+(`HC.LambdaP`) are separate sources and both count. Time and temperature are in the prefactors, which `workbench/reliability.py`
+computes. `HC.Peak=` in place of `HC.Rate=` scales the damage so that its largest density has this value.
+
+- **Which interfaces age:** all those of a semiconductor that has a gate, also below spacers of nitride or any other insulator. Without a
+  gate that Genius can see through a single insulator (SiO2/HfO2), all those of the silicon: there only hot carriers make damage, and a
+  warning says so.
+- **Oxide field:** from the nearest gate within 200 nm in 2D (up to 2026-12-31: 30 nm), at most 1.5 times as far as the nearest gate of
+  the device, or 30 nm.
+- **A gate behind a second insulator (SiO2/HfO2)** gives no oxide field: the field of the SiO2 is unknown, also beside the gate, where
+  a path through SiO2 alone leads to its corner. Genius warns, and `test bti` and `test tddb` answer `no_oxide_field`. Up to 2026-12-31 they gave a
+  false field from that path (5.7 MV/cm at -3 V in the test).
+- **New traps start in the steady state** of the solution they were made in. Before, a transient right after the damage began with
+  neutral traps, and the current was 4.8 times too high for the first nanoseconds.
 
 A fixed charge of 1.34e11 cm⁻² shifts VT by -30.93 mV (q N/C: -31.09 mV); the time power and activation energy of the law come back as
 0.141 and 0.151 eV (0.14 and 0.15); two processes give the same shift; removing the damage restores the curve exactly.
 
 Limits: rates of the fresh device; no recovery after the stress; no model for positive bias stress; **damage lowers the mobility only
-with IALM** (below); one insulator between gate and silicon.
+with IALM** (below); the oxide field needs one insulator between gate and silicon; no hot carriers in 3D (`HC.Rate` stops with an error).
 
 ## Negative bias stress (`test bti`)
 
@@ -103,57 +124,79 @@ Measured devices: [Aminzadeh, Oregon State 1993](https://ir.library.oregonstate.
 **The law.** Every element of the silicon sends `J exp(-3.7 eV/(l F))` hot carriers on their way (J: current density, F: force on the
 quasi-Fermi level, as for impact ionization); `exp(-distance/r)/r` of them reach a point of the interface. With their sum K in A/cm:
 
-    dNit = 7.6e12 cm^-2 (K t)^0.22,    l = 6.8 nm,    r = 12 nm
+    dNit = 3.8e13 cm^-2 (K t)^0.22,    l = 4.6 nm,    r = 9 nm          (2026-12-31: 7.6e12, 6.8 nm, 12 nm)
 
-**What was wrong before** (first version of this report, loss of current 40 to 90 times too small):
+**The transistor:** 1e17 cm⁻³ in the channel (VT 0.52 V, measured 0.53); extensions of 1.5e18 cm⁻³ that reach 0.20 µm below the gate. The
+thesis gives a drawn length of 0.7 µm and an effective one of 0.35 to 0.45 µm; here it is 0.30 µm. Traps in the channel cost far more current than
+those in the extension, so this overlap matters more than any constant of the law.
 
-- *The carriers were heated only along the interface.* With the gate well below the drain the current leaves the surface before it is
-  hot: along the interface the heating field grows only from 0.116 to 0.129 MV/cm between 5.5 and 7.5 V. The hot place is 50 nm deep.
-- *The transistor was wrong.* It had 14 nm of gate over the drain extension. The thesis gives a drawn length of 0.7 µm and an effective
-  one of 0.35 to 0.45 µm, so about 150 nm. Traps in the channel cost 0.3 % of the saturation current per 1e12 cm⁻² and 10 nm, those in
-  the extension 0.01 %.
-- *The damage stopped at the drain.* 45 nm inside the channel there were 1e4 cm⁻² where 1.6e11 were measured.
+**Substrate current.** Ionization coefficients of the silicon surface (Slotboom 1987: 2.45e6 cm⁻¹, 1.92e6 V/cm) fit better than those of the
+bulk on both technologies. Simulated over measured:
 
-**The transistor now:** 9e16 cm⁻³ in the channel, from VT (0.54 V, measured 0.53); 1e18 cm⁻³ in the extensions, from the substrate
-current: 50 values at 5.5 to 7.5 V and both lengths, scatter factor 1.4, single ones 0.36 to 1.56 times the measurement. At VG = 1.5 V
-and 0.7 µm it goes from 1.08 times at 5.5 V to 0.53 times at 7.5 V, so it too grows too slowly with the drain voltage.
+| Transistor | Level | Scatter factor | Growth from 5.5 to 7.5 V, VG 1.5 V |
+|---|---|---|---|
+| First version (1e18, 0.15 µm, bulk coefficients), 0.7 µm | 1.38 | 1.54 | 3.0 (measured 7.2) |
+| Now, 0.7 µm | 0.96 | 1.25 | 5.0 |
+| Now, 0.8 µm | 0.98 | 1.23 | 5.1 (measured 7.1) |
+| 8 nm oxide (2e17 in the channel, 2.8e18, 0.20 µm), VD 5 V, VG 0.8 to 4 V | 0.97 | 1.14 (first version 1.22) | |
+
+Some twenty shapes of the extension were tried. Only extensions so weak that the current is 2 to 7 times too small grow faster (5.1 to 6.5);
+with the right current the growth is 4.0 to 5.0. So the doping profile explains a part of the missing growth, not all of it. The rest needs carriers that heat
+up over a distance, which this law does not have.
 
 **Where the constants come from:**
 
 | Constant | From |
 |---|---|
-| Prefactor | loss of current of the 0.7 µm device at VG = 1.5 V and five drain voltages |
+| Prefactor, mean free path 4.6 nm | loss of current of the 0.7 µm device after the 10 stresses below. rms factor at 3.6, 4.1, 4.6, 5.7 nm: 1.20, 1.17, 1.16, 1.19 (at a reach of 12 nm) |
 | Time power 0.22 | 15 points from 30 to 20,000 s at VG = 1.5 V; at 2 V 0.22, at 3 V 0.18 |
-| Reach 12 nm | shift of VT after 7.5 V: simulated 14.0 mV, measured 14 |
-| 3.7 eV | literature |
-| Mean free path 6.8 nm | the substrate currents, not the damage: scatter factor 1.39, against 1.98 with the 10.6 nm of bulk silicon. Their best value is 5.7 nm. 6.8 nm was chosen as a published value for the silicon surface that could not be confirmed |
+| Reach 9 nm | shift of VT after 7.5 V: simulated 15 to 18 mV, measured 14; with 12 nm 26 mV |
+| 3.7 eV | literature. Only energy over path counts |
 
-**Loss of saturation current at VD = VG = 5.5 V, 0.7 µm** (simulated over measured in %; fitted only at VG = 1.5 V, but all of them were seen
-while the form of the law was chosen):
+The path is an effective one. Surface ionization corresponds to 6.8 nm; the shorter path makes up for the field that grows too slowly.
 
-| Stress VD (V) | VG 1 V | 1.5 V | 2 V | 3 V | 4.5 V |
-|---|---|---|---|---|---|
-| 5.5 | | 0.87 / 0.63 | | | |
-| 6 | | 1.06 / 0.92 | | 0.87 / 0.77 | |
-| 6.5 | | 1.25 / 1.02 | | | |
-| 7 | 1.20 / 1.43 | 1.44 / 1.72 | 1.50 / 1.54 | 1.36 / 1.08 | 0.98 / 0.93 |
-| 7.5 | | 1.63 / 2.27 | | 1.61 / 1.40 | |
+**Loss of saturation current at VD = VG = 5.5 V, 0.7 µm** after 20,000 s (simulated / measured in %, **fitted**):
 
-**Blind:** the loss of current of these devices was compared only after the constants were chosen (run with l = 6.77 nm, then rounded to 6.8:
-1 % more loss). The substrate current of the 0.8 µm device had been used for the extension and the mean free path.
+| Stress VD (V) | VG 1 V | 1.5 V | 2 V | 3 V |
+|---|---|---|---|---|
+| 5.5 | | 0.66 / 0.63 | | |
+| 6 | | 0.91 / 0.92 | | 0.72 / 0.77 |
+| 6.5 | | 1.18 / 1.02 | | |
+| 7 | 1.25 / 1.43 | 1.47 / 1.72 | 1.55 / 1.54 | 1.44 / 1.08 |
+| 7.5 | | 1.78 / 2.27 | | 1.87 / 1.40 |
+
+**Blind:** compared after the constants were chosen. All fresh transistors were matched to VT and substrate current only.
 
 | Device | Stress | Simulated / measured loss |
 |---|---|---|
-| 0.8 µm, Technology I | VG 1.5 V, VD 5.5, 6, 7, 7.5 V | 1.66, 1.54, 1.15, 0.93 |
-| | VG 3 V, VD 6, 7.5 V | 1.36, 1.49 |
-| 8 nm oxide, Technology II (extension 2e18 cm⁻³ from its substrate current, matched within 1.22 times at VG 1 to 4 V) | VD 5 V, VG 1, 1.5, 2, 2.5, 3 V | 2.3, 2.0, 3.0, 3.3, 4.9 |
+| 0.8 µm, Technology I | VG 1.5 V, VD 5.5, 6, 7, 7.5 V | 1.12, 1.17, 1.05, 0.91 (first version: 1.66, 1.54, 1.15, 0.93) |
+| | VG 3 V, VD 6, 7.5 V | 0.98, 1.53 (1.36, 1.49) |
+| 8 nm oxide, Technology II | VD 5 V, VG 1, 1.5, 2, 2.5, 3 V | 2.1, 1.8, 2.4, 2.5, 3.4 (2.3, 2.0, 3.0, 3.3, 4.9) |
 
-**Density along the channel** after 6 V, VG = 1.5 V (1e10 cm⁻²; measured less the 1.5e10 of the source side):
+The blind results improved with every step to a shorter path, as the fitted ones did. The 8 nm oxide still gets worse with the gate voltage:
+the law has no barrier that depends on the field across the oxide.
+
+**A third technology, blind.** [Simon Fraser University 1996](https://summit.sfu.ca/_flysystem/fedora/sfu_migrate/6998/b18000745.pdf): 0.8 µm, 17.5 nm oxide, stress at
+6 V and the largest substrate current (here VG = 2.5 V), 100 to 100,000 s. The transistor comes from SUPREM with the published extension (phosphorus
+2e13 cm⁻², 40 keV, 70 minutes at 900 °C, 0.2 µm spacers); the channel doping is fitted to VT, the source and drain implants are assumed. Measured values
+were read from figures 5.7 and 5.10, whose scale is logarithmic (about ±10 %).
+
+| Time (s) | Linear current, VG 2 V (%) | VG 5 V (%) | Shift of VG in saturation (mV) |
+|---|---|---|---|
+| 1e2 | 1.6 / 1.1 | 0.9 / 1.9 | 17 / 0 |
+| 1e3 | 2.9 / 6.1 | 1.5 / 4.8 | 28 / 55 |
+| 1e4 | 5.3 / 15.5 | 2.6 / 12.5 | 47 / 125 |
+| 1e5 | 10.7 / 22 | 4.7 / 12.8 | 84 / 235 |
+
+Simulated / measured. The damage there grows faster with time, about t^0.4 between 100 and 10,000 s. The first version of the law was a
+little closer here (12.3 % at 1e5 s), because its path is longer.
+
+**Density along the channel** after 6 V, VG = 1.5 V (1e10 cm⁻²; measured less the 1.5e10 of the source side; not fitted):
 
 | Distance from the drain junction (nm) | 220 | 197 | 170 | 145 | 115 | 83 | 45 |
 |---|---|---|---|---|---|---|---|
 | Measured | 6.2 | 2.1 | 4.3 | 3.8 | 4.2 | 5.8 | 16.1 |
-| Simulated | 1.2 | 1.8 | 2.9 | 4.5 | 7.6 | 13.3 | 25.5 |
+| Simulated | 0.3 | 0.6 | 1.1 | 1.9 | 3.8 | 8.0 | 18.7 |
 
 The largest density, 9e11 cm⁻², is 65 nm beyond the junction, where charge pumping does not measure.
 
@@ -162,27 +205,40 @@ data; the mean density is 4.5e10 cm⁻² after 7 V (fig. 4-7) but 1.3e11 after 6
 The shift of VT and the change of the swing (97 to 100 mV/decade) support the low values. The law therefore rests on the loss of current
 and the shift of VT, and the densities are only a check.
 
-**What to expect.** The mesh hardly matters (1.416 % with 5 nm at the drain, 1.415 % with 2.5 nm, 1.455 % with 10 nm). The test reports
+**What to expect.** The test reports
 
-- the place and density of the damage, and the losses of current: good to a factor of about 1.7 on the technology of the law, and 2 to 5
-  times too large on the other one;
-- `life_ratio`: life at the supply over life at the stress voltage. The loss grows too slowly with the drain voltage, and life goes
-  with its power 1/0.22 = 4.5: between 7.5 and 5.5 V the ratio is about 20 times too small, so the real life is longer;
+- the place and density of the damage, and the losses of current: good to a factor of about 1.5 on the technology of the law, and 2 to 3
+  times too large or too small on two others;
+- `life_ratio`: time to the same loss of saturation current at the supply over that under stress. It compares two runs with real damage,
+  not the largest numbers of hot carriers: those lie in the drain extension, where traps cost little current. For a 0.4 µm transistor from
+  SUPREM the two differ by a factor of 3 (75 against 26 times for 5 to 3.3 V, first constants). Give `vgs.supply=`, the worst gate voltage at the
+  supply; without it the supply is taken at `vgs.stress`. Between 7.5 and 5.5 V the ratio is about 4 times too small (first version: 20),
+  so the real life is longer;
 - with a supply below 3.7 V, a warning: one pass through the drain cannot give a carrier the 3.7 eV of this law. Real devices reach
   that energy in other ways and live shorter;
+- a warning when the traps reach `max=` (1e13 cm⁻²): the law was fitted to less than 1e12, so the losses after that time are no prediction;
 - `lifetime_s` only with `measured=` (loss in %) and `measured.time=` from your transistor at these stress voltages.
+
+**Your own constants:** `rate=`, `power=`, `lambda=`, `reach=`, `energy=` and `max=` on `test hci`. Steps:
+[device-simulation.md](../../docs/device-simulation.md#calibrating-hot-carrier-ageing).
 
 Trapped electrons, which dominate the measured loss above VG = 4.5 V, and the effect of temperature are not modelled.
 
-**PMOS:** the law is that of an NMOS, and there is no measurement of a PMOS behind it. The holes get a shorter free path (0.605 times, the
+**PMOS:** the law is that of an NMOS, and there is no measurement of a PMOS behind it. Holes get a shorter free path (0.605 times, the
 ratio of Genius' two values for impact ionization), and the test gives no `life_ratio` and no life, because both depend exponentially on
 that path.
 
 ## Mobility lost to new interface traps
 
-After `AGING Type=Damage`, every silicon node near the gate takes the trap density of the nearest point of the interface, and IALM adds
+After `AGING Type=Damage`, every silicon node near the interface takes the damage of its nearest point, and IALM adds
 `AGED.N` (electrons) or `AGED.P` (holes) times that density to its scattering charge `NINT`. Without ageing nothing changes. The other
 mobility models do not have it: there, new traps only add charge.
+
+- **Fixed charge scatters like charged traps.** Under a conducting channel about 0.44 of the traps are charged, so 1 cm⁻² of fixed charge counts as
+  1/0.44 traps. This share is calculated from the occupancy, not measured; up to 2026-12-31 fixed charge did not scatter at all.
+- **`ACC.COUL` weighs only `NINT`**, no longer the damage: it is a correction of the fresh oxide in accumulation.
+- **The occupancy is not followed** from bias to bias: between threshold and strong inversion the share of charged traps goes from 0.38 to 0.5,
+  a change of 10 to 15 % of the small scattering part.
 
 `AGED.N` = 0.04 is **fitted** to [Matsuoka et al. 1995](https://ir.library.osaka-u.ac.jp/repo/ouka/all/51664/jap_78_5_3252.pdf): NMOS, 2 µm,
 7.7 nm oxide, uniform traps from a current through the oxide. Simulated and measured curves were evaluated with the same formulas.
@@ -198,7 +254,7 @@ Change of 1/µ per trap, in 1e-15 V·s:
 Half or more of the measured change is not scattering: the traps go on filling above threshold, and the formula counts that as lost
 mobility. Stress from the channel fits better with 0.01. The table is for 1e11 traps per cm² of the whole gap; with
 4e11 the simulated values are 8 to 14 % too high, and 36 % at the lowest carrier density. Limits: one transistor at room temperature, and no data for holes (`AGED.P` is
-the same share, unchecked).
+the same share; no published value was found).
 
 ## Life of the gate oxide (`test tddb`)
 
@@ -220,8 +276,23 @@ uneven fields are included: `t63 = [sum (A_i/A0) t63_i^-slope]^(-1/slope)`. Medi
 - The Weibull slope is an input (default 2). It sets the step from 63 % to 100 ppm: a factor of 100 with slope 2, 10,000 with slope 1.
 - Below about 5 nm life follows the gate voltage and these laws do not hold. The result says so.
 
+## On transistors from SUPREM
+
+All four tests run on transistors simulated from their process: 0.4 µm polysilicon gate on 10 nm oxide, nitride spacers, lightly doped drains, silicide,
+`regrid device`, exported as by Wafer Fab (`test_processed`). This checks that the tests work there, not that the numbers are right.
+
+| Test | Result | Expected |
+|---|---|---|
+| `hysteresis`, 2e11 cm⁻² acceptors | window 92.2 mV at 1e5 V/s, -0.2 mV at 1e-2 V/s | q N/C = 92.8 mV, 0 |
+| `hci`, 5 V | most hot carriers arrive at the edge of the gate, 4 nm below it | |
+| `bti`, -6 V | 5.9 MV/cm, VT -69 mV after 10 years | |
+| `tddb`, 11 V | 10.9 MV/cm through 10.0 nm | |
+
+The hot-carrier law predicts a loss of 88 % in 10 years at 5 V for this transistor. That is far outside its range, and the result says so.
+
 ## Not done
 
 - No positive bias stress, no recovery, no mobility loss outside IALM, no trapped electrons in the oxide, no 3D.
-- None of the four tests has been run against a transistor that was also simulated from its process.
+- No hot carriers that heat up over a distance, and no barrier that depends on the oxide field. The growth with the drain voltage and the
+  errors on other technologies point to both.
 - Hysteresis has no measured counterpart here.

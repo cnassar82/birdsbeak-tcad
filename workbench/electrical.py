@@ -33,16 +33,23 @@ DC_METHOD = "METHOD Type=DC"     # after an AC solve: keep_models puts the deck'
 AC_SIGNAL = 1e-3                 # V; the equations are linear, so it only sets the scale of the output
 
 
-def number_list(text, label, limit):
-    """Bias levels typed as numbers separated by commas or spaces ([] when empty)."""
+def numbers(text, label):
+    """Numbers separated by commas or spaces ([] when empty)."""
     text = (text or "").strip()
     if not text:
         return []
     try:
-        levels = list(dict.fromkeys(float(token) for token in re.split(r"[ ,\t]+", text)))
+        return [float(token) for token in re.split(r"[ ,\t]+", text)]
     except ValueError:
         raise ValueError(f"Enter the {label} as numbers separated by commas or spaces.") from None
-    if not 1 <= len(levels) <= limit or not all(map(isfinite, levels)):
+
+
+def number_list(text, label, limit):
+    """Bias levels typed as numbers separated by commas or spaces, each once ([] when empty)."""
+    levels = list(dict.fromkeys(numbers(text, label)))
+    if not levels:
+        return []
+    if not len(levels) <= limit or not all(map(isfinite, levels)):
         raise ValueError(f"Enter between 1 and {limit} finite {label}.")
     return levels
 

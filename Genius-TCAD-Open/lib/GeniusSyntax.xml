@@ -28,19 +28,25 @@
     <parameter name="hc.rate" type="num" default="0">
       <description></description>
     </parameter>
-    <parameter name="hc.power" type="num" default="0.5">
+    <parameter name="hc.power" type="num" default="0.22">
       <description></description>
     </parameter>
     <parameter name="hc.energy" type="num" default="3.7">
       <description></description>
     </parameter>
-    <parameter name="hc.lambda" type="num" default="6.8e-7">
+    <parameter name="hc.lambdan" type="num" default="4.6e-7">
       <description></description>
     </parameter>
-    <parameter name="hc.reach" type="num" default="1.2e-6">
+    <parameter name="hc.lambdap" type="num" default="2.783e-7">
+      <description></description>
+    </parameter>
+    <parameter name="hc.reach" type="num" default="9e-7">
       <description></description>
     </parameter>
     <parameter name="hc.max" type="num" default="1e13">
+      <description></description>
+    </parameter>
+    <parameter name="hc.peak" type="num" default="0">
       <description></description>
     </parameter>
   </command>

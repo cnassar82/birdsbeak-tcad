@@ -238,8 +238,8 @@ void InsulatorSemiconductorInterfaceBC::EBM3_Function(PetscScalar * x, Vec f, In
               VecSetValue(f, fvm_nodes[i]->global_offset()+node_Tp_offset, -1.5*kb*Tp*TrapHole, ADD_VALUES);
             if(sregion->get_advanced_model()->enable_Tl())
             {
-              PetscScalar EcEi = 0.5*Eg - kb*T*log(node_data->Nc()/node_data->Nv());
-              PetscScalar EiEv = 0.5*Eg + kb*T*log(node_data->Nc()/node_data->Nv());
+              PetscScalar EcEi = 0.5*Eg + 0.5*kb*T*log(node_data->Nc()/node_data->Nv());
+              PetscScalar EiEv = 0.5*Eg - 0.5*kb*T*log(node_data->Nc()/node_data->Nv());
               PetscScalar H    = sregion->material()->trap->TrapHeat(false,p,n,ni,Tp,Tn,T,EcEi,EiEv);
               VecSetValue(f, fvm_nodes[i]->global_offset()+node_Tl_offset, H*boundary_area, ADD_VALUES);
             }
@@ -523,8 +523,8 @@ void InsulatorSemiconductorInterfaceBC::EBM3_Jacobian(PetscScalar * x, SparseMat
 
               if(sregion->get_advanced_model()->enable_Tl())
               {
-                AutoDScalar EcEi = 0.5*Eg - kb*T*log(node_data->Nc()/node_data->Nv());
-                AutoDScalar EiEv = 0.5*Eg + kb*T*log(node_data->Nc()/node_data->Nv());
+                AutoDScalar EcEi = 0.5*Eg + 0.5*kb*T*log(node_data->Nc()/node_data->Nv());
+                AutoDScalar EiEv = 0.5*Eg - 0.5*kb*T*log(node_data->Nc()/node_data->Nv());
                 AutoDScalar H = mt->trap->TrapHeat(false,p,n,ni,Tp,Tn,T,EcEi,EiEv);
                 jac->add_row(  index[node_Tl_offset],  n_node_var,  &index[0],  (H*boundary_area).getADValue() );
               }

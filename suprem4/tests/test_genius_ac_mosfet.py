@@ -217,10 +217,10 @@ TYPES = {"NMOS": dict(well="boron", poly="phosphorus", ion="arsenic", ldd=20, sd
          "PMOS": dict(well="phosphorus", poly="boron", ion="boron", ldd=10, sd=10, sign=-1, wf=5.25)}
 
 
-def processed_transistor(folder, kind, **options):
+def processed_transistor(folder, kind, name=None, **options):
     """Equilibrium deck of a SUPREM transistor with TiSi2 on source, drain and gate, as Wafer Fab exports it"""
     t = TYPES[kind]
-    work = folder / re.sub(r"\W+", "_", f"{kind} {options}")
+    work = folder / re.sub(r"\W+", "_", f"{kind} {name or options}")
     work.mkdir()
     nodes, tris, regions, codes, rows = parse_suprem(folder / kind / "m.str", auto_name_electrodes=False)
     from implant_study import label_region

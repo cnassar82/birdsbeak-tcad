@@ -664,8 +664,8 @@ void SemiconductorSimulationRegion::DDM2_Function(PetscScalar * x, Vec f, Insert
         y.push_back(-TrapHole);
       }
 
-      PetscScalar EcEi = 0.5*node_data->Eg() - kb*T*log(node_data->Nc()/node_data->Nv());
-      PetscScalar EiEv = 0.5*node_data->Eg() + kb*T*log(node_data->Nc()/node_data->Nv());
+      PetscScalar EcEi = 0.5*node_data->Eg() + 0.5*kb*T*log(node_data->Nc()/node_data->Nv());
+      PetscScalar EiEv = 0.5*node_data->Eg() - 0.5*kb*T*log(node_data->Nc()/node_data->Nv());
       PetscScalar H = mt->trap->TrapHeat(true,p,n,ni,T,T,T,EcEi,EiEv);
       iy.push_back(fvm_node->global_offset()+3);
       y.push_back( H*fvm_node->volume() );
@@ -1254,8 +1254,8 @@ void SemiconductorSimulationRegion::DDM2_Jacobian(PetscScalar * x, SparseMatrix<
       jac->add_row(  index[1],  4,  &index[0],  GElec.getADValue() );
       jac->add_row(  index[2],  4,  &index[0],  GHole.getADValue() );
 
-      AutoDScalar EcEi = 0.5*node_data->Eg() - kb*T*log(node_data->Nc()/node_data->Nv());
-      AutoDScalar EiEv = 0.5*node_data->Eg() + kb*T*log(node_data->Nc()/node_data->Nv());
+      AutoDScalar EcEi = 0.5*node_data->Eg() + 0.5*kb*T*log(node_data->Nc()/node_data->Nv());
+      AutoDScalar EiEv = 0.5*node_data->Eg() - 0.5*kb*T*log(node_data->Nc()/node_data->Nv());
       AutoDScalar H = mt->trap->TrapHeat(true,p,n,ni,T,T,T,EcEi,EiEv);
       jac->add_row(  index[3],  4,  &index[0],  (H*fvm_node->volume()).getADValue() );
 
@@ -1636,13 +1636,13 @@ void SemiconductorSimulationRegion::DDM2_Update_Solution(PetscScalar *lxx)
 
     if(get_advanced_model()->Fermi)
     {
-      node_data->qFn() = node_data->Ec() + inv_fermi_half(fabs(n/node_data->Nc()))*kb*T;
-      node_data->qFp() = node_data->Ev() - inv_fermi_half(fabs(p/node_data->Nv()))*kb*T;
+      node_data->qFn() = node_data->Ec() + inv_fermi_half(std::max(fabs(n/node_data->Nc()), 1e-300))*kb*T;
+      node_data->qFp() = node_data->Ev() - inv_fermi_half(std::max(fabs(p/node_data->Nv()), 1e-300))*kb*T;
     }
     else
     {
-      node_data->qFn() = node_data->Ec() + log(fabs(n/node_data->Nc()))*kb*T;
-      node_data->qFp() = node_data->Ev() - log(fabs(p/node_data->Nv()))*kb*T;
+      node_data->qFn() = node_data->Ec() + log(std::max(fabs(n/node_data->Nc()), 1e-300))*kb*T;
+      node_data->qFp() = node_data->Ev() - log(std::max(fabs(p/node_data->Nv()), 1e-300))*kb*T;
     }
 
     node_data->Nc() = mt->band->Nc(T);

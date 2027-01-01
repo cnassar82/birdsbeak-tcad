@@ -79,10 +79,10 @@ trap type=interface shape=tail charge=acceptor density=1e13 width=0.05
 | `charge=` | `acceptor` | `acceptor`: negative when occupied. `donor`: positive when empty. |
 | `density=` | required | In cm⁻² at interfaces, cm⁻³ in the bulk. With `shape=tail`: at the band edge, per eV. |
 | `energy=` | `0` | Level in eV from midgap, positive towards the conduction band ($-0.56$ to $0.56$). |
-| `sigma=` | `1e-15` | Capture cross section in cm²; `sigman=` and `sigmap=` set electrons and holes apart. It decides how fast the traps follow. |
+| `sigma=` | `1e-15` | Capture cross section in cm²; `sigman=` and `sigmap=` set electrons and holes apart (not both 0). It decides how fast the traps follow, and belongs to a thermal velocity of 1e7 cm/s at 300 K. |
 | `shape=`, `width=` | `level`, `0.05` | `tail`: density falling as $\exp(-\Delta E/\text{width})$ from the conduction band (acceptors) or valence band (donors). One of each with `dit=` makes a U. |
 
-The traps work in DC, AC and transient tests. They do not feed `tat=`, which has midgap traps of its own.
+The traps work in DC, AC and transient tests. They do not feed `tat=`, which has midgap traps of its own, and they do not scatter carriers: `nint=` is fitted with them present.
 
 ### Leakage models
 
@@ -203,9 +203,9 @@ test transfer vds=0.05 vds.high=3.3 vgs.stop=3.3 criterion=2.5e-7 body=body vbs=
 
 Rather than refitting silicon's intrinsic roughness constants per process, `IALM` isolates process-to-process oxide quality in a single parameter: `NINT` (`nint=` on the `physics` card). Calibrated values across shipped processes span `2e10` cm⁻² (clean thermal gate oxides such as UCB CMOS150 and `decks/rit_pmos150`), `3e11` cm⁻² (`decks/ucbcmos161`), and `6e11` cm⁻² (`decks/rit_subcmos2014`). The built-in default, `2e11` cm⁻², is a sensible starting point when no mobility measurements are available.
 
-Interface traps created by `test bti` and `test hci` also scatter the carriers near them: `IALM` adds `AGED.N` or `AGED.P` (both `0.04`) times the local trap density to `NINT`. The value for electrons is fitted to one published transistor; the value for holes is unchecked. In the other mobility models, new traps only add charge.
+The damage of `test bti` and `test hci` also scatters the carriers near it: `IALM` adds `AGED.N` or `AGED.P` (both `0.04`) times the local density of new interface traps to `NINT`. Fixed charge counts as the traps that hold as much charge (2.3 traps per charge). The value for electrons is fitted to one published transistor; the value for holes is unchecked. In the other mobility models, damage only adds charge.
 
-For carriers in an accumulation layer (majority carriers in silicon of their own doping type, such as holes in a p-type thin-film body), `Si_mob_IALM.cc` defaults to weighting interface Coulomb scattering by `ACC.COUL = 0.25` and turning off surface roughness (`ACC.SR = 0.0`). Those defaults originated on the silicon-on-glass PFET when its device mesh was still too coarse for the channel. On the structured 1 nm device mesh, `decks/rit_siog_tft/genius/pfet.inp` overrides both weights back to `1`; do the same for other accumulation-mode transistors:
+For carriers in an accumulation layer (majority carriers in silicon of their own doping type, such as holes in a p-type thin-film body), `Si_mob_IALM.cc` defaults to weighting the scattering of `NINT` by `ACC.COUL = 0.25` (not that of ageing damage) and turning off surface roughness (`ACC.SR = 0.0`). Those defaults originated on the silicon-on-glass PFET when its device mesh was still too coarse for the channel. On the structured 1 nm device mesh, `decks/rit_siog_tft/genius/pfet.inp` overrides both weights back to `1`; do the same for other accumulation-mode transistors:
 
 ```
 PMI Region=region_0 Type=Mobility Model=IALM real<ACC.COUL>=1 real<ACC.SR>=1
@@ -273,9 +273,9 @@ Each `test` card launches one self-contained Genius run and writes a `<prefix>.m
 | `test see` | Particle strike (single event) with the contact held at a bias | **`bias`**, **`let`** (MeV·cm²/mg), `vgs`, `x`, `y`, `z`, `angle` (from the vertical), `radius` (`0.05` µm), `t.char` (`2e-12` s), `t.peak`, `t.stop` (`1e-9`), `dt.max`, `ramp` (`0.1`) |
 | `test optical` | Light from above: steady photocurrent, then a light pulse. 2D only | **`bias`**, `wavelength` (`0.633` µm, 0.2–1.2), `intensity` (`1` W/cm²), `t.on` (`1e-9` s), `t.edge`, `t.stop`, `dt.max`, `ramp` (`0.1`) |
 | `test hysteresis` | Gate up and down at each rate; window between the two thresholds. 2D only | **`vds`**, **`vgs.stop`**, **`rates`** (V/s, comma-separated), `vgs.start` (`0`), `vgs.step` (`0.02`), `criterion` (`1e-7`), `temps` |
-| `test bti` | Transfer curve before and after negative gate stress, up to 10 years. 2D only | **`vds`**, **`vgs.stop`**, **`vgs.stress`** (negative), `times` (`1,100,1e4,1e6` s), `limit` (`0.05` V), `criterion`, `nf` (`1.35e11`), `nit` (`2.2e12`), `temps` |
-| `test hci` | Hot-carrier stress at the drain: damage, and life at the supply over life at the stress. 2D only | **`vds`**, **`vds.high`** (supply), **`vgs.stop`**, **`vds.stress`**, **`vgs.stress`**, `measured` (%), `measured.time` (s), `limit` (`10` %), `times`, `rate` (`7.6e12`), `power` (`0.22`) |
-| `test tddb` | Life of the gate oxide at a list of gate voltages. 2D only | **`vgs.stress`**, `width` (`1` µm), `area` (cm², default: this transistor), `weibull` (`2`), `ppm` (`100`), `temps` |
+| `test bti` | Transfer curve before and after negative gate stress, up to 10 years. 2D only | **`vds`**, **`vgs.stop`**, **`vgs.stress`** (negative), `times` (`1,100,1e4,1e6` s), `limit` (`0.05` V), `criterion`, `temps`; the law: `nf` (`1.35e11`), `nf.time` (`0.14`), `nf.ea` (`0.15` eV), `nit` (`2.2e12`), `nit.time` (`0.25`), `nit.ea` (`0.20` eV), `field.power` (`1.5`) |
+| `test hci` | Hot-carrier stress at the drain: damage, and life at the supply over life at the stress. 2D only | **`vds`**, **`vds.high`** (supply), **`vgs.stop`**, **`vds.stress`**, **`vgs.stress`**, `vgs.supply` (default `vgs.stress`, not above `vds.high`), `measured` (%), `measured.time` (s), `limit` (`10` %), `times`; the law: `rate` (`3.8e13`), `power` (`0.22`), `lambda` (`4.6e-7` cm, PMOS `2.8e-7`), `reach` (`9e-7` cm), `energy` (`3.7` eV), `max` (`1e13` cm⁻²) |
+| `test tddb` | Life of the gate oxide at a list of gate voltages. 2D only | **`vgs.stress`**, `width` (`1` µm), `area` (cm², default: this transistor), `weibull` (`2`), `ppm` (`100`), `temps`; the laws: `law.e` (`-9.356,1.7901,0.1225`), `law.1e` (`-11.299,247.2,0.0237`), `law.area` (`1e-3` cm²) |
 | `test custom` | Runs your own Genius `SOLVE` / `EXPORT` / `HOOK` cards that follow it (no automatic extraction) | **`prefix`** |
 
 Every test accepts `prefix=` (unique per device, defaults `transfer`, `output`, `bvdss`, `cv`, `ac`, `diode`, `gummel`, `icvce`, `transient`, `inverter`, `see`, `optical`, `hysteresis`, `bti`, `hci`, `tddb`) and terminal overrides matching your `CONTACT ID=` names:
@@ -317,9 +317,31 @@ Notes on `hysteresis`, `bti`, `hci` and `tddb`. Read [how far they can be truste
 
 - **Hysteresis** needs traps: `dit=` or `trap` cards. Start well below $V_T$, or some traps are full from the start. At very high rates the charging current of the gate makes a window of its own; the result then says so.
 - **Bias stress** is for PMOS transistors (negative gate stress). There is no recovery after the stress and no model for positive stress. For a process of your own, fit `nf` and `nit` to one measured shift.
-- **Hot carriers:** the loss of current is good to a factor of about 1.7 on the NMOS technology the law was fitted to, and was 2 to 5 times too large on a second one. For a life at the supply, give one measured loss of your transistor at the same stress voltages (`measured=`, `measured.time=`). The loss grows too slowly with the drain voltage, so `life_ratio` is too small (the real life is longer); below a supply of 3.7 V it is the other way round, because the law leaves out the ways in which carriers gain enough energy there. For a PMOS the test shows where the damage goes, but gives no life.
-- **A run that stops early** has the status `stopped_early`, and a note names the stress times without a complete curve. Values after 10 years are then left out.
+- **Hot carriers:** the loss of current is good to a factor of about 1.5 on the NMOS technology the law was fitted to, and was 2 to 3 times too large or too small on two others. For a life at the supply, give one measured loss of your transistor at the same stress voltages (`measured=`, `measured.time=`), and `vgs.supply=`, the worst gate voltage at the supply (about half of it). The loss grows too slowly with the drain voltage, so `life_ratio` is too small (the real life is longer); below a supply of 3.7 V it is the other way round, because the law leaves out the ways in which carriers gain enough energy there. For a PMOS the test shows where the damage goes, but gives no life.
+- **Gate stacks:** the field of the oxide is known only through a single insulator between gate and silicon, up to 200 nm thick. Through SiO2/HfO2, `bti` and `tddb` give no result (status `no_oxide_field`); `hci` works.
+- **A run that stops early** has the status `stopped_early`, and a note names the stress times, rates or voltages without a complete curve. Values after 10 years are then left out.
 - **Oxide life** is given by two laws, E and 1/E, which part at low field: take the lower one. Both are for oxides above about 5 nm. Set `area=` to the gate area of the whole chip and `weibull=` to the slope of your oxide.
+
+### Calibrating hot-carrier ageing
+
+Do these steps in this order; each one fixes what the next one needs.
+
+1. **Fresh transistor:** $V_T$, linear and saturation current, and the overlap of gate and drain extension. Traps under the gate cost far more current than traps in the extension, so the overlap matters more than any constant of the law.
+2. **Substrate current** against $V_{GS}$ at three or more drain voltages, with `impact=local`. Near the silicon surface, the published surface coefficients fitted two technologies better than the built-in ones. They go into the device file as cards, in place of `impact=local`:
+
+    ```
+    PMI Region=region_0 Type=Impact Model=Default real<N.IONIZA>=2.45e6 real<LAN300>=6.703e-7 real<CutLow>=0.02 real<CutEnd>=0.03
+    MODEL Region=region_0 II=Local II.Force=GradQf
+    ```
+
+    Adjust the extension (dose, depth, overlap) until both the level and the growth with the drain voltage fit. A growth that is too slow here makes the damage grow too slowly as well.
+3. **`power=`** from the slope of the loss against time on a double logarithmic scale.
+4. **`lambda=`** from the loss at several drain voltages. Shorter: it grows faster. Leave `energy=` alone, because only energy over path counts.
+5. **`reach=`** from the shift of $V_T$ for the same loss of current. Larger: more shift.
+6. **`rate=`** last: scale it until the loss at the reference stress fits. Repeat it after every change of `lambda=` or `reach=`.
+7. **Check** another gate length or gate voltage that you did not fit.
+
+With one measured loss only, skip steps 3 to 6 and use `measured=` and `measured.time=`.
 
 ## Extracted Parameters
 
@@ -366,7 +388,7 @@ Each completed test writes `<prefix>.measurement.json` containing its curve refe
 | `bti` | `dVT_mV`, `dgm_pct`, `dIon_pct` | Shift of the threshold, and changes of the peak transconductance and of the current at `vgs.stop`, after 10 years. |
 | | `n_time`, `lifetime_s` | Power of the time, and the time to a shift of `limit`. Without `lifetime_s`, a note says why. |
 | `bti`, `hci` | `dNf_cm2`, `dNit_cm2` | Largest fixed charge and largest density of new interface traps after 10 years. |
-| `hci` | `life_ratio`, `lifetime_s` | Life at `vds.high` over life at `vds.stress`; the life at `vds.high` itself, only with `measured=`. NMOS only. |
+| `hci` | `life_ratio`, `lifetime_s` | Time to the same loss of saturation current at the supply (`vds.high`, `vgs.supply`) over that under stress; the life at the supply itself, only with `measured=`. NMOS only. |
 | | `x_damage_um`, `F_heat_MV_cm` | Place of the largest damage and the field that heats the carriers there. |
 | | `dIdlin_pct`, `dIdsat_pct`, `dIdsat_rev_pct` | Change of the linear current, of the saturation current, and of that with source and drain exchanged, after 10 years. |
 | `tddb` | `t63_E_s`, `t63_1E_s`, `t_ppm_E_s`, `t_ppm_1E_s` | Time until 63 % and until `ppm` of the oxides fail at the highest stress voltage, by the E and the 1/E law. |

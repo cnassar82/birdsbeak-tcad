@@ -180,6 +180,11 @@ TEST_FORMS = {
         _f("nf", "Fixed-charge prefactor", "Optional: your process (cm⁻² at 1 MV/cm and 1 s, without the temperature factor). Default 1.35e11, "
            "from published 2.2–2.7 nm oxides that differ by a factor of two.", ""),
         _f("nit", "Interface-trap prefactor", "Optional: the same, times nm of oxide. Default 2.2e12.", ""),
+        _f("nf_time", "Fixed charge: power of the time", "Optional. Default 0.14.", ""),
+        _f("nf_ea", "Fixed charge: activation energy (eV)", "Optional. Default 0.15. The prefactor belongs to it.", ""),
+        _f("nit_time", "Interface traps: power of the time", "Optional. Default 0.25.", ""),
+        _f("nit_ea", "Interface traps: activation energy (eV)", "Optional. Default 0.20. The prefactor belongs to it.", ""),
+        _f("field_power", "Power of the oxide field", "Optional, of both. Default 1.5.", ""),
         _f("ramp_step", "Ramp step (V)", "", "0.1"),
         _f("temperatures", "Temperatures (K)", "Optional. Stress and measurement at each, for example 350, 400.", ""),
     ],
@@ -189,6 +194,8 @@ TEST_FORMS = {
         _f("drain_bias", "Low VDS (V)", "VT and the linear current are measured here.", "0.05"),
         _f("drain_bias_high", "Supply VDS (V)", "The saturation current, forward and with source and drain exchanged; and how much longer the "
            "device lives here than at the stress.", "3.3"),
+        _f("gate_supply", "Gate voltage at the supply (V)", "Optional: the worst one there, usually about half of the supply. Default: the gate stress, "
+           "which then may not be above the supply.", ""),
         _f("start", "VGS start (V)", "", "0"),
         _f("stop", "VGS stop (V)", "", "3.3"),
         _f("sweep_step", "VGS step (V)", "", "0.05"),
@@ -197,8 +204,14 @@ TEST_FORMS = {
         _f("measured_time", "Stress time of that measurement (s)", "", ""),
         _f("limit", "Largest loss allowed (%)", "For the life; of the same current as the measured loss.", "10"),
         _f("criterion", "VT current criterion (A/µm)", "", "1e-7"),
-        _f("rate", "Damage prefactor", "Optional: your process. Default 7.6e12 (cm⁻²), from one 0.7 µm NMOS with lightly doped drains.", ""),
+        _f("rate", "Damage prefactor", "Optional: your process. Default 3.8e13 (cm⁻²), from one 0.7 µm NMOS with lightly doped drains.", ""),
         _f("power", "Power of the time", "Optional. Default 0.22, the same transistor; 0.5 to 0.7 is usual without lightly doped drains.", ""),
+        _f("free_path", "Mean free path (cm)", "Optional. Default 4.6e-7 for an NMOS, 2.8e-7 for a PMOS. Shorter: the loss grows faster with the drain "
+           "voltage. Fit the substrate current of your transistor first.", ""),
+        _f("reach", "Reach (cm)", "Optional. Default 9e-7: how far hot carriers get to the interface. Larger: more traps in the channel, and a "
+           "larger shift of VT for the same loss of current.", ""),
+        _f("energy", "Energy that breaks a bond (eV)", "Optional. Default 3.7. Only its ratio to the mean free path counts: fit one of them.", ""),
+        _f("most", "Largest trap density (cm⁻²)", "Optional. Default 1e13.", ""),
         _f("ramp_step", "Ramp step (V)", "", "0.1"),
     ],
     "tddb": [
@@ -207,6 +220,10 @@ TEST_FORMS = {
         _f("area", "Total gate area (cm²)", "Optional: that of a whole chip. Empty: this one transistor.", ""),
         _f("slope", "Weibull slope", "Spread of the lives. Smaller in thinner oxide; measure it on your process.", "2"),
         _f("share", "Failures allowed (ppm)", "", "100"),
+        _f("law_e", "E model a, H, γ", "Optional: your oxide. Median life ln t = a + (H − γ E)/kT, with t in s, E in MV/cm, H and γE in eV. "
+           "Default -9.356, 1.7901, 0.1225.", ""),
+        _f("law_1e", "1/E model a, G, δ", "Optional. ln t = a + G/E (1 + δ/k (1/T − 1/300 K)), G in MV/cm, δ in eV. Default -11.299, 247.2, 0.0237.", ""),
+        _f("law_area", "Gate area of these lives (cm²)", "Optional: of the samples the constants come from. Default 1e-3.", ""),
         _f("ramp_step", "Ramp step (V)", "", "0.2"),
         _f("temperatures", "Temperatures (K)", "Optional. The life at each.", ""),
     ],
@@ -246,7 +263,7 @@ TERMINALS = {"transfer": ("drain", "gate", "source", "body"), "output": ("drain"
              "gummel": ("emitter", "base", "collector"), "icvce": ("emitter", "base", "collector"),
              "custom": ()}
 VOLTAGES = {"gate_bias", "drain_bias", "drain_bias_high", "start", "stop", "levels", "body_biases", "collector_bias", "bias_voltage",
-            "v_low", "v_high", "bias", "vdd", "drain_stress"}
+            "v_low", "v_high", "bias", "vdd", "drain_stress", "gate_supply"}
 KINDS_FOR = {
     "mos": ("transfer", "output", "bvdss", "cv", "ac", "transient", "inverter", "see", "optical", "diode", "hysteresis", "bti", "hci", "tddb",
             "custom"),
@@ -442,7 +459,9 @@ TRAP_FORM = [
        "from the valence band); one of each and the uniform interface traps of Physics make a U.", "level", ["level", "tail"]),
     _f("energy", "Level (eV from midgap)", "Positive towards the conduction band.", "0"),
     _f("width", "Decay of the tail (eV)", "", "0.05"),
-    _f("sigma", "Capture cross section (cm²)", "Sets how fast the traps follow.", "1e-15"),
+    _f("sigma", "Capture cross section (cm²)", "Sets how fast the traps follow. It belongs to a thermal velocity of 1e7 cm/s at 300 K.", "1e-15"),
+    _f("sigman", "… for electrons (cm²)", "Optional: in place of the one above. 0: the trap takes no electrons from the conduction band.", ""),
+    _f("sigmap", "… for holes (cm²)", "Optional: in place of the one above. Not both 0.", ""),
 ]
 
 

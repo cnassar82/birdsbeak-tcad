@@ -1047,8 +1047,8 @@ void SemiconductorSimulationRegion::EBM3_Function(PetscScalar * x, Vec f, Insert
 
       if(get_advanced_model()->enable_Tl())
       {
-        PetscScalar EcEi = 0.5*Eg - kb*T*log(node_data->Nc()/node_data->Nv());
-        PetscScalar EiEv = 0.5*Eg + kb*T*log(node_data->Nc()/node_data->Nv());
+        PetscScalar EcEi = 0.5*Eg + 0.5*kb*T*log(node_data->Nc()/node_data->Nv());
+        PetscScalar EiEv = 0.5*Eg - 0.5*kb*T*log(node_data->Nc()/node_data->Nv());
         H = mt->trap->TrapHeat(true,p,n,ni,Tp,Tn,T,EcEi,EiEv);
         iy.push_back(fvm_node->global_offset()+node_Tl_offset);
         y.push_back( H*fvm_node->volume() );

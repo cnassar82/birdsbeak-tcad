@@ -8,6 +8,7 @@
 #include <fstream>
 #include <iomanip>
 #include <map>
+#include <set>
 
 #include "aging.h"
 #include "mesh_base.h"
@@ -36,15 +37,41 @@ static const unsigned int LEVELS = 12;
 static const double GAP = 1.12;
 
 
+/// share of the new traps that is charged while a channel or an accumulation layer conducts: the Fermi level at the surface is then
+/// 0.43 to 0.56 eV from midgap, and the traps in between, 0.38 to 0.5 of all, hold a charge
+static const double CHARGED = 0.44;
+
+
 /**
  * Lucky electrons (Tam, Ko, Hu 1984), from wherever they get hot: an element of the semiconductor with the current density J
  * and the force F on the quasi-Fermi level of its carriers sends J exp(-energy/(lambda F)) of them on their way, and
- * exp(-distance/reach) of these arrive at a point of the interface. The force is the one that impact ionization uses.
+ * exp(-distance/reach) of these arrive at a point of the interface. The force is the one that impact ionization uses. Electrons
+ * and holes each have their own current, force and mean free path, and both count.
  *
  * Not the force along the interface: with the gate well below the drain the current leaves the surface before the carriers
  * are hot, and that force hardly grows with the drain voltage any more.
  */
 struct HotSource { double x, y, F, K; };       // cm, cm, V/cm, A
+
+
+/// J exp(-energy/(lambda F)) of one carrier in an element, false: none. Without carriers at a node it has no quasi-Fermi level
+static bool hot_source(const Elem * elem, const HotCarriers & hot, const bool holes, const double J, double row[4])
+{
+  std::vector<PetscScalar> Q;
+  for(unsigned int n=0; n<elem->n_nodes(); ++n)
+  {
+    const FVM_NodeData * d = elem->get_fvm_node(n)->node_data();
+    if( !((holes ? d->p() : d->n()) > 0) ) return false;
+    Q.push_back((holes ? d->qFp() : d->qFn())/e);
+  }
+  const double F = elem->gradient(Q).size()/(V/cm);
+  if( !(F > 0) || !std::isfinite(F) ) return false;
+  const double K = J*elem->volume()/A*std::exp(-hot.energy/((holes ? hot.lambda_p : hot.lambda_n)*F));
+  if( !(K > 0) || !std::isfinite(K) ) return false;
+  const Point c = elem->centroid();
+  row[0] = c(0)/cm; row[1] = c(1)/cm; row[2] = F; row[3] = K;
+  return true;
+}
 
 
 /// the hot carriers of a semiconductor region from all processors; flat devices only
@@ -58,20 +85,9 @@ static std::vector<HotSource> hot_sources(const SimulationSystem & system, const
     const Elem * elem = semi->get_region_elem(i);
     if( !elem->on_processor() ) continue;
     const FVM_CellData * cell = semi->get_region_elem_data(i);
-    const double Jn = cell->Jn().size(), Jp = cell->Jp().size();
-    const bool holes = Jp > Jn;
-    std::vector<PetscScalar> Q;
-    for(unsigned int n=0; n<elem->n_nodes(); ++n)
-    {
-      const FVM_NodeData * d = elem->get_fvm_node(n)->node_data();
-      Q.push_back((holes ? d->qFp() : d->qFn())/e);
-    }
-    const double F = elem->gradient(Q).size()/(V/cm);
-    if( F <= 0 ) continue;
-    const double K = std::max(Jn, Jp)*elem->volume()/A*std::exp(-hot.energy/(hot.lambda*F));
-    const Point c = elem->centroid();
-    const double row[] = {c(0)/cm, c(1)/cm, F, K};
-    if( K > 0 ) all.insert(all.end(), row, row + 4);
+    double row[4];
+    if( hot_source(elem, hot, false, cell->Jn().size(), row) ) all.insert(all.end(), row, row + 4);
+    if( hot_source(elem, hot, true,  cell->Jp().size(), row) ) all.insert(all.end(), row, row + 4);
   }
   Parallel::allgather(all);
   double largest = 0.0;
@@ -85,27 +101,49 @@ static std::vector<HotSource> hot_sources(const SimulationSystem & system, const
 }
 
 
-/// interfaces with a gate on the other side of the insulator
-static std::vector<Interface *> gated_interfaces(SimulationSystem & system)
+/**
+ * the interfaces that age: all those of a semiconductor that has a gate, for hot carriers also arrive below spacers of another
+ * material. Without any gate (an insulator of two layers hides it) those of every semiconductor but polysilicon.
+ * \p gate: false without a gate
+ */
+static std::vector<Interface *> aging_interfaces(SimulationSystem & system, bool & gate)
 {
-  std::vector<Interface *> found;
+  std::vector<Interface *> all, found;
+  std::set<const SimulationRegion *> channel;
   for(unsigned int n=0; n<system.get_bcs()->n_bcs(); ++n)
   {
     Interface * bc = dynamic_cast<Interface *>(system.get_bcs()->get_bc(n));
-    if( bc && bc->has_gate() ) found.push_back(bc);
+    if( !bc ) continue;
+    all.push_back(bc);
+    if( bc->has_gate() ) channel.insert(bc->bc_regions().first);
   }
+  gate = !channel.empty();
+  for(size_t i=0; i<all.size(); ++i)
+    if( gate ? channel.count(all[i]->bc_regions().first) > 0 : all[i]->bc_regions().first->material() != "PolySi" ) found.push_back(all[i]);
   return found;
 }
 
 
-void Interface::aging_stress(const std::vector<HotSource> & sources, const double reach)
+double Interface::gate_distance() const
+{
+  double t = 1e30;
+  for(size_t k=0; k<_gate_target.size(); ++k) if( !_gate_target[k].covered ) t = std::min(t, _gate_target[k].t);
+  for(size_t k=0; k<_far_gate_target.size(); ++k) if( !_far_gate_target[k].covered ) t = std::min(t, _far_gate_target[k].t);
+  return t;
+}
+
+
+void Interface::aging_stress(const std::vector<HotSource> & sources, const double reach, const double farthest)
 {
   const SemiconductorSimulationRegion * semi = dynamic_cast<const SemiconductorSimulationRegion *>(bc_regions().first);
   std::map<const Node *, double> charge;       // without the damage
   for(size_t i=0; i<_aging.size(); ++i) charge[_aging[i].node] = _aging[i].charge;
 
   std::map<const Node *, const GateTarget *> target;
-  for(size_t k=0; k<_gate_target.size(); ++k) target[_gate_target[k].node] = &_gate_target[k];
+  for(size_t k=0; k<_gate_target.size(); ++k)
+    if( !_gate_target[k].covered ) target[_gate_target[k].node] = &_gate_target[k];
+  for(size_t k=0; k<_far_gate_target.size(); ++k)
+    if( !_far_gate_target[k].covered && _far_gate_target[k].t <= farthest ) target[_far_gate_target[k].node] = &_far_gate_target[k];
 
   _aging.clear();
   const AdvancedModel none;
@@ -171,15 +209,22 @@ void Interface::aging_damage(const AgingLaw & law)
 
     FVM_Node * node = get_region_fvm_node(a.node, semi);
     node->node_data()->interface_charge() = a.charge + e*a.Nf/(cm*cm);
-    semi->material()->mapping(a.node, node->node_data(), SolverSpecify::clock);
-    for(unsigned int k=0; k<LEVELS; ++k) trap->set_density(_aging_levels[k], a.Nit/LEVELS/(cm*cm));
+    FVM_NodeData * d = node->node_data();
+    semi->material()->mapping(a.node, d, SolverSpecify::clock);
+    const PetscScalar nie = semi->material()->band->nie(d->p(), d->n(), d->T());
+    for(unsigned int k=0; k<LEVELS; ++k)
+    {
+      trap->set_density(_aging_levels[k], a.Nit/LEVELS/(cm*cm));
+      trap->settle(_aging_levels[k], d->p(), d->n(), nie, d->T());
+    }
   }
   semi->advanced_model().Trap = true;
 }
 
 
-/// the new traps also scatter the carriers that pass them: every node of the semiconductor near the aged surface gets the
-/// density of the nearest point of it, and the mobility model decides how deep that reaches (IALM: 3 nm)
+/// the damage also scatters the carriers that pass it: every node of the semiconductor near the aged surface gets the density of
+/// the nearest point of it, and the mobility model decides how deep that reaches (IALM: 3 nm). Fixed charge counts as the traps
+/// that hold as much charge
 static void scattering(SimulationSystem & system, const std::vector<Interface *> & interfaces)
 {
   const double reach = 60*nm;
@@ -192,7 +237,7 @@ static void scattering(SimulationSystem & system, const std::vector<Interface *>
     for(size_t k=0; k<nodes.size(); ++k)
     {
       const Interface::AgingNode & a = nodes[k];
-      const double row[] = {(*a.node)(0), (*a.node)(1), (*a.node)(2), flat ? a.area : std::sqrt(a.area), a.Nit};
+      const double row[] = {(*a.node)(0), (*a.node)(1), (*a.node)(2), flat ? a.area : std::sqrt(a.area), a.Nit + a.Nf/CHARGED};
       rows.insert(rows.end(), row, row + 5);
     }
   }
@@ -269,18 +314,41 @@ static std::vector<double> report(const std::vector<Interface *> & interfaces, c
 
 bool aging_stress(SimulationSystem & system, const HotCarriers & hot, const std::string & file)
 {
-  const std::vector<Interface *> interfaces = gated_interfaces(system);
+  bool gate;
+  const std::vector<Interface *> interfaces = aging_interfaces(system, gate);
   if( interfaces.empty() )
   {
-    MESSAGE<<"ERROR: AGING: no gate within 30 nm of the semiconductor through a single insulator."<<std::endl; RECORD();
+    MESSAGE<<"ERROR: AGING: no interface between silicon and an insulator."<<std::endl; RECORD();
     return false;
   }
+  const bool flat = system.mesh().mesh_dimension() == 2;
+  if( !gate )
+  {
+    MESSAGE<<"Warning: AGING: no gate within "<<(flat ? 200 : 30)<<" nm of the semiconductor through a single insulator: the field of the "
+           <<"insulator is unknown, only hot carriers make damage."<<std::endl; RECORD();
+  }
+  unsigned int covered = 0;
+  for(size_t i=0; i<interfaces.size(); ++i) covered += interfaces[i]->covered_nodes();
+  if( gate && covered )
+  {
+    MESSAGE<<"Warning: AGING: the gate lies behind a second insulator: the field of the insulator next to the semiconductor is unknown there and "
+           <<"makes no damage."<<std::endl; RECORD();
+  }
+  if( !flat )
+  {
+    MESSAGE<<"Warning: AGING: hot carriers are calculated in two-dimensional devices only, here there are none."<<std::endl; RECORD();
+  }
+  // thin oxides: all within 30 nm; thick ones: not the surface beside the gate, whose nearest point is its edge
+  double nearest = 1e30;
+  for(size_t i=0; i<interfaces.size(); ++i) nearest = std::min(nearest, interfaces[i]->gate_distance());
+  Parallel::min(nearest);
+  const double farthest = std::max(30*nm, 1.5*nearest);
   std::map<const SimulationRegion *, std::vector<HotSource> > sources;
   for(size_t i=0; i<interfaces.size(); ++i)
   {
     const SimulationRegion * region = interfaces[i]->bc_regions().first;
     if( !sources.count(region) ) sources[region] = hot_sources(system, dynamic_cast<const SemiconductorSimulationRegion *>(region), hot);
-    interfaces[i]->aging_stress(sources[region], hot.reach);
+    interfaces[i]->aging_stress(sources[region], hot.reach, farthest);
   }
   const std::vector<double> m = report(interfaces, file);
   MESSAGE<<"Aging: stress kept. Largest oxide field "<<m[0]/1e6<<" MV/cm, largest hot-carrier current "<<m[1]<<" A/cm."<<std::endl; RECORD();
@@ -288,16 +356,39 @@ bool aging_stress(SimulationSystem & system, const HotCarriers & hot, const std:
 }
 
 
-bool aging_damage(SimulationSystem & system, const AgingLaw & law, const std::string & file)
+bool aging_damage(SimulationSystem & system, const AgingLaw & given, const std::string & file)
 {
-  const std::vector<Interface *> interfaces = gated_interfaces(system);
+  bool gate;
+  const std::vector<Interface *> interfaces = aging_interfaces(system, gate);
   unsigned int kept = 0;
-  for(size_t i=0; i<interfaces.size(); ++i) kept += interfaces[i]->aging_nodes().size();
+  double K = 0.0;
+  for(size_t i=0; i<interfaces.size(); ++i)
+  {
+    const std::vector<Interface::AgingNode> & nodes = interfaces[i]->aging_nodes();
+    kept += nodes.size();
+    for(size_t k=0; k<nodes.size(); ++k) K = std::max(K, nodes[k].K);
+  }
   Parallel::sum(kept);
+  Parallel::max(K);
   if( kept == 0 )
   {
     MESSAGE<<"ERROR: AGING Type=Damage needs AGING Type=Stress before."<<std::endl; RECORD();
     return false;
+  }
+  AgingLaw law = given;
+  if( (law.hot > 0 || law.hot_peak > 0) && system.mesh().mesh_dimension() != 2 )
+  {
+    MESSAGE<<"ERROR: AGING: HC.Rate and HC.Peak need a two-dimensional device: hot carriers are not calculated in this one."<<std::endl; RECORD();
+    return false;
+  }
+  if( law.hot_peak > 0 )
+  {
+    if( K <= 0 )
+    {
+      MESSAGE<<"ERROR: AGING: HC.Peak without hot carriers: no current flowed under this stress."<<std::endl; RECORD();
+      return false;
+    }
+    law.hot = law.hot_peak/std::pow(K, law.hot_power);
   }
   for(size_t i=0; i<interfaces.size(); ++i) interfaces[i]->aging_damage(law);
   scattering(system, interfaces);

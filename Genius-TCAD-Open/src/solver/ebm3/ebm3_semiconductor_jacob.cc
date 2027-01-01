@@ -926,8 +926,8 @@ void SemiconductorSimulationRegion::EBM3_Jacobian(PetscScalar * x, SparseMatrix<
 
       if(get_advanced_model()->enable_Tl())
       {
-        AutoDScalar EcEi = 0.5*Eg - kb*T*log(node_data->Nc()/node_data->Nv());
-        AutoDScalar EiEv = 0.5*Eg + kb*T*log(node_data->Nc()/node_data->Nv());
+        AutoDScalar EcEi = 0.5*Eg + 0.5*kb*T*log(node_data->Nc()/node_data->Nv());
+        AutoDScalar EiEv = 0.5*Eg - 0.5*kb*T*log(node_data->Nc()/node_data->Nv());
         H = mt->trap->TrapHeat(true,p,n,ni,Tp,Tn,T,EcEi,EiEv);
         jac->add_row(  index[node_Tl_offset],  n_node_var,  &index[0],  (H*fvm_node->volume()).getADValue() );
       }
@@ -1153,13 +1153,13 @@ void SemiconductorSimulationRegion::EBM3_Update_Solution(PetscScalar *lxx)
 
     if(get_advanced_model()->Fermi)
     {
-      node_data->qFn() = node_data->Ec() + inv_fermi_half(fabs(n/node_data->Nc()))*kb*T;
-      node_data->qFp() = node_data->Ev() - inv_fermi_half(fabs(p/node_data->Nv()))*kb*T;
+      node_data->qFn() = node_data->Ec() + inv_fermi_half(std::max(fabs(n/node_data->Nc()), 1e-300))*kb*T;
+      node_data->qFp() = node_data->Ev() - inv_fermi_half(std::max(fabs(p/node_data->Nv()), 1e-300))*kb*T;
     }
     else
     {
-      node_data->qFn() = node_data->Ec() + log(fabs(n/node_data->Nc()))*kb*T;
-      node_data->qFp() = node_data->Ev() - log(fabs(p/node_data->Nv()))*kb*T;
+      node_data->qFn() = node_data->Ec() + log(std::max(fabs(n/node_data->Nc()), 1e-300))*kb*T;
+      node_data->qFp() = node_data->Ev() - log(std::max(fabs(p/node_data->Nv()), 1e-300))*kb*T;
     }
 
     node_data->Nc() = mt->band->Nc(T);

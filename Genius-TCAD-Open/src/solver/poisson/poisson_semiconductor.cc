@@ -383,8 +383,8 @@ void SemiconductorSimulationRegion::Poissin_Update_Solution(PetscScalar *lxx)
       node_data->Eqc() = node_data->Ec();
       node_data->Eqv() = node_data->Ev();
 
-      node_data->qFn() = node_data->Ec() + log(fabs(n/node_data->Nc()))*kb*T;
-      node_data->qFp() = node_data->Ev() - log(fabs(p/node_data->Nv()))*kb*T;
+      node_data->qFn() = node_data->Ec() + log(std::max(fabs(n/node_data->Nc()), 1e-300))*kb*T;
+      node_data->qFp() = node_data->Ev() - log(std::max(fabs(p/node_data->Nv()), 1e-300))*kb*T;
     }
   }
 

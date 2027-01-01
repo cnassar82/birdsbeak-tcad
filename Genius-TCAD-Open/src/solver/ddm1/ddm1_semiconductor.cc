@@ -1856,13 +1856,13 @@ void SemiconductorSimulationRegion::DDM1_Update_Solution(PetscScalar *lxx)
     const PetscScalar Ev_flux = node_data->Ev() + node_data->dEvStrain();
     if(get_advanced_model()->Fermi)
     {
-      node_data->qFn() = Ec_flux + inv_fermi_half(fabs(n/node_data->Nc()))*kb*T;
-      node_data->qFp() = Ev_flux - inv_fermi_half(fabs(p/node_data->Nv()))*kb*T;
+      node_data->qFn() = Ec_flux + inv_fermi_half(std::max(fabs(n/node_data->Nc()), 1e-300))*kb*T;
+      node_data->qFp() = Ev_flux - inv_fermi_half(std::max(fabs(p/node_data->Nv()), 1e-300))*kb*T;
     }
     else
     {
-      node_data->qFn() = Ec_flux + log(fabs(n/node_data->Nc()))*kb*T;
-      node_data->qFp() = Ev_flux - log(fabs(p/node_data->Nv()))*kb*T;
+      node_data->qFn() = Ec_flux + log(std::max(fabs(n/node_data->Nc()), 1e-300))*kb*T;
+      node_data->qFp() = Ev_flux - log(std::max(fabs(p/node_data->Nv()), 1e-300))*kb*T;
     }
 
     node_data->Recomb() = mt->band->Recomb(p, n, T);

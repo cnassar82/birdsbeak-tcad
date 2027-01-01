@@ -185,9 +185,14 @@ public:
     double Nf, Nit;              // damage, cm^-2
   };
 
-  bool has_gate() const { return _gate_target_total > 0; }
+  bool has_gate() const { return _gate_target_total + _far_gate_target_total > 0; }
+  /// nodes of all processors whose gate lies behind a second insulator, so that the field is unknown
+  unsigned int covered_nodes() const { return _covered_gate_total; }
+  /// distance of the nearest gate, of this processor's nodes; 1e30: none
+  double gate_distance() const;
   const std::vector<AgingNode> & aging_nodes() const { return _aging; }
-  void aging_stress(const std::vector<HotSource> & sources, const double reach);
+  /// \p farthest: nodes whose gate is farther away are not below the gate, their field is left at zero
+  void aging_stress(const std::vector<HotSource> & sources, const double reach, const double farthest);
   void aging_damage(const AgingLaw & law);
 
 private:
@@ -203,13 +208,18 @@ private:
     BoundaryCondition * bc;              // of the gate's surface
     std::vector<GatePoint> points;       // nodes of the surface element and their weights; electrode: node of a contact
     double t;                            // distance
+    unsigned int gate;                   // number of its region
+    bool covered;                        // the gate lies behind another insulator, and this is a path around its edge
   };
 
-  std::vector<GateTarget> _gate_target;
+  std::vector<GateTarget> _gate_target;            // near enough for a gate current
+  std::vector<GateTarget> _far_gate_target;        // others, for the field alone
   std::vector<AgingNode> _aging;
   std::vector<int> _aging_levels;        // of the traps in the semiconductor
   std::set<const SimulationRegion *> _gate_regions;
   unsigned int _gate_target_total;       // of all processors
+  unsigned int _far_gate_target_total;
+  unsigned int _covered_gate_total;      // nodes below gates that lie behind another insulator
   bool _gate_warned;
 
   /// the mechanisms that are switched on. @return false: none

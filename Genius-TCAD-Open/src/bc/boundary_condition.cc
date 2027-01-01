@@ -718,6 +718,8 @@ InsulatorSemiconductorInterfaceBC::InsulatorSemiconductorInterfaceBC(SimulationS
   flag("surface.recombination") = true;
   _current_flow = 0.0;
   _gate_target_total = 0;
+  _far_gate_target_total = 0;
+  _covered_gate_total = 0;
   _gate_warned = false;
 }
 

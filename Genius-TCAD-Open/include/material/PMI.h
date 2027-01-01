@@ -1402,6 +1402,12 @@ public:
    */
   virtual void set_density(const int spec, const PetscScalar &N) = 0;
 
+  /**
+   * puts the traps of the kind spec at the present node into the steady state of these carriers: a transient that follows
+   * starts from there
+   */
+  virtual void settle(const int spec, const PetscScalar &p, const PetscScalar &n, const PetscScalar &ni, const PetscScalar &Tl) = 0;
+
 protected:
 
   PetscScalar _time[3];

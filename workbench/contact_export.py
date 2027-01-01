@@ -103,6 +103,12 @@ class TrapCard:
         for sigma in (self.sigma, self.sigma_n, self.sigma_p):
             if sigma is not None and (not isfinite(sigma) or not 0 <= sigma <= 1e-10):
                 raise ValueError("trap sigma= is a capture cross section between 0 and 1e-10 cm^2.")
+        if not any(self.sigmas()):       # Genius would leave the trap out with no more than a warning
+            raise ValueError("trap sigma= is 0 for electrons and for holes: such a trap is never filled. Give one of them a cross section.")
+
+    def sigmas(self):
+        """(for electrons, for holes)"""
+        return tuple(self.sigma if value is None else value for value in (self.sigma_n, self.sigma_p))
 
     def levels(self):
         """[(energy, density)]: a level, or a tail as up to TRAP_LEVELS levels, each with its share at its mean energy."""
@@ -122,7 +128,7 @@ class TrapCard:
         where = ([f"string<Type>=Interface string<interface>={name}" for name in own_interfaces(region, interfaces)]
                  if self.type == "interface" else ["string<Type>=Bulk"])
         density = "IF.Density" if self.type == "interface" else "Bulk.Density"
-        electrons, holes = (self.sigma if value is None else value for value in (self.sigma_n, self.sigma_p))
+        electrons, holes = self.sigmas()
         return [f"PMI Region={region} Type=Trap {place} string<chargetype>={self.charge.capitalize()} double<energy>={energy:.4f} "
                 f"double<{density}>={value:.5g} double<sigman>={electrons:g} double<sigmap>={holes:g}"
                 for place in where for energy, value in self.levels()]

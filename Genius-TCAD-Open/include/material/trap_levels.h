@@ -79,22 +79,34 @@ private:
   static PetscScalar & _occupancy(Trap & t, const PetscScalar &) { return t.n_t; }
   static AutoDScalar & _occupancy(Trap & t, const AutoDScalar &) { return t.n_t_AD; }
 
-  /// the four rates of a trap, each to be multiplied by the electrons or the empty places in it
-  template <class S> struct Rates
-  {
-    S cn, en, cp, ep;            // capture and emission of electrons, of holes
-    Rates(const Spec & t, const S & p, const S & n, const S & ni, const S & Tl, const PetscScalar v0, const PetscScalar K, const PetscScalar kb)
-    {
-      const S v = v0*sqrt(Tl/300/K);
-      cn = t.sigma_n*v*n;
-      en = t.sigma_n*v/t.g_n*ni*exp(t.E_t/kb/Tl);
-      cp = t.sigma_p*v*p;
-      ep = t.sigma_p*v/t.g_p*ni*exp(-t.E_t/kb/Tl);
-    }
-  };
+  /// capture and emission of one kind of carrier, each to be multiplied by the electrons or the empty places in the trap
+  template <class S> struct Rates { S capture, emission; };
 
-  template <class S> Rates<S> _rates(const Trap & t, const S & p, const S & n, const S & ni, const S & Tl) const
-  { return Rates<S>(_specs[t.spec], p, n, ni, Tl, 1.0e7*cm/s, K, kb); }
+  /// the same 1e7 cm/s for electrons and holes of every material: the cross sections belong to this velocity
+  template <class S> S _velocity(const S & Tl) const { return 1.0e7*cm/s*sqrt(Tl/300/K); }
+
+  /// a density of an unfinished Newton step may be negative, and the sum of the rates then zero
+  template <class S> static S _positive(const S & x) { return x < 0.0 ? S(0.0) : x; }
+
+  template <class S> Rates<S> _electrons(const Trap & trap, const S & n, const S & ni, const S & Tl) const
+  {
+    const Spec & t = _specs[trap.spec];
+    const S v = _velocity(Tl);
+    Rates<S> r;
+    r.capture = t.sigma_n*v*_positive(n);
+    r.emission = t.sigma_n*v/t.g_n*ni*exp(t.E_t/kb/Tl);
+    return r;
+  }
+
+  template <class S> Rates<S> _holes(const Trap & trap, const S & p, const S & ni, const S & Tl) const
+  {
+    const Spec & t = _specs[trap.spec];
+    const S v = _velocity(Tl);
+    Rates<S> r;
+    r.capture = t.sigma_p*v*_positive(p);
+    r.emission = t.sigma_p*v/t.g_p*ni*exp(-t.E_t/kb/Tl);
+    return r;
+  }
 
   template <class S> void _calculate(const bool bulk, const S & p, const S & n, const S & ni, const S & Tl)
   {
@@ -102,8 +114,9 @@ private:
     if( !traps ) return;
     for(Traps::iterator t=traps->begin(); t!=traps->end(); ++t)
     {
-      const Rates<S> r = _rates(*t, p, n, ni, Tl);
-      _occupancy(*t, n) = (t->N*(r.cn + r.ep) - _time[1]*t->last[0] - _time[2]*t->last[1])/(r.cn + r.en + r.cp + r.ep + _time[0]);
+      const Rates<S> rn = _electrons(*t, n, ni, Tl), rp = _holes(*t, p, ni, Tl);
+      _occupancy(*t, n) = (t->N*(rn.capture + rp.emission) - _time[1]*t->last[0] - _time[2]*t->last[1])
+                          /(rn.capture + rn.emission + rp.capture + rp.emission + _time[0]);
     }
   }
 
@@ -126,8 +139,8 @@ private:
     if( Traps * traps = _here(bulk) )
       for(Traps::iterator t=traps->begin(); t!=traps->end(); ++t)
       {
-        const Rates<S> r = _rates(*t, n, n, ni, Tl);
-        R += r.cn*(t->N - _occupancy(*t, n)) - r.en*_occupancy(*t, n);
+        const Rates<S> r = _electrons(*t, n, ni, Tl);
+        R += r.capture*(t->N - _occupancy(*t, n)) - r.emission*_occupancy(*t, n);
       }
     return R;
   }
@@ -138,13 +151,14 @@ private:
     if( Traps * traps = _here(bulk) )
       for(Traps::iterator t=traps->begin(); t!=traps->end(); ++t)
       {
-        const Rates<S> r = _rates(*t, p, p, ni, Tl);
-        R += r.cp*_occupancy(*t, p) - r.ep*(t->N - _occupancy(*t, p));
+        const Rates<S> r = _holes(*t, p, ni, Tl);
+        R += r.capture*_occupancy(*t, p) - r.emission*(t->N - _occupancy(*t, p));
       }
     return R;
   }
 
-  /// a captured electron gives the lattice its energy above the trap level, a captured hole its energy below
+  /// a captured electron gives the lattice its energy above the trap level, a captured hole its energy below. E_t counts from the
+  /// intrinsic level: E_c - E_i = E_g/2 + kT/2 ln(Nc/Nv), E_i - E_v = E_g/2 - kT/2 ln(Nc/Nv)
   template <class S> S _heat(const bool bulk, const S & p, const S & n, const S & ni, const S & Tp, const S & Tn, const S & Tl,
                              const S & EcEi, const S & EiEv)
   {
@@ -152,11 +166,11 @@ private:
     if( Traps * traps = _here(bulk) )
       for(Traps::iterator t=traps->begin(); t!=traps->end(); ++t)
       {
-        const Rates<S> r = _rates(*t, p, n, ni, Tl);
+        const Rates<S> rn = _electrons(*t, n, ni, Tl), rp = _holes(*t, p, ni, Tl);
         const PetscScalar E_t = _specs[t->spec].E_t;
         const S & n_t = _occupancy(*t, n);
-        H += (r.cn*(t->N - n_t) - r.en*n_t)*(1.5*kb*Tn + EcEi - E_t);
-        H += (r.cp*n_t - r.ep*(t->N - n_t))*(1.5*kb*Tp + EiEv + E_t);
+        H += (rn.capture*(t->N - n_t) - rn.emission*n_t)*(1.5*kb*Tn + EcEi - E_t);
+        H += (rp.capture*n_t - rp.emission*(t->N - n_t))*(1.5*kb*Tp + EiEv + E_t);
       }
     return H;
   }
@@ -225,8 +239,8 @@ public:
     if( Traps * traps = _here(bulk) )
       for(Traps::iterator t=traps->begin(); t!=traps->end(); ++t)
       {
-        const Rates<PetscScalar> r = _rates(*t, p, n, ni, Tl);
-        const PetscScalar An = r.cn + r.en, Ap = r.cp + r.ep;
+        const Rates<PetscScalar> rn = _electrons(*t, n, ni, Tl), rp = _holes(*t, p, ni, Tl);
+        const PetscScalar An = rn.capture + rn.emission, Ap = rp.capture + rp.emission;
         const std::complex<PetscScalar> lag = -std::complex<PetscScalar>(0, omega)/std::complex<PetscScalar>(An + Ap, omega);
         for(unsigned int i=0; i<n_dir; ++i)
         {
@@ -282,6 +296,19 @@ public:
           return;
         }
     _add(spec, N);
+  }
+
+  void settle(const int spec, const PetscScalar &p, const PetscScalar &n, const PetscScalar &ni, const PetscScalar &Tl)
+  {
+    if( Traps * traps = _here(_specs[spec].type == Bulk) )
+      for(Traps::iterator t=traps->begin(); t!=traps->end(); ++t)
+        if( t->spec == spec )
+        {
+          const Rates<PetscScalar> rn = _electrons(*t, n, ni, Tl), rp = _holes(*t, p, ni, Tl);
+          t->n_t = t->N*(rn.capture + rp.emission)/(rn.capture + rn.emission + rp.capture + rp.emission);
+          t->n_t_AD = t->n_t;
+          t->last[0] = t->last[1] = t->last[2] = t->n_t;
+        }
   }
 
   /// creates the bulk traps of the present node

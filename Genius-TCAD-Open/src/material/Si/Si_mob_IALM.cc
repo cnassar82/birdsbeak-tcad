@@ -466,12 +466,10 @@ private:
     dinv_dp = 0.0; dinv_dn = 0.0;
     const PetscScalar nint = ElecScatterCharge();
     if(nint <= 0.0) return 0.0;
-    const PetscScalar w = (ReadDopingNd() > ReadDopingNa()) ? ACC_COUL : 1.0;
-    if(w <= 0.0) return 0.0;
     const PetscScalar f = SurfaceDecay(LCOUL);
     if(f <= 0.0) return 0.0;
     const PetscScalar c = std::fabs(n) + std::fabs(p) + N1;
-    const PetscScalar num = w * f * (nint / D1N_COUL) * t_gammac;
+    const PetscScalar num = f * (nint / D1N_COUL) * t_gammac;
     PetscScalar scr, dscr_dc;
     if(ALPHAC == 1.0)
     {
@@ -498,12 +496,10 @@ private:
     dinv_dp = 0.0; dinv_dn = 0.0;
     const PetscScalar nint = HoleScatterCharge();
     if(nint <= 0.0) return 0.0;
-    const PetscScalar w = (ReadDopingNa() > ReadDopingNd()) ? ACC_COUL : 1.0;
-    if(w <= 0.0) return 0.0;
     const PetscScalar f = SurfaceDecay(LCOUL);
     if(f <= 0.0) return 0.0;
     const PetscScalar c = std::fabs(n) + std::fabs(p) + N1;
-    const PetscScalar num = w * f * (nint / D1P_COUL) * t_gammac;
+    const PetscScalar num = f * (nint / D1P_COUL) * t_gammac;
     PetscScalar scr, dscr_dc;
     if(ALPHAC == 1.0)
     {
@@ -617,7 +613,8 @@ private:
     NINT_P     = 0.0*std::pow(cm,-2);
     // Interface traps that ageing created (AGING card), as a share of the traps of the whole gap. Electrons: from the change
     // of 1/mu per trap in a uniformly stressed NMOS, Matsuoka et al., J. Appl. Phys. 78, 3252 (1995), stress from the gate;
-    // stress from the channel gives 0.01. Holes: no data, the same share.
+    // stress from the channel gives 0.01. Holes: no data, the same share. Fixed charge from ageing counts as the traps that hold
+    // as much charge. ACC.COUL does not weigh them: it is a correction of NINT alone.
     AGED_N     = 0.04;
     AGED_P     = 0.04;
     D1N_COUL   = 2.0e14/(V*s);
@@ -703,8 +700,16 @@ private:
   }
 
   // the charge at the nearest point of the surface that scatters: that of the process, and what ageing added (AGING card)
-  PetscScalar ElecScatterCharge() const { return (NINT_N > 0.0 ? NINT_N : NINT) + AGED_N*ReadAgedTraps(); }
-  PetscScalar HoleScatterCharge() const { return (NINT_P > 0.0 ? NINT_P : NINT) + AGED_P*ReadAgedTraps(); }
+  PetscScalar ElecScatterCharge() const
+  {
+    const PetscScalar w = (ReadDopingNd() > ReadDopingNa()) ? ACC_COUL : 1.0;
+    return w*(NINT_N > 0.0 ? NINT_N : NINT) + AGED_N*ReadAgedTraps();
+  }
+  PetscScalar HoleScatterCharge() const
+  {
+    const PetscScalar w = (ReadDopingNa() > ReadDopingNd()) ? ACC_COUL : 1.0;
+    return w*(NINT_P > 0.0 ? NINT_P : NINT) + AGED_P*ReadAgedTraps();
+  }
 
   PetscScalar SurfaceDecay(PetscScalar l_decay) const
   {
@@ -866,50 +871,42 @@ private:
   {
     PetscScalar nint = ElecScatterCharge();
     if(nint <= 0.0) return 0.0;
-    PetscScalar w = (ReadDopingNd() > ReadDopingNa()) ? ACC_COUL : 1.0;
-    if(w <= 0.0) return 0.0;
     PetscScalar f = SurfaceDecay(LCOUL);
     if(f <= 0.0) return 0.0;
     PetscScalar c = fabs(n) + fabs(p) + N1;
     PetscScalar scr = 1.0 + std::pow(c/CSCRN_COUL, ALPHAC);
-    return w * f * (nint / D1N_COUL) * std::pow(Tl/T300, -GAMMAC) / scr;
+    return f * (nint / D1N_COUL) * std::pow(Tl/T300, -GAMMAC) / scr;
   }
   AutoDScalar ElecInvMobCoulomb(const AutoDScalar &p,const AutoDScalar &n,const AutoDScalar &Tl) const
   {
     PetscScalar nint = ElecScatterCharge();
     if(nint <= 0.0) return AutoDScalar(0.0);
-    PetscScalar w = (ReadDopingNd() > ReadDopingNa()) ? ACC_COUL : 1.0;
-    if(w <= 0.0) return AutoDScalar(0.0);
     PetscScalar f = SurfaceDecay(LCOUL);
     if(f <= 0.0) return AutoDScalar(0.0);
     AutoDScalar c = fabs(n) + fabs(p) + N1;
     AutoDScalar scr = 1.0 + adtl::pow(c/CSCRN_COUL, ALPHAC);
-    return w * f * (nint / D1N_COUL) * adtl::pow(Tl/T300, -GAMMAC) / scr;
+    return f * (nint / D1N_COUL) * adtl::pow(Tl/T300, -GAMMAC) / scr;
   }
 
   PetscScalar HoleInvMobCoulomb(const PetscScalar &p,const PetscScalar &n,const PetscScalar &Tl) const
   {
     PetscScalar nint = HoleScatterCharge();
     if(nint <= 0.0) return 0.0;
-    PetscScalar w = (ReadDopingNa() > ReadDopingNd()) ? ACC_COUL : 1.0;
-    if(w <= 0.0) return 0.0;
     PetscScalar f = SurfaceDecay(LCOUL);
     if(f <= 0.0) return 0.0;
     PetscScalar c = fabs(n) + fabs(p) + N1;
     PetscScalar scr = 1.0 + std::pow(c/CSCRP_COUL, ALPHAC);
-    return w * f * (nint / D1P_COUL) * std::pow(Tl/T300, -GAMMAC) / scr;
+    return f * (nint / D1P_COUL) * std::pow(Tl/T300, -GAMMAC) / scr;
   }
   AutoDScalar HoleInvMobCoulomb(const AutoDScalar &p,const AutoDScalar &n,const AutoDScalar &Tl) const
   {
     PetscScalar nint = HoleScatterCharge();
     if(nint <= 0.0) return AutoDScalar(0.0);
-    PetscScalar w = (ReadDopingNa() > ReadDopingNd()) ? ACC_COUL : 1.0;
-    if(w <= 0.0) return AutoDScalar(0.0);
     PetscScalar f = SurfaceDecay(LCOUL);
     if(f <= 0.0) return AutoDScalar(0.0);
     AutoDScalar c = fabs(n) + fabs(p) + N1;
     AutoDScalar scr = 1.0 + adtl::pow(c/CSCRP_COUL, ALPHAC);
-    return w * f * (nint / D1P_COUL) * adtl::pow(Tl/T300, -GAMMAC) / scr;
+    return f * (nint / D1P_COUL) * adtl::pow(Tl/T300, -GAMMAC) / scr;
   }
 
 public:

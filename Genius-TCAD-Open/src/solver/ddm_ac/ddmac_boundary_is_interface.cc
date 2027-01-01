@@ -171,9 +171,9 @@ void InsulatorSemiconductorInterfaceBC::DDMAC_Fill_Matrix_Vector( Mat A, Vec b, 
 
             if(sregion->get_advanced_model()->enable_Tl())
             {
-              AutoDScalar EcEi = 0.5*Eg - kb*T*log(node_data->Nc()/node_data->Nv());
-              AutoDScalar EiEv = 0.5*Eg + kb*T*log(node_data->Nc()/node_data->Nv());
-              AutoDScalar H = sregion->material()->trap->TrapHeat(true,p,n,ni,Tp,Tn,T,EcEi,EiEv);
+              AutoDScalar EcEi = 0.5*Eg + 0.5*kb*T*log(node_data->Nc()/node_data->Nv());
+              AutoDScalar EiEv = 0.5*Eg - 0.5*kb*T*log(node_data->Nc()/node_data->Nv());
+              AutoDScalar H = sregion->material()->trap->TrapHeat(false,p,n,ni,Tp,Tn,T,EcEi,EiEv);
               MatSetValues(A, 1, &index_re[node_Tl_offset], n_node_var, &index_re[0], (H*boundary_area).getADValue(),   ADD_VALUES);
               MatSetValues(A, 1, &index_im[node_Tl_offset], n_node_var, &index_im[0], (H*boundary_area).getADValue(),   ADD_VALUES);
             }

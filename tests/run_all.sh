@@ -5,7 +5,7 @@
 #
 # Runs the fast verification suite. --part runs only the named parts, which do not depend on each
 # other (CI runs them side by side): gui, suprem, mesh, process3d, fab, genius, decks.
-#   1. Wafer Fab unit tests (C-V, device models, per-device Genius files, measurement recipes, project reports, run guard, run status, transfer metrics)
+#   1. Wafer Fab unit tests (C-V, mask decks, dopant export, web viewer, device models, per-device Genius files, measurement recipes, project reports, run guard, run status, transfer metrics)
 #   2. SUPREM-IV fast physics & mesh regression tests (diffuse ramps, max.points, run to line / restart)
 #   3. Mask-deck rendering check for every device of the supported example flows (decks/examples.json)
 #   4. Reference JSON schema validation
@@ -63,11 +63,19 @@ for t in \
     suprem4/tests/test_transfer_metrics.py \
     suprem4/tests/test_suite_name.py \
     suprem4/tests/test_gds_edit.py \
+    suprem4/tests/test_maskdeck.py \
+    suprem4/tests/test_genius_dopant_export.py \
     suprem4/tests/test_fab.py
 do
     echo "  run  $t"
     "$PY" "$ROOT/$t"
 done
+if "$PY" -c 'import pytest' 2>/dev/null; then
+    echo "  run  suprem4/tests/test_viewer_web.py"
+    "$PY" -m pytest -q -p no:cacheprovider "$ROOT/suprem4/tests/test_viewer_web.py"
+else
+    echo "  skip suprem4/tests/test_viewer_web.py (pytest is not installed)"
+fi
 fi
 
 # TCAD_SUPREM4 may be a launcher (bin/suprem4) or a raw build executable (build/<dir>/src/suprem4):
