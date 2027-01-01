@@ -123,7 +123,12 @@ def compare(folder, name, deck, bias, env=None, ranks=1, tight=False, rows=None,
         v = bias[contact]
         cards += [sweep(contact, v - H, v + H, H, "dc_" + contact), sweep(contact, v, v, 1, "back_" + contact)]
     cards += [ac(contact, "ac_" + contact) for contact in driven]
-    work = genius(folder, name, "\n".join(cards).replace(DDML1, method) + "\nEND\n", env, ranks)
+    text = "\n".join(cards)
+    if method != DDML1:
+        # every DC solve, also those of the deck itself, whose card can differ from DDML1: the slopes must belong to the same equations
+        text = re.sub(r"(?m)^METHOD\s+Type=DDML1\b.*$", method, text)
+        assert "Type=DDML1" not in text, name
+    work = genius(folder, name, text + "\nEND\n", env, ranks)
     contacts = list(bias)
     f, Y = admittance(work, contacts, driven)
     assert np.allclose(f, FREQUENCIES), f
@@ -176,6 +181,10 @@ PLAIN = {
     "impact ionization, van Dort": (plain_transistor(model("II=Local II.Force=GradQf")), dict(ON, NDrain=3.5), dict(env=VAN_DORT)),
     "lattice temperature": (plain_transistor(model("EB.Level=Tl")), ON,
                             dict(method=DDML1.replace("DDML1", "EBML3"))),
+    "traps, recombination at the surface, all temperatures":
+        (plain_transistor(INTERFACE_TRAP + "\n" + mos.TRAP_PMI + model("Trap=true EB.Level=ALL")
+                          + "\nPMI Region=NSilicon Type=Band Model=Default real<STAUN>=1e5 real<STAUP>=1e5", doping=mos.TRAP_DOPING), ON,
+         dict(method=DDML1.replace("DDML1", "EBML3"), step=0.1)),
     "10 kohm um at source and drain":
         (re.sub(r"(?m)^(CONTACT .*)$", r"\1 Res=1e4 Cap=0 Ind=0", plain_transistor()), ON, {}),
     "TAT, off state": (plain_transistor(model("TAT=hurkx"), doping=HEAVY), OFF, dict(tight=True, rows=["NSubstrate"])),

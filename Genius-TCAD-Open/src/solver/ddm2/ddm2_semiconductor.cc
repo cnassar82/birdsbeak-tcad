@@ -664,8 +664,8 @@ void SemiconductorSimulationRegion::DDM2_Function(PetscScalar * x, Vec f, Insert
         y.push_back(-TrapHole);
       }
 
-      PetscScalar EcEi = 0.5*node_data->Eg() + 0.5*kb*T*log(node_data->Nc()/node_data->Nv());
-      PetscScalar EiEv = 0.5*node_data->Eg() - 0.5*kb*T*log(node_data->Nc()/node_data->Nv());
+      const PetscScalar Eg = mt->band->Eg(T), dEi = 0.5*kb*T*log(mt->band->Nc(T)/mt->band->Nv(T));
+      const PetscScalar EcEi = 0.5*Eg + dEi, EiEv = 0.5*Eg - dEi;
       PetscScalar H = mt->trap->TrapHeat(true,p,n,ni,T,T,T,EcEi,EiEv);
       iy.push_back(fvm_node->global_offset()+3);
       y.push_back( H*fvm_node->volume() );
@@ -1254,8 +1254,8 @@ void SemiconductorSimulationRegion::DDM2_Jacobian(PetscScalar * x, SparseMatrix<
       jac->add_row(  index[1],  4,  &index[0],  GElec.getADValue() );
       jac->add_row(  index[2],  4,  &index[0],  GHole.getADValue() );
 
-      AutoDScalar EcEi = 0.5*node_data->Eg() + 0.5*kb*T*log(node_data->Nc()/node_data->Nv());
-      AutoDScalar EiEv = 0.5*node_data->Eg() - 0.5*kb*T*log(node_data->Nc()/node_data->Nv());
+      const AutoDScalar Eg = mt->band->Eg(T), dEi = 0.5*kb*T*log(mt->band->Nc(T)/mt->band->Nv(T));
+      const AutoDScalar EcEi = 0.5*Eg + dEi, EiEv = 0.5*Eg - dEi;
       AutoDScalar H = mt->trap->TrapHeat(true,p,n,ni,T,T,T,EcEi,EiEv);
       jac->add_row(  index[3],  4,  &index[0],  (H*fvm_node->volume()).getADValue() );
 
@@ -1634,19 +1634,21 @@ void SemiconductorSimulationRegion::DDM2_Update_Solution(PetscScalar *lxx)
     node_data->Eqc() = node_data->Ec();
     node_data->Eqv() = node_data->Ev();
 
+    // the quasi-Fermi levels of the fluxes: at this temperature, with the shifts of strain and of the van Dort correction
+    node_data->Nc() = mt->band->Nc(T);
+    node_data->Nv() = mt->band->Nv(T);
+    const PetscScalar Ec_flux = node_data->Ec() + node_data->dEcStrain();
+    const PetscScalar Ev_flux = node_data->Ev() + node_data->dEvStrain();
     if(get_advanced_model()->Fermi)
     {
-      node_data->qFn() = node_data->Ec() + inv_fermi_half(std::max(fabs(n/node_data->Nc()), 1e-300))*kb*T;
-      node_data->qFp() = node_data->Ev() - inv_fermi_half(std::max(fabs(p/node_data->Nv()), 1e-300))*kb*T;
+      node_data->qFn() = Ec_flux + inv_fermi_half(std::max(fabs(n/node_data->Nc()), 1e-300))*kb*T;
+      node_data->qFp() = Ev_flux - inv_fermi_half(std::max(fabs(p/node_data->Nv()), 1e-300))*kb*T;
     }
     else
     {
-      node_data->qFn() = node_data->Ec() + log(std::max(fabs(n/node_data->Nc()), 1e-300))*kb*T;
-      node_data->qFp() = node_data->Ev() - log(std::max(fabs(p/node_data->Nv()), 1e-300))*kb*T;
+      node_data->qFn() = Ec_flux + log(std::max(fabs(n/node_data->Nc()), 1e-300))*kb*T;
+      node_data->qFp() = Ev_flux - log(std::max(fabs(p/node_data->Nv()), 1e-300))*kb*T;
     }
-
-    node_data->Nc() = mt->band->Nc(T);
-    node_data->Nv() = mt->band->Nv(T);
 
     node_data->Recomb() = mt->band->Recomb(p, n, T);
     node_data->Recomb_Dir() = mt->band->R_Direct(p, n, T);

@@ -31,10 +31,9 @@ using PhysicalUnit::nm;
 
 typedef InsulatorSemiconductorInterfaceBC Interface;
 
-/// levels of the new traps, 0.1 eV apart over the gap of silicon as those of Wafer Fab's dit: the upper half acceptors, the
-/// lower half donors, so that they are neutral with the Fermi level at midgap
+/// levels of the new traps, evenly over the gap (0.1 eV apart in silicon) as those of Wafer Fab's dit: the upper half acceptors,
+/// the lower half donors, so that they are neutral with the Fermi level at midgap
 static const unsigned int LEVELS = 12;
-static const double GAP = 1.12;
 
 
 /// share of the new traps that is charged while a channel or an accumulation layer conducts: the Fermi level at the surface is then
@@ -54,8 +53,100 @@ static const double CHARGED = 0.44;
 struct HotSource { double x, y, F, K; };       // cm, cm, V/cm, A
 
 
+/**
+ * The field that heats the carriers, by node: carriers take up the energy of the field over the distance \p relax and lose it over
+ * the same, so along their way s it follows  dG/ds = (F - G)/relax  (Slotboom et al. 1991; some 65 nm for electrons in silicon).
+ * In a field that peaks over less than that they stay colder than the peak says.
+ *
+ * Solved by short characteristics: the carriers come down the slope of their quasi-Fermi level, so from each node one looks up this
+ * slope to the opposite side of a triangle, and the nodes are visited from the top.
+ *
+ * The way of a carrier crosses the parts of several processors, and each holds the elements of its own part only. So all of them
+ * get all triangles, by node number, and calculate the same.
+ */
+static std::map<unsigned int, double> heating_field(const SemiconductorSimulationRegion * semi, const bool holes, const double relax)
+{
+  std::map<unsigned int, double> level, X, Y;  // V, cm, cm: the carriers flow down
+  for(SimulationRegion::const_processor_node_iterator it=semi->on_processor_nodes_begin(); it!=semi->on_processor_nodes_end(); ++it)
+  {
+    const FVM_NodeData * d = (*it)->node_data();
+    const Node * node = (*it)->root_node();
+    const double q = (holes ? -d->qFp() : d->qFn())/eV;
+    if( !((holes ? d->p() : d->n()) > 0) || !std::isfinite(q) ) continue;
+    level[node->id()] = q;
+    X[node->id()] = (*node)(0)/cm;
+    Y[node->id()] = (*node)(1)/cm;
+  }
+  Parallel::allgather(level);
+  Parallel::allgather(X);
+  Parallel::allgather(Y);
+
+  std::vector<unsigned int> triangles;
+  for(unsigned int i=0; i<semi->n_cell(); ++i)
+  {
+    const Elem * elem = semi->get_region_elem(i);
+    if( !elem->on_processor() ) continue;
+    for(unsigned int k=0; k+2<elem->n_vertices(); ++k)          // a quadrangle as two triangles
+    {
+      const unsigned int n[3] = {elem->get_node(0)->id(), elem->get_node(k+1)->id(), elem->get_node(k+2)->id()};
+      if( level.count(n[0]) && level.count(n[1]) && level.count(n[2]) ) triangles.insert(triangles.end(), n, n + 3);
+    }
+  }
+  Parallel::allgather(triangles);
+
+  typedef std::pair<unsigned int, unsigned int> Side;
+  std::map<unsigned int, std::vector<Side> > star;
+  for(size_t i=0; i+3<=triangles.size(); i+=3)
+    for(int j=0; j<3; ++j) star[triangles[i+j]].push_back(Side(triangles[i+(j+1)%3], triangles[i+(j+2)%3]));
+  std::vector< std::pair<double, unsigned int> > order;
+  std::map<unsigned int, double> G;
+  for(std::map<unsigned int, std::vector<Side> >::iterator s=star.begin(); s!=star.end(); ++s)
+  {
+    std::sort(s->second.begin(), s->second.end());              // the same sums for any partition
+    order.push_back(std::make_pair(-level[s->first], s->first));
+    G[s->first] = 0.0;
+  }
+  std::sort(order.begin(), order.end());
+  for(int sweep=0; sweep<4; ++sweep)           // the lower node of a side may come after the one that looks at it
+    for(size_t k=0; k<order.size(); ++k)
+    {
+      const unsigned int a = order[k].second;
+      const double Qa = -order[k].first;
+      const std::vector<Side> & sides = star[a];
+      double sum = 0.0, steepest = 0.0, along = 0.0;
+      int found = 0;
+      for(size_t i=0; i<sides.size(); ++i)
+      {
+        const unsigned int end[2] = {sides[i].first, sides[i].second};
+        double d[2][2], dQ[2];
+        for(int j=0; j<2; ++j)
+        {
+          d[j][0] = X[end[j]] - X[a];
+          d[j][1] = Y[end[j]] - Y[a];
+          dQ[j] = level[end[j]] - Qa;
+          const double length = std::sqrt(d[j][0]*d[j][0] + d[j][1]*d[j][1]), slope = dQ[j]/length, w = std::exp(-length/relax);
+          if( slope > steepest ) { steepest = slope; along = w*G[end[j]] + (1 - w)*slope; }
+        }
+        const double det = d[0][0]*d[1][1] - d[0][1]*d[1][0];
+        if( det == 0.0 ) continue;
+        const double gx = (dQ[0]*d[1][1] - dQ[1]*d[0][1])/det, gy = (dQ[1]*d[0][0] - dQ[0]*d[1][0])/det, F = std::sqrt(gx*gx + gy*gy);
+        if( !(F > 0) ) continue;
+        // the way up in parts of the two edges
+        const double u = (gx*d[1][1] - gy*d[1][0])/det/F, v = (gy*d[0][0] - gx*d[0][1])/det/F;
+        if( u < 0 || v < 0 || !(u + v > 0) ) continue;
+        const double w = std::exp(-1/(u + v)/relax);
+        sum += w*(u*G[end[0]] + v*G[end[1]])/(u + v) + (1 - w)*F;
+        ++found;
+      }
+      G[a] = found ? sum/found : along;        // none: the way up leaves the semiconductor, the carriers came along its surface
+    }
+  return G;
+}
+
+
 /// J exp(-energy/(lambda F)) of one carrier in an element, false: none. Without carriers at a node it has no quasi-Fermi level
-static bool hot_source(const Elem * elem, const HotCarriers & hot, const bool holes, const double J, double row[4])
+static bool hot_source(const Elem * elem, const HotCarriers & hot, const bool holes, const double J, const std::map<unsigned int, double> & heating,
+                       double row[4])
 {
   std::vector<PetscScalar> Q;
   for(unsigned int n=0; n<elem->n_nodes(); ++n)
@@ -64,7 +155,17 @@ static bool hot_source(const Elem * elem, const HotCarriers & hot, const bool ho
     if( !((holes ? d->p() : d->n()) > 0) ) return false;
     Q.push_back((holes ? d->qFp() : d->qFn())/e);
   }
-  const double F = elem->gradient(Q).size()/(V/cm);
+  double F = elem->gradient(Q).size()/(V/cm);
+  if( hot.relax > 0 )
+  {
+    F = 0.0;
+    for(unsigned int n=0; n<elem->n_nodes(); ++n)
+    {
+      const std::map<unsigned int, double>::const_iterator G = heating.find(elem->get_node(n)->id());
+      if( G == heating.end() ) return false;
+      F += G->second/elem->n_nodes();
+    }
+  }
   if( !(F > 0) || !std::isfinite(F) ) return false;
   const double K = J*elem->volume()/A*std::exp(-hot.energy/((holes ? hot.lambda_p : hot.lambda_n)*F));
   if( !(K > 0) || !std::isfinite(K) ) return false;
@@ -79,6 +180,9 @@ static std::vector<HotSource> hot_sources(const SimulationSystem & system, const
 {
   std::vector<HotSource> found;
   if( system.mesh().mesh_dimension() != 2 ) return found;
+  std::map<unsigned int, double> heating[2];
+  if( hot.relax > 0 )
+    for(int holes=0; holes<2; ++holes) heating[holes] = heating_field(semi, holes, hot.relax);
   std::vector<double> all;
   for(unsigned int i=0; i<semi->n_cell(); ++i)
   {
@@ -86,8 +190,8 @@ static std::vector<HotSource> hot_sources(const SimulationSystem & system, const
     if( !elem->on_processor() ) continue;
     const FVM_CellData * cell = semi->get_region_elem_data(i);
     double row[4];
-    if( hot_source(elem, hot, false, cell->Jn().size(), row) ) all.insert(all.end(), row, row + 4);
-    if( hot_source(elem, hot, true,  cell->Jp().size(), row) ) all.insert(all.end(), row, row + 4);
+    if( hot_source(elem, hot, false, cell->Jn().size(), heating[0], row) ) all.insert(all.end(), row, row + 4);
+    if( hot_source(elem, hot, true,  cell->Jp().size(), heating[1], row) ) all.insert(all.end(), row, row + 4);
   }
   Parallel::allgather(all);
   double largest = 0.0;
@@ -103,7 +207,7 @@ static std::vector<HotSource> hot_sources(const SimulationSystem & system, const
 
 /**
  * the interfaces that age: all those of a semiconductor that has a gate, for hot carriers also arrive below spacers of another
- * material. Without any gate (an insulator of two layers hides it) those of every semiconductor but polysilicon.
+ * material. Without any gate those of every semiconductor but polysilicon.
  * \p gate: false without a gate
  */
 static std::vector<Interface *> aging_interfaces(SimulationSystem & system, bool & gate)
@@ -124,30 +228,36 @@ static std::vector<Interface *> aging_interfaces(SimulationSystem & system, bool
 }
 
 
-double Interface::gate_distance() const
+/**
+ * Gauss' law for the part of the node's control volume in the insulators, as Poisson's equation has it: what comes in from their
+ * nodes leaves through the surface of the semiconductor. So it holds for any stack of insulators, for a gate of any shape and
+ * beside its edge; the voltage over the distance to the gate, as up to 2027-01-01, holds below a flat gate on one insulator.
+ */
+double Interface::_insulator_field(const Node * node) const
 {
-  double t = 1e30;
-  for(size_t k=0; k<_gate_target.size(); ++k) if( !_gate_target[k].covered ) t = std::min(t, _gate_target[k].t);
-  for(size_t k=0; k<_far_gate_target.size(); ++k) if( !_far_gate_target[k].covered ) t = std::min(t, _far_gate_target[k].t);
-  return t;
+  const FVM_Node * surface = get_region_fvm_node(node, bc_regions().first), * own = get_region_fvm_node(node, bc_regions().second);
+  double flux = 0.0, area = 0.0;
+  for(FVM_Node::fvm_ghost_node_iterator g=surface->ghost_node_begin(); g!=surface->ghost_node_end(); ++g)
+  {
+    const FVM_Node * insulator = g->first;       // two where a spacer of another material begins
+    if( !insulator || system().region(insulator->subdomain_id())->type() != InsulatorRegion ) continue;
+    area += g->second.second;
+    const double eps = insulator->node_data()->eps(), V0 = insulator->node_data()->psi();
+    FVM_Node::fvm_neighbor_node_iterator nb = insulator->neighbor_node_begin();
+    for(; nb!=insulator->neighbor_node_end(); ++nb)
+      flux += eps*insulator->cv_surface_area(nb->first)*(nb->first->node_data()->psi() - V0)/insulator->distance(nb->first);
+  }
+  return area > 0 ? flux/(own->node_data()->eps()*area) : 0.0;
 }
 
 
-void Interface::aging_stress(const std::vector<HotSource> & sources, const double reach, const double farthest)
+void Interface::aging_stress(const std::vector<HotSource> & sources, const double reach)
 {
   const SemiconductorSimulationRegion * semi = dynamic_cast<const SemiconductorSimulationRegion *>(bc_regions().first);
   std::map<const Node *, double> charge;       // without the damage
   for(size_t i=0; i<_aging.size(); ++i) charge[_aging[i].node] = _aging[i].charge;
 
-  std::map<const Node *, const GateTarget *> target;
-  for(size_t k=0; k<_gate_target.size(); ++k)
-    if( !_gate_target[k].covered ) target[_gate_target[k].node] = &_gate_target[k];
-  for(size_t k=0; k<_far_gate_target.size(); ++k)
-    if( !_far_gate_target[k].covered && _far_gate_target[k].t <= farthest ) target[_far_gate_target[k].node] = &_far_gate_target[k];
-
   _aging.clear();
-  const AdvancedModel none;
-  GateFlow flow;
   for(node_iterator it=nodes_begin(); it!=nodes_end(); ++it)
   {
     const FVM_Node * node = get_region_fvm_node(*it, semi);
@@ -159,14 +269,10 @@ void Interface::aging_stress(const std::vector<HotSource> & sources, const doubl
     a.area = 0.0;
     for(FVM_Node::fvm_ghost_node_iterator g=node->ghost_node_begin(); g!=node->ghost_node_end(); ++g)
       if( g->first == insulator_node ) a.area += g->second.second;
-    a.t = a.E = 0.0;
-    std::map<const Node *, const GateTarget *>::const_iterator gate = target.find(*it);
-    if( gate != target.end() )
-    {
-      _gate_flow(*gate->second, none, NULL, GateFlow::DDML1, false, flow);
-      a.t = gate->second->t;
-      a.E = flow.E;
-    }
+    const std::map<const Node *, GateAbove>::const_iterator gate = _gate_above.find(*it);
+    a.t = gate == _gate_above.end() ? 0.0 : gate->second.t;
+    a.below = gate != _gate_above.end() && gate->second.below;
+    a.E = _insulator_field(*it);
     a.n = d->n();
     a.p = d->p();
     a.F = a.K = 0.0;
@@ -189,17 +295,20 @@ void Interface::aging_damage(const AgingLaw & law)
 {
   SemiconductorSimulationRegion * semi = const_cast<SemiconductorSimulationRegion *>(dynamic_cast<const SemiconductorSimulationRegion *>(bc_regions().first));
   PMIS_Trap * trap = semi->material()->trap;
-  if( _aging_levels.empty() )
+  if( _aging_levels.empty() && law.makes_traps() )
+  {
+    const double gap = semi->material()->band->Eg(semi->T_external());
     for(unsigned int i=0; i<LEVELS; ++i)
     {
-      const double E = (-0.5*GAP + (i + 0.5)*GAP/LEVELS)*eV;
+      const double E = -0.5*gap + (i + 0.5)*gap/LEVELS;
       _aging_levels.push_back(trap->add_level(PMIS_Trap::Interface, E > 0 ? PMIS_Trap::Acceptor : PMIS_Trap::Donor, E, 1e-15*cm*cm, 1e-15*cm*cm));
     }
+  }
   for(size_t i=0; i<_aging.size(); ++i)
   {
     AgingNode & a = _aging[i];
     a.Nf = a.Nit = 0.0;
-    const double E = -a.E/(1e6*V/cm);          // positive: the field pulls holes to the surface
+    const double E = (law.positive_bias ? a.E : -a.E)/(1e6*V/cm);
     if( E > 0 && a.t > 0 )
     {
       a.Nf  = law.Nf*std::pow(E, law.Nf_power);
@@ -208,17 +317,18 @@ void Interface::aging_damage(const AgingLaw & law)
     if( law.hot > 0 && a.K > 0 ) a.Nit += std::min(law.hot_max, law.hot*std::pow(a.K, law.hot_power));
 
     FVM_Node * node = get_region_fvm_node(a.node, semi);
-    node->node_data()->interface_charge() = a.charge + e*a.Nf/(cm*cm);
+    node->node_data()->interface_charge() = a.charge + (law.positive_bias ? -e : e)*a.Nf/(cm*cm);
     FVM_NodeData * d = node->node_data();
     semi->material()->mapping(a.node, d, SolverSpecify::clock);
     const PetscScalar nie = semi->material()->band->nie(d->p(), d->n(), d->T());
-    for(unsigned int k=0; k<LEVELS; ++k)
+    for(unsigned int k=0; k<_aging_levels.size(); ++k)
     {
       trap->set_density(_aging_levels[k], a.Nit/LEVELS/(cm*cm));
       trap->settle(_aging_levels[k], d->p(), d->n(), nie, d->T());
     }
   }
-  semi->advanced_model().Trap = true;
+  // without traps the model stays as the deck has it
+  if( law.makes_traps() ) semi->advanced_model().Trap = true;
 }
 
 
@@ -227,7 +337,7 @@ void Interface::aging_damage(const AgingLaw & law)
 /// that hold as much charge
 static void scattering(SimulationSystem & system, const std::vector<Interface *> & interfaces)
 {
-  const double reach = 60*nm;
+  const double reach = 60*nm;              // twenty times as deep as that: nothing is left of it there
   const bool flat = system.mesh().mesh_dimension() == 2;
   std::map<const SimulationRegion *, std::vector<double> > surface;       // x, y, z, width, traps
   for(size_t i=0; i<interfaces.size(); ++i)
@@ -267,8 +377,8 @@ static void scattering(SimulationSystem & system, const std::vector<Interface *>
 }
 
 
-/// writes the nodes of all interfaces, and returns the largest field [V/cm], hot-carrier current [A/cm] and damage [cm^-2]
-static std::vector<double> report(const std::vector<Interface *> & interfaces, const std::string & file)
+/// writes the nodes of all interfaces, and returns the largest field below a gate [V/cm], hot-carrier current [A/cm] and damage [cm^-2]
+static std::vector<double> report(const std::vector<Interface *> & interfaces, const std::string & file, const bool flat)
 {
   std::vector<double> largest(4, 0.0);
   std::ofstream out;
@@ -276,9 +386,9 @@ static std::vector<double> report(const std::vector<Interface *> & interfaces, c
   {
     out.open(file.c_str());
     out<<"# Title: Aging of the gate interface\n# Variables: \n";
-    const char * name[] = {"Interface", "x [um]", "y [um]", "Length [um]", "Insulator [nm]", "E_ox [V/cm]", "n [cm-3]", "p [cm-3]",
-                           "F_hot [V/cm]", "I_hot [A/cm]", "dNf [cm-2]", "dNit [cm-2]"};
-    for(int i=0; i<12; ++i) out<<"#\t"<<i+1<<"\t"<<name[i]<<"\n";
+    const char * name[] = {"Interface", "x [um]", "y [um]", flat ? "Length [um]" : "Area [um^2]", "Insulator [nm]", "E_ox [V/cm]", "n [cm-3]", "p [cm-3]",
+                           "F_hot [V/cm]", "I_hot [A/cm]", "dNf [cm-2]", "dNit [cm-2]", "Below gate", "z [um]"};
+    for(int i=0; i<(flat ? 13 : 14); ++i) out<<"#\t"<<i+1<<"\t"<<name[i]<<"\n";
     out<<"\n"<<std::scientific<<std::setprecision(8);
   }
   for(size_t k=0; k<interfaces.size(); ++k)
@@ -288,22 +398,23 @@ static std::vector<double> report(const std::vector<Interface *> & interfaces, c
     for(size_t i=0; i<nodes.size(); ++i)
     {
       const Interface::AgingNode & a = nodes[i];
-      const double row[] = {(*a.node)(0)/um, (*a.node)(1)/um, a.area/um, a.t/nm, a.E/(V/cm), a.n*cm*cm*cm, a.p*cm*cm*cm, a.F, a.K, a.Nf, a.Nit};
-      v.insert(v.end(), row, row + 11);
-      largest[0] = std::max(largest[0], std::fabs(row[4]));
+      const double row[] = {(*a.node)(0)/um, (*a.node)(1)/um, flat ? a.area/um : a.area/um/um, a.t/nm, a.E/(V/cm), a.n*cm*cm*cm, a.p*cm*cm*cm,
+                            a.F, a.K, a.Nf, a.Nit, a.below ? 1.0 : 0.0, (*a.node)(2)/um};
+      v.insert(v.end(), row, row + 13);
+      if( a.below ) largest[0] = std::max(largest[0], std::fabs(row[4]));
       largest[1] = std::max(largest[1], a.K);
       largest[2] = std::max(largest[2], a.Nf);
       largest[3] = std::max(largest[3], a.Nit);
     }
     Parallel::allgather(v);
     std::vector< std::vector<double> > rows;
-    for(size_t i=0; i+11<=v.size(); i+=11) rows.push_back(std::vector<double>(v.begin()+i, v.begin()+i+11));
+    for(size_t i=0; i+13<=v.size(); i+=13) rows.push_back(std::vector<double>(v.begin()+i, v.begin()+i+13));
     std::sort(rows.begin(), rows.end());
     if( out.is_open() )
       for(size_t i=0; i<rows.size(); ++i)
       {
         out<<k;
-        for(int j=0; j<11; ++j) out<<"\t"<<rows[i][j];
+        for(int j=0; j<(flat ? 12 : 13); ++j) out<<"\t"<<rows[i][j];
         out<<"\n";
       }
   }
@@ -324,34 +435,21 @@ bool aging_stress(SimulationSystem & system, const HotCarriers & hot, const std:
   const bool flat = system.mesh().mesh_dimension() == 2;
   if( !gate )
   {
-    MESSAGE<<"Warning: AGING: no gate within "<<(flat ? 200 : 30)<<" nm of the semiconductor through a single insulator: the field of the "
-           <<"insulator is unknown, only hot carriers make damage."<<std::endl; RECORD();
-  }
-  unsigned int covered = 0;
-  for(size_t i=0; i<interfaces.size(); ++i) covered += interfaces[i]->covered_nodes();
-  if( gate && covered )
-  {
-    MESSAGE<<"Warning: AGING: the gate lies behind a second insulator: the field of the insulator next to the semiconductor is unknown there and "
-           <<"makes no damage."<<std::endl; RECORD();
+    MESSAGE<<"Warning: AGING: no gate within "<<(flat ? "2 um" : "30 nm")<<" of the semiconductor: only hot carriers make damage."<<std::endl; RECORD();
   }
   if( !flat )
   {
     MESSAGE<<"Warning: AGING: hot carriers are calculated in two-dimensional devices only, here there are none."<<std::endl; RECORD();
   }
-  // thin oxides: all within 30 nm; thick ones: not the surface beside the gate, whose nearest point is its edge
-  double nearest = 1e30;
-  for(size_t i=0; i<interfaces.size(); ++i) nearest = std::min(nearest, interfaces[i]->gate_distance());
-  Parallel::min(nearest);
-  const double farthest = std::max(30*nm, 1.5*nearest);
   std::map<const SimulationRegion *, std::vector<HotSource> > sources;
   for(size_t i=0; i<interfaces.size(); ++i)
   {
     const SimulationRegion * region = interfaces[i]->bc_regions().first;
     if( !sources.count(region) ) sources[region] = hot_sources(system, dynamic_cast<const SemiconductorSimulationRegion *>(region), hot);
-    interfaces[i]->aging_stress(sources[region], hot.reach, farthest);
+    interfaces[i]->aging_stress(sources[region], hot.reach);
   }
-  const std::vector<double> m = report(interfaces, file);
-  MESSAGE<<"Aging: stress kept. Largest oxide field "<<m[0]/1e6<<" MV/cm, largest hot-carrier current "<<m[1]<<" A/cm."<<std::endl; RECORD();
+  const std::vector<double> m = report(interfaces, file, system.mesh().mesh_dimension() == 2);
+  MESSAGE<<"Aging: stress kept. Largest oxide field below a gate "<<m[0]/1e6<<" MV/cm, largest hot-carrier current "<<m[1]<<" A/cm."<<std::endl; RECORD();
   return true;
 }
 
@@ -392,7 +490,7 @@ bool aging_damage(SimulationSystem & system, const AgingLaw & given, const std::
   }
   for(size_t i=0; i<interfaces.size(); ++i) interfaces[i]->aging_damage(law);
   scattering(system, interfaces);
-  const std::vector<double> m = report(interfaces, file);
+  const std::vector<double> m = report(interfaces, file, system.mesh().mesh_dimension() == 2);
   MESSAGE<<"Aging: largest damage "<<m[2]<<" cm^-2 fixed charge, "<<m[3]<<" cm^-2 interface traps."<<std::endl; RECORD();
   return true;
 }

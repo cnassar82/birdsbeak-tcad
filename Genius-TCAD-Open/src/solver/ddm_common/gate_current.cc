@@ -449,6 +449,12 @@ void InsulatorSemiconductorInterfaceBC::_gate_current(GateFlow::Layout layout)
     _gate_warned = true;
   }
 
+  if( !_gate_warned && _stacked_total > 0 )
+  {
+    MESSAGE<<"Warning: the gate opposite to "<<label()<<" lies behind a second insulator: the current through such a stack is not calculated."<<std::endl; RECORD();
+    _gate_warned = true;
+  }
+
   BoundaryConditionCollector * bcs = system().get_bcs();
   if( !_gate_warned && _gate_target_total == 0 )
   {

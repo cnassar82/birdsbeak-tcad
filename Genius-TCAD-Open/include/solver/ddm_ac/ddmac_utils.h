@@ -37,7 +37,7 @@ namespace DDMAC
   std::complex<PetscScalar> electric_flux(const PetscScalar * lxx, const SimulationRegion * region, const FVM_Node * node);
 
   /**
-   * what the traps at \p node add to Poisson's and the continuity equations at the angular frequency \p omega,
+   * what the traps at \p node add to Poisson's, the continuity and the temperature equations at the angular frequency \p omega,
    * beyond their quasi-static response in the DC Jacobian. \p size is the volume (bulk) or area (interface).
    * The equations are those of \p row_node in \p row_region (at a homojunction another region's), if given
    */
@@ -46,9 +46,10 @@ namespace DDMAC
                          const SimulationRegion * row_region=0, const FVM_Node * row_node=0);
 
   /**
-   * recombination at the surface \p node lies on, as in the DC boundary conditions
+   * recombination at the surface \p node lies on, as in the DC boundary conditions: \p heat: with its terms in the equations of the
+   * temperatures (at insulators; the free surface of a device has none)
    */
-  void add_surface_recombination(Mat A, const SemiconductorSimulationRegion * region, const FVM_Node * node, PetscScalar T_external);
+  void add_surface_recombination(Mat A, const SemiconductorSimulationRegion * region, const FVM_Node * node, PetscScalar T_external, bool heat);
 }
 
 #endif

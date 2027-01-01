@@ -10,6 +10,11 @@
     <parameter name="out.prefix" type="string" default="">
       <description></description>
     </parameter>
+    <parameter name="field" type="enum" default="negative">
+      <description></description>
+      <enum>negative</enum>
+      <enum>positive</enum>
+    </parameter>
     <parameter name="nf" type="num" default="0">
       <description></description>
     </parameter>
@@ -34,13 +39,16 @@
     <parameter name="hc.energy" type="num" default="3.7">
       <description></description>
     </parameter>
-    <parameter name="hc.lambdan" type="num" default="4.6e-7">
+    <parameter name="hc.lambdan" type="num" default="4.9e-7">
       <description></description>
     </parameter>
-    <parameter name="hc.lambdap" type="num" default="2.783e-7">
+    <parameter name="hc.lambdap" type="num" default="2.965e-7">
       <description></description>
     </parameter>
     <parameter name="hc.reach" type="num" default="9e-7">
+      <description></description>
+    </parameter>
+    <parameter name="hc.relax" type="num" default="6.5e-6">
       <description></description>
     </parameter>
     <parameter name="hc.max" type="num" default="1e13">

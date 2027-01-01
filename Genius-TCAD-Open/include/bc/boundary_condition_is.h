@@ -178,21 +178,18 @@ public:
   struct AgingNode
   {
     const Node * node;
-    double area, t;              // of the interface; to the gate, 0: no gate opposite
-    double E, n, p;              // field of the insulator, positive: V(gate) > V(channel); carriers
+    double area, t;              // of the interface; to the nearest gate, 0: none
+    bool below;                  // this gate stands straight above
+    double E, n, p;              // field of the insulator at the semiconductor, positive: towards it; carriers
     double F, K;                 // field that heated the carriers which arrive [V/cm]; these carriers [A/cm]
     double charge;               // interface charge without the damage
     double Nf, Nit;              // damage, cm^-2
   };
 
-  bool has_gate() const { return _gate_target_total + _far_gate_target_total > 0; }
-  /// nodes of all processors whose gate lies behind a second insulator, so that the field is unknown
-  unsigned int covered_nodes() const { return _covered_gate_total; }
-  /// distance of the nearest gate, of this processor's nodes; 1e30: none
-  double gate_distance() const;
+  /// a gate faces this interface, through any insulators
+  bool has_gate() const { return _gate_above_total > 0; }
   const std::vector<AgingNode> & aging_nodes() const { return _aging; }
-  /// \p farthest: nodes whose gate is farther away are not below the gate, their field is left at zero
-  void aging_stress(const std::vector<HotSource> & sources, const double reach, const double farthest);
+  void aging_stress(const std::vector<HotSource> & sources, const double reach);
   void aging_damage(const AgingLaw & law);
 
 private:
@@ -208,18 +205,23 @@ private:
     BoundaryCondition * bc;              // of the gate's surface
     std::vector<GatePoint> points;       // nodes of the surface element and their weights; electrode: node of a contact
     double t;                            // distance
-    unsigned int gate;                   // number of its region
-    bool covered;                        // the gate lies behind another insulator, and this is a path around its edge
   };
 
-  std::vector<GateTarget> _gate_target;            // near enough for a gate current
-  std::vector<GateTarget> _far_gate_target;        // others, for the field alone
+  /// distance of the nearest gate through any insulators; below: the gate stands straight above the node
+  struct GateAbove { double t; bool below; };
+
+  std::vector<GateTarget> _gate_target;            // near enough for a gate current, and through this insulator alone
+  std::map<const Node *, GateAbove> _gate_above;   // of all nodes with a gate, also far ones
   std::vector<AgingNode> _aging;
+
+  /// field of the insulator at a node of the semiconductor, from the flux that the node gets out of the insulators
+  double _insulator_field(const Node * node) const;
+
   std::vector<int> _aging_levels;        // of the traps in the semiconductor
   std::set<const SimulationRegion *> _gate_regions;
   unsigned int _gate_target_total;       // of all processors
-  unsigned int _far_gate_target_total;
-  unsigned int _covered_gate_total;      // nodes below gates that lie behind another insulator
+  unsigned int _gate_above_total;
+  unsigned int _stacked_total;           // nodes straight below gates that lie behind a second insulator
   bool _gate_warned;
 
   /// the mechanisms that are switched on. @return false: none

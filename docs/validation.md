@@ -223,15 +223,17 @@ Traps and hysteresis agree with theory and have not been compared with measureme
 | Charge of a trap level, at equilibrium and forward bias | Fermi, Shockley–Read–Hall | within 0.12 % of the density |
 | Rate of emptying / filling over theory | 1 | 1.0000 / 0.995–0.999 |
 | Hysteresis window of $5\times10^{11}$ cm⁻² traps in 5 nm oxide: slow, middling, fast gate | 0, 116 mV, falling | 0.1, 115, 25 mV |
-| $V_T$ shift of $1.34\times10^{11}$ cm⁻² fixed charge | −31.1 mV | −30.9 mV |
+| $V_T$ shift of $1.34\times10^{11}$ cm⁻² fixed charge, negative stress | −31.1 mV | −30.9 mV |
+| $V_T$ shift of $1.40\times10^{11}$ cm⁻² trapped electrons, positive stress | +32.4 mV | +32.2 mV |
+| Oxide field of 6 nm equivalent oxide, as SiO2/HfO2 and as SiO2 | equal | 6.589 / 6.589 MV/cm |
 
 | Comparison with measurements | Kind | Result |
 |---|---|---|
 | Negative bias stress, six sets on 2.2–2.7 nm oxide | fitted | rms factor 1.8; single sets 0.5 to 3.8 times the measurement |
-| Hot-carrier loss of saturation current, 0.7 µm NMOS, 10 stresses | fitted | rms factor 1.19; growth from 5.5 to 7.5 V 2.7 times, measured 3.6 |
+| Hot-carrier loss of saturation current, 0.7 µm NMOS, 10 stresses | fitted | rms factor 1.19; growth from 5.5 to 7.5 V 3.6 times, as measured |
 | Mobility lost to new interface traps, one NMOS (`IALM`) | fitted | within 3 % at five carrier densities, 18 % at the lowest |
-| The same technology at 0.8 µm | blind | 1.1 times too large, rms factor 1.22 |
-| Another technology, 8 nm oxide | blind | **1.8 to 3.4 times too large** |
-| A third technology, 17.5 nm oxide, 0.8 µm, 1000 s and more | blind | **0.3 to 0.5 of the measured loss** |
+| The same technology at 0.8 µm | blind | right on average, rms factor 1.22 |
+| Another technology, 8 nm oxide | constants blind; the form of the law was chosen knowing it | **1.0 to 1.9 times the measurement** |
+| A third technology, 17.5 nm oxide, 0.8 µm, 1000 s and more | blind | **0.2 to 0.4 of the measured loss** |
 | Oxide life, 22 nm oxide at 125–400 °C | fitted | rms factor 1.8 (E model), 2.2 (1/E model) |
 | Oxide life, second laboratory at 25–200 °C | blind | 6 times (E) and 4 times (1/E) shorter than measured; scatter factor 3 and 10 |

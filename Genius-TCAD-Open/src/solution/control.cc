@@ -1328,10 +1328,13 @@ int  SolverControl::do_aging  ( const Parser::Card & c )
   const std::string file = prefix.empty() ? "" : prefix + ".dat";
   if( c.is_enum_value("type", "stress") )
   {
-    const HotCarriers hot = {c.get_real("hc.energy", 3.7), c.get_real("hc.lambdan", 4.6e-7), c.get_real("hc.lambdap", 2.783e-7), c.get_real("hc.reach", 9e-7)};
-    if( hot.energy <= 0 || hot.lambda_n <= 0 || hot.lambda_p <= 0 || hot.reach <= 0 )
+    const HotCarriers hot = {c.get_real("hc.energy", 3.7), c.get_real("hc.lambdan", 4.9e-7), c.get_real("hc.lambdap", 2.965e-7), c.get_real("hc.reach", 9e-7), c.get_real("hc.relax", 6.5e-6)};
+    const double positive[] = {hot.energy, hot.lambda_n, hot.lambda_p, hot.reach};
+    bool good = hot.relax >= 0 && std::isfinite(hot.relax);
+    for(int i=0; i<4; ++i) good = good && positive[i] > 0 && std::isfinite(positive[i]);
+    if( !good )
     {
-      MESSAGE<<"ERROR at " <<c.get_fileline()<< " AGING: HC.Energy, HC.LambdaN, HC.LambdaP and HC.Reach must be positive." << std::endl; RECORD();
+      MESSAGE<<"ERROR at " <<c.get_fileline()<< " AGING: HC.Energy, HC.LambdaN, HC.LambdaP and HC.Reach must be positive, HC.Relax 0 or more." << std::endl; RECORD();
       return 1;
     }
     return aging_stress(system(), hot, file) ? 0 : 1;
@@ -1347,9 +1350,18 @@ int  SolverControl::do_aging  ( const Parser::Card & c )
   law.hot_power  = c.get_real("hc.power", 0.22);
   law.hot_max    = c.get_real("hc.max", 1e13);
   law.hot_peak   = c.get_real("hc.peak", 0.0);
-  if( law.Nf < 0 || law.Nit < 0 || law.hot < 0 || law.hot_power <= 0 || law.hot_max < 0 || law.hot_peak < 0 )
+  law.positive_bias = c.is_enum_value("field", "positive");
+  const double given[] = {law.Nf, law.Nit, law.hot, law.hot_max, law.hot_peak, law.Nf_power, law.Nit_power, law.Nit_tox, law.hot_power};
+  bool good = law.hot_power > 0;
+  for(int i=0; i<9; ++i) good = good && given[i] >= 0 && std::isfinite(given[i]);
+  if( !good )
   {
-    MESSAGE<<"ERROR at " <<c.get_fileline()<< " AGING: a negative density, or HC.Power is not positive." << std::endl; RECORD();
+    MESSAGE<<"ERROR at " <<c.get_fileline()<< " AGING: the densities, powers and Nit.Tox must be numbers of 0 or more, HC.Power above 0." << std::endl; RECORD();
+    return 1;
+  }
+  if( law.hot > 0 && law.hot_peak > 0 )
+  {
+    MESSAGE<<"ERROR at " <<c.get_fileline()<< " AGING: give HC.Rate or HC.Peak, not both." << std::endl; RECORD();
     return 1;
   }
   return aging_damage(system(), law, file) ? 0 : 1;

@@ -62,7 +62,7 @@ void NeumannBC::DDMAC_Fill_Matrix_Vector( Mat A, Vec b, const Mat J, const Petsc
     region->DDMAC_Fill_Nodal_Matrix_Vector(fvm_node, A, b, J, omega, add_value_flag);
 
     if( region->type() == SemiconductorRegion && this->flag("surface.recombination") )
-      DDMAC::add_surface_recombination(A, dynamic_cast<const SemiconductorSimulationRegion *>(region), fvm_node, T_external());
+      DDMAC::add_surface_recombination(A, dynamic_cast<const SemiconductorSimulationRegion *>(region), fvm_node, T_external(), false);
 
     // process heat flow out of neumann boundary
     if(region->get_advanced_model()->enable_Tl())

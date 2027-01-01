@@ -1518,10 +1518,6 @@ void SemiconductorSimulationRegion::DG_Jacobian(PetscScalar * x, SparseMatrix<Pe
 
       jac->add_row(  index[1],  n_variables,  &index[0],  GElec.getADValue() );
       jac->add_row(  index[2],  n_variables,  &index[0],  GHole.getADValue() );
-
-      AutoDScalar EcEi = 0.5*node_data->Eg() + 0.5*kb*T*log(node_data->Nc()/node_data->Nv());
-      AutoDScalar EiEv = 0.5*node_data->Eg() - 0.5*kb*T*log(node_data->Nc()/node_data->Nv());
-
     }
 
   }

@@ -899,11 +899,9 @@ void SemiconductorSimulationRegion::EBM3_Jacobian(PetscScalar * x, SparseMatrix<
       mt->trap->Calculate(true,p,n,ni,T);
 
       // calculate the contribution of trapped charge to Poisson's equation
+      // also without a net charge: the comparison of an AD number with 0 does not see its derivatives
       AutoDScalar TrappedC = mt->trap->ChargeAD(true);
-      if (TrappedC !=0)
-      {
-        jac->add_row(  index[node_psi_offset],  n_node_var,  &index[0],  (TrappedC*fvm_node->volume()).getADValue() );
-      }
+      jac->add_row(  index[node_psi_offset],  n_node_var,  &index[0],  (TrappedC*fvm_node->volume()).getADValue() );
 
       // calculate the rates of electron and hole capture
       AutoDScalar TrapElec = mt->trap->ElectronTrapRate(true,n,ni,T);
@@ -926,8 +924,8 @@ void SemiconductorSimulationRegion::EBM3_Jacobian(PetscScalar * x, SparseMatrix<
 
       if(get_advanced_model()->enable_Tl())
       {
-        AutoDScalar EcEi = 0.5*Eg + 0.5*kb*T*log(node_data->Nc()/node_data->Nv());
-        AutoDScalar EiEv = 0.5*Eg - 0.5*kb*T*log(node_data->Nc()/node_data->Nv());
+        const AutoDScalar dEi = 0.5*kb*T*log(mt->band->Nc(T)/mt->band->Nv(T));
+        const AutoDScalar EcEi = 0.5*Eg + dEi, EiEv = 0.5*Eg - dEi;
         H = mt->trap->TrapHeat(true,p,n,ni,Tp,Tn,T,EcEi,EiEv);
         jac->add_row(  index[node_Tl_offset],  n_node_var,  &index[0],  (H*fvm_node->volume()).getADValue() );
       }
@@ -1076,7 +1074,7 @@ void SemiconductorSimulationRegion::EBM3_Time_Dependent_Jacobian(PetscScalar * x
       }
 
       // hole temperature if required
-      if(get_advanced_model()->enable_Tn())
+      if(get_advanced_model()->enable_Tp())
       {
         AutoDScalar p          =  x[fvm_node->local_offset()+node_p_offset];  p.setADValue(0, 1.0);
         AutoDScalar pTp        =  x[fvm_node->local_offset()+node_Tp_offset]; pTp.setADValue(1, 1.0);
@@ -1151,19 +1149,21 @@ void SemiconductorSimulationRegion::EBM3_Update_Solution(PetscScalar *lxx)
     node_data->Ec() = -(e*V + node_data->affinity() + mt->band->EgNarrowToEc(p, n, T));
     node_data->Ev() = -(e*V + node_data->affinity() - mt->band->EgNarrowToEv(p, n, T) + mt->band->Eg(T));
 
+    // the quasi-Fermi levels of the fluxes: at this temperature, with the shifts of strain and of the van Dort correction
+    node_data->Nc() = mt->band->Nc(T);
+    node_data->Nv() = mt->band->Nv(T);
+    const PetscScalar Ec_flux = node_data->Ec() + node_data->dEcStrain();
+    const PetscScalar Ev_flux = node_data->Ev() + node_data->dEvStrain();
     if(get_advanced_model()->Fermi)
     {
-      node_data->qFn() = node_data->Ec() + inv_fermi_half(std::max(fabs(n/node_data->Nc()), 1e-300))*kb*T;
-      node_data->qFp() = node_data->Ev() - inv_fermi_half(std::max(fabs(p/node_data->Nv()), 1e-300))*kb*T;
+      node_data->qFn() = Ec_flux + inv_fermi_half(std::max(fabs(n/node_data->Nc()), 1e-300))*kb*T;
+      node_data->qFp() = Ev_flux - inv_fermi_half(std::max(fabs(p/node_data->Nv()), 1e-300))*kb*T;
     }
     else
     {
-      node_data->qFn() = node_data->Ec() + log(std::max(fabs(n/node_data->Nc()), 1e-300))*kb*T;
-      node_data->qFp() = node_data->Ev() - log(std::max(fabs(p/node_data->Nv()), 1e-300))*kb*T;
+      node_data->qFn() = Ec_flux + log(std::max(fabs(n/node_data->Nc()), 1e-300))*kb*T;
+      node_data->qFp() = Ev_flux - log(std::max(fabs(p/node_data->Nv()), 1e-300))*kb*T;
     }
-
-    node_data->Nc() = mt->band->Nc(T);
-    node_data->Nv() = mt->band->Nv(T);
 
     node_data->Recomb() = mt->band->Recomb(p, n, T);
     node_data->Recomb_Dir() = mt->band->R_Direct(p, n, T);

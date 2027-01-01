@@ -1362,17 +1362,18 @@ public:
   virtual void Update(const bool flag_bulk, const PetscScalar &p, const PetscScalar &n, const PetscScalar &ni, const PetscScalar &Tl) = 0;
 
   /**
-   * Small-signal response at the angular frequency omega, minus the quasi-static one that ChargeAD, ElectronTrapRate
-   * and HoleTrapRate give: derivatives of the trapped charge and of the two trapping rates to the n_dir variables
-   * of the AD number. One should call Calculate() with AD numbers first.
+   * Small-signal response at the angular frequency omega, minus the quasi-static one that ChargeAD, ElectronTrapRate,
+   * HoleTrapRate and TrapHeat give: derivatives of the trapped charge, of the two trapping rates and of the heat to the n_dir
+   * variables of the AD number. One should call Calculate() with AD numbers first.
    *
    * The occupancy follows  (A + j omega) dn_t = A dn_t0,  A: sum of the four capture and emission rates, dn_t0: the
    * quasi-static change. So the traps freeze above A/(2 pi).
    * @return false when the material does not have it: its traps are then quasi-static at every frequency
    */
-  virtual bool Dynamic(const bool, const PetscScalar & /*p*/, const PetscScalar & /*n*/, const PetscScalar & /*ni*/, const PetscScalar & /*Tl*/,
-                       const PetscScalar & /*omega*/, const unsigned int /*n_dir*/,
-                       std::complex<PetscScalar> * /*charge*/, std::complex<PetscScalar> * /*electron*/, std::complex<PetscScalar> * /*hole*/) { return false; }
+  virtual bool Dynamic(const bool, const PetscScalar & /*p*/, const PetscScalar & /*n*/, const PetscScalar & /*ni*/, const PetscScalar & /*Tp*/,
+                       const PetscScalar & /*Tn*/, const PetscScalar & /*Tl*/, const PetscScalar & /*EcEi*/, const PetscScalar & /*EiEv*/,
+                       const PetscScalar & /*omega*/, const unsigned int /*n_dir*/, std::complex<PetscScalar> * /*charge*/,
+                       std::complex<PetscScalar> * /*electron*/, std::complex<PetscScalar> * /*hole*/, std::complex<PetscScalar> * /*heat*/) { return false; }
 
   /**
    * the time derivative of the trapped electrons as the solver takes it for the carriers:

@@ -169,7 +169,7 @@ TEST_FORMS = {
     ],
     "bti": [
         _f("gate_stress", "Gate stress (V)", "Negative for every device: negative bias stress, with the other contacts at 0 V. It hurts "
-           "PMOS transistors, most when hot: set the temperature in Physics.", "-4"),
+           "PMOS transistors, most when hot: set the temperature in Physics. Positive needs the prefactors of your process.", "-4"),
         _f("drain_bias", "VDS of the measurement (V)", "", "0.05"),
         _f("start", "VGS start (V)", "", "0"),
         _f("stop", "VGS stop (V)", "", "3.3"),
@@ -185,6 +185,10 @@ TEST_FORMS = {
         _f("nit_time", "Interface traps: power of the time", "Optional. Default 0.25.", ""),
         _f("nit_ea", "Interface traps: activation energy (eV)", "Optional. Default 0.20. The prefactor belongs to it.", ""),
         _f("field_power", "Power of the oxide field", "Optional, of both. Default 1.5.", ""),
+        _f("nf_field", "Fixed charge: power of the field", "Optional. Default: that of both.", ""),
+        _f("nit_field", "Interface traps: power of the field", "Optional. Default: that of both.", ""),
+        _f("nit_tox", "Interface traps: power of 1/oxide thickness", "Optional. Default 1, from 2.2–2.7 nm oxides. 0: the thickness does not "
+           "count, which thick oxides may be closer to; the prefactor then is the traps themselves.", ""),
         _f("ramp_step", "Ramp step (V)", "", "0.1"),
         _f("temperatures", "Temperatures (K)", "Optional. Stress and measurement at each, for example 350, 400.", ""),
     ],
@@ -204,12 +208,14 @@ TEST_FORMS = {
         _f("measured_time", "Stress time of that measurement (s)", "", ""),
         _f("limit", "Largest loss allowed (%)", "For the life; of the same current as the measured loss.", "10"),
         _f("criterion", "VT current criterion (A/µm)", "", "1e-7"),
-        _f("rate", "Damage prefactor", "Optional: your process. Default 3.8e13 (cm⁻²), from one 0.7 µm NMOS with lightly doped drains.", ""),
+        _f("rate", "Damage prefactor", "Optional: your process. Default 1.78e14 (cm⁻²), from one 0.7 µm NMOS with lightly doped drains.", ""),
         _f("power", "Power of the time", "Optional. Default 0.22, the same transistor; 0.5 to 0.7 is usual without lightly doped drains.", ""),
-        _f("free_path", "Mean free path (cm)", "Optional. Default 4.6e-7 for an NMOS, 2.8e-7 for a PMOS. Shorter: the loss grows faster with the drain "
+        _f("free_path", "Mean free path (cm)", "Optional. Default 4.9e-7 for an NMOS, 3.0e-7 for a PMOS. Shorter: the loss grows faster with the drain "
            "voltage. Fit the substrate current of your transistor first.", ""),
         _f("reach", "Reach (cm)", "Optional. Default 9e-7: how far hot carriers get to the interface. Larger: more traps in the channel, and a "
            "larger shift of VT for the same loss of current.", ""),
+        _f("relax", "Energy relaxation length (cm)", "Optional. Default 6.5e-6, electrons in silicon: over this distance the carriers take up the energy "
+           "of the field. 0: at once, which makes short, steep junctions too hot.", ""),
         _f("energy", "Energy that breaks a bond (eV)", "Optional. Default 3.7. Only its ratio to the mean free path counts: fit one of them.", ""),
         _f("most", "Largest trap density (cm⁻²)", "Optional. Default 1e13.", ""),
         _f("ramp_step", "Ramp step (V)", "", "0.1"),

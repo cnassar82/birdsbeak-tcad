@@ -86,7 +86,7 @@ void InsulatorSemiconductorInterfaceBC::DDMAC_Fill_Matrix_Vector( Mat A, Vec b, 
           unsigned int node_Tn_offset  = sregion->ebm_variable_offset(E_TEMP);
           unsigned int node_Tp_offset  = sregion->ebm_variable_offset(H_TEMP);
 
-          DDMAC::add_surface_recombination(A, sregion, fvm_nodes[0], T_external());
+          DDMAC::add_surface_recombination(A, sregion, fvm_nodes[0], T_external(), true);
 
           if (sregion->get_advanced_model()->Trap)
           {
@@ -171,8 +171,8 @@ void InsulatorSemiconductorInterfaceBC::DDMAC_Fill_Matrix_Vector( Mat A, Vec b, 
 
             if(sregion->get_advanced_model()->enable_Tl())
             {
-              AutoDScalar EcEi = 0.5*Eg + 0.5*kb*T*log(node_data->Nc()/node_data->Nv());
-              AutoDScalar EiEv = 0.5*Eg - 0.5*kb*T*log(node_data->Nc()/node_data->Nv());
+              const AutoDScalar dEi = 0.5*kb*T*log(sregion->material()->band->Nc(T)/sregion->material()->band->Nv(T));
+              const AutoDScalar EcEi = 0.5*Eg + dEi, EiEv = 0.5*Eg - dEi;
               AutoDScalar H = sregion->material()->trap->TrapHeat(false,p,n,ni,Tp,Tn,T,EcEi,EiEv);
               MatSetValues(A, 1, &index_re[node_Tl_offset], n_node_var, &index_re[0], (H*boundary_area).getADValue(),   ADD_VALUES);
               MatSetValues(A, 1, &index_im[node_Tl_offset], n_node_var, &index_im[0], (H*boundary_area).getADValue(),   ADD_VALUES);

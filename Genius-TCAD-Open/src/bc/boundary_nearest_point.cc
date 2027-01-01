@@ -46,14 +46,15 @@ namespace
     BoundaryCondition * bc;
     SimulationRegion * region;           // where the potential of the gate is solved
     bool covered;                        // by an insulator of another material than that of the interface
-    unsigned int gate;                   // number of the conductor; of the insulator for a gate drawn as a line
+    bool shield;                         // no gate but another semiconductor (the film above a buried oxide): it hides the gates behind it
+    unsigned int gate;                   // number of the conductor; of the boundary for a gate drawn as a line
     std::vector<const Node *> nodes;
     Point low, high;
     bool operator<(const GateFace & f) const { return low(0) < f.low(0); }
   };
 
-  /// nearest point of a side as weights of its nodes; returns the distance
-  double nearest(const GateFace & f, const Elem * side, const Point & p, std::vector<double> & w)
+  /// nearest point of a side as weights of its nodes; returns the distance. way: from p to this point
+  double nearest(const GateFace & f, const Elem * side, const Point & p, std::vector<double> & w, Point & way)
   {
     w.assign(f.nodes.size(), 0.0);
     if( f.nodes.size() == 2 )
@@ -62,7 +63,8 @@ namespace
       const double s = std::min(std::max(((p - a)*d)/(d*d), 0.0), 1.0);
       w[0] = 1 - s;
       w[1] = s;
-      return (p - a - d*s).size();
+      way = a + d*s - p;
+      return way.size();
     }
     Real dist;
     const Point q = side->nearest_point(p, &dist);
@@ -75,6 +77,7 @@ namespace
       sum += w[i];
     }
     for(size_t i=0; i<w.size(); ++i) w[i] /= sum;
+    way = q - p;
     return dist;
   }
 
@@ -89,18 +92,20 @@ namespace
 
 /*---------------------------------------------------------------------
  * the gate opposite to each node of this interface: the nearest side of an ideal gate (a conductor or a line of the
- * mesh), of polysilicon, of a resistive metal or of a floating gate, through this insulator alone. Within 30 nm it takes part in the
- * gate current; farther ones, up to 200 nm in flat devices, are for the field of thick oxides under stress (aging.cc) and carry
- * no current. A conductor that touches the semiconductor is a contact of it and not a gate (2026-12-31).
- * A gate behind a second insulator (high-k) still has paths through this one alone, around its edge. Such a gate has more nodes
- * below it that are nearer through the other insulator than through this one; the field at all its nodes then counts as unknown.
- * Nodes beside the edge of a gate reach its corner through both, for example next to a nitride spacer, and decide nothing (2027-01-01)
+ * mesh), of polysilicon, of a resistive metal or of a floating gate. A conductor that touches the semiconductor is a contact of it
+ * and not a gate (2026-12-31).
+ * Within 30 nm, through this insulator alone, it takes part in the gate current. A gate behind a second insulator (high-k) still
+ * has paths through this one, around its edge: those carry nothing, for what flows through the stack is not modelled, and the
+ * rest alone would pass for the current of the gate. A gate is such a one if a node straight below it reaches it through the second
+ * insulator first; nodes beside the edge reach its corner through both, for example next to a nitride spacer, and decide nothing.
+ * A gate behind another semiconductor is none for this interface.
+ * The distance through any insulators, up to 2 um in flat devices, is for ageing and breakdown (aging.cc) (2027-01-01)
  */
 void InsulatorSemiconductorInterfaceBC::_find_nearest_points_in_gate_region()
 {
   SimulationSystem & system = this->system();
   const MeshBase & mesh = system.mesh();
-  const double far = mesh.mesh_dimension() == 2 ? 200*nm : tunneling_reach();
+  const double far = mesh.mesh_dimension() == 2 ? 2000*nm : tunneling_reach();
   BoundaryConditionCollector * bcs = system.get_bcs();
 
   SimulationRegion * semiconductor_region = bc_regions().first;
@@ -108,9 +113,8 @@ void InsulatorSemiconductorInterfaceBC::_find_nearest_points_in_gate_region()
   assert(semiconductor_region->type() == SemiconductorRegion);
 
   _gate_target.clear();
-  _far_gate_target.clear();
+  _gate_above.clear();
   _gate_regions.clear();
-  _covered_gate_total = 0;
 
   // regions in contact with the semiconductor
   std::set<const SimulationRegion *> touching;
@@ -135,6 +139,7 @@ void InsulatorSemiconductorInterfaceBC::_find_nearest_points_in_gate_region()
   }
 
   std::vector<GateFace> faces;
+  std::map<const Node *, Point> normal;         // of this interface, out of the semiconductor: the sum of its sides at the node
   if( !channel.empty() )
   {
     std::vector<unsigned int>       elems;
@@ -144,6 +149,13 @@ void InsulatorSemiconductorInterfaceBC::_find_nearest_points_in_gate_region()
     for(size_t k=0; k<elems.size(); ++k)
     {
       BoundaryCondition * bc = bcs->get_bc_by_bd_id(bds[k]);
+      if( bc == this )
+      {
+        const Elem * elem = mesh.elem(elems[k]);
+        const Point out = elem->outside_unit_normal(sides[k])*(system.region(elem->subdomain_id()) == semiconductor_region ? 1.0 : -1.0);
+        AutoPtr<Elem> side = elem->build_side(sides[k], false);
+        for(unsigned int n=0; n<side->n_nodes(); ++n) normal[side->get_node(n)] += out;
+      }
       if( bc == NULL || bc == this ) continue;
       const BCType type = bc->bc_type();
       if( type != GateContact && type != ChargedContact && type != IF_Insulator_Metal && type != IF_Insulator_Semiconductor ) continue;
@@ -160,19 +172,20 @@ void InsulatorSemiconductorInterfaceBC::_find_nearest_points_in_gate_region()
       }
       if( insulator == NULL ) continue;
       if( conductor && touching.count(conductor) ) continue;
+      bool shield = false;
       if( type == IF_Insulator_Semiconductor )
       {
         // two semiconductors: once, from the channel. The gate is the polysilicon of the two, else that of the higher number
         const bool gate = conductor->material() == "PolySi", self = semiconductor_region->material() == "PolySi";
-        if( self && !gate ) continue;
-        if( self == gate && semiconductor_region->subdomain_id() > conductor->subdomain_id() ) continue;
+        shield = (self && !gate) || (self == gate && semiconductor_region->subdomain_id() > conductor->subdomain_id());
       }
 
       GateFace f;
       f.elem = mesh.elem(elems[k]);
       f.bc = bc;
       f.covered = insulator->material() != insulator_region->material();
-      f.gate = (conductor ? conductor : insulator)->subdomain_id();
+      f.shield = shield;
+      f.gate = conductor ? conductor->subdomain_id() : system.n_regions() + bcs->get_bc_index_by_bd_id(bds[k]);
       f.region = (type == GateContact || type == ChargedContact) ? system.region(f.elem->subdomain_id()) : conductor;
       AutoPtr<Elem> side = f.elem->build_side(sides[k], false);
       f.low = Point(1e30, 1e30, 1e30);
@@ -194,64 +207,78 @@ void InsulatorSemiconductorInterfaceBC::_find_nearest_points_in_gate_region()
   std::set<const Elem *> used;
   std::set< std::pair<const Node *, SimulationRegion *> > gate_nodes;
   std::vector<double> w, best_w;
-  std::vector<unsigned int> open(system.n_regions(), 0), covered(system.n_regions(), 0);   // nodes of each gate
+  std::vector<const Elem *> target_elem;
+  std::vector<unsigned int> stacked(system.n_regions() + bcs->n_bcs(), 0);   // nodes straight below each gate, behind a second insulator
+  std::vector<GateTarget> targets;
+  std::vector< std::pair<unsigned int, bool> > gate_of;                       // of each target: its gate, and if that stands straight above
   for(size_t n=0; n<channel.size() && !faces.empty(); ++n)
   {
     const Point p = *channel[n];
     GateFace key;
     key.low(0) = p(0) - far - width;
     const GateFace * best = NULL, * best_covered = NULL;
-    double t = far, other = far;
+    double t = far, other = far, shield = far;
+    Point way, best_way, other_way;
     for(std::vector<GateFace>::const_iterator f=std::lower_bound(faces.begin(), faces.end(), key); f!=faces.end() && f->low(0) <= p(0) + std::max(t, other); ++f)
     {
-      if( box_distance(*f, p) >= (f->covered ? other : t) ) continue;
+      if( box_distance(*f, p) >= (f->shield ? shield : f->covered ? other : t) ) continue;
       AutoPtr<Elem> side(NULL);
       if( f->nodes.size() != 2 )
       {
         side = Elem::build(f->nodes.size() == 3 ? TRI3 : QUAD4);
         for(size_t i=0; i<f->nodes.size(); ++i) side->set_node(i) = const_cast<Node *>(f->nodes[i]);
       }
-      const double d = nearest(*f, side.get(), p, w);
-      if( f->covered ) { if( d < other ) { other = d; best_covered = &*f; } }
-      else if( d < t*(1 - 1e-9) ) { t = d; best = &*f; best_w = w; }
+      const double d = nearest(*f, side.get(), p, w, way);
+      if( f->shield ) shield = std::min(shield, d);
+      else if( f->covered ) { if( d < other ) { other = d; best_covered = &*f; other_way = way; } }
+      else if( d < t*(1 - 1e-9) ) { t = d; best = &*f; best_w = w; best_way = way; }
     }
-    if( best_covered && other < t*(1 - 1e-6) ) ++covered[best_covered->gate];
-    else if( best && t < other*(1 - 1e-6) ) ++open[best->gate];
-    if( best == NULL || t < 1e-3*nm ) continue;
+    if( std::min(t, other) < 1e-3*nm || shield < std::min(t, other) || !(best || best_covered) ) continue;
+
+    // straight above: within 15 degrees of the normal, for the surface and the gate need not be parallel (bird's beak)
+    const Point & norm = normal[channel[n]];
+    const bool behind = best_covered && other < t*(1 - 1e-6);              // the second insulator is in the way
+    const Point & nearest_way = behind ? other_way : best_way;
+    GateAbove above;
+    above.t = std::min(t, other);
+    above.below = nearest_way*norm > 0.966*above.t*norm.size();
+    _gate_above[channel[n]] = above;
+    if( behind && above.below && other <= tunneling_reach() ) ++stacked[best_covered->gate];
+    if( behind || best == NULL || t > tunneling_reach() ) continue;
 
     GateTarget target;
     target.node = channel[n];
     target.region = best->region;
     target.bc = best->bc;
     target.t = t;
-    target.gate = best->gate;
-    target.covered = false;
     for(size_t i=0; i<best->nodes.size(); ++i)
     {
       GateTarget::GatePoint point = {best->nodes[i], best_w[i], NULL};
       BoundaryCondition * own = bcs->get_bc_by_bd_id(mesh.boundary_info->boundary_id(best->nodes[i]));
       if( own && own->is_electrode() ) point.electrode = own;
       target.points.push_back(point);
-      gate_nodes.insert(std::make_pair(best->nodes[i], best->region));
     }
-    if( t <= tunneling_reach() )
-    {
-      _gate_target.push_back(target);
-      _gate_regions.insert(best->region);
-    }
-    else _far_gate_target.push_back(target);
-    used.insert(best->elem);
+    targets.push_back(target);
+    gate_of.push_back(std::make_pair(best->gate, above.below));
+    target_elem.push_back(best->elem);
   }
 
+  Parallel::sum(stacked);
+  for(size_t k=0; k<targets.size(); ++k)
+  {
+    if( stacked[gate_of[k].first] > 0 && !gate_of[k].second ) continue;     // a path around the edge of a high-k gate
+    const GateTarget & target = targets[k];
+    _gate_target.push_back(target);
+    _gate_regions.insert(target.region);
+    for(size_t i=0; i<target.points.size(); ++i) gate_nodes.insert(std::make_pair(target.points[i].node, target.region));
+    used.insert(target_elem[k]);
+  }
+  _stacked_total = 0;
+  for(size_t g=0; g<stacked.size(); ++g) _stacked_total += stacked[g];
   _gate_target_total = _gate_target.size();
-  _far_gate_target_total = _far_gate_target.size();
+  _gate_above_total = _gate_above.size();
   Parallel::sum(_gate_target_total);
-  Parallel::sum(_far_gate_target_total);
-  Parallel::sum(open);
-  Parallel::sum(covered);
-  for(size_t g=0; g<open.size(); ++g) if( covered[g] > open[g] ) _covered_gate_total += covered[g];
-  for(size_t k=0; k<_gate_target.size(); ++k) _gate_target[k].covered = covered[_gate_target[k].gate] > open[_gate_target[k].gate];
-  for(size_t k=0; k<_far_gate_target.size(); ++k) _far_gate_target[k].covered = covered[_far_gate_target[k].gate] > open[_far_gate_target[k].gate];
+  Parallel::sum(_gate_above_total);
 
   // the gate may belong to another processor: keep a copy of its elements and nodes here
   std::set< std::pair<Node *, unsigned int> > copies;

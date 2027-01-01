@@ -168,7 +168,7 @@ void InsulatorSemiconductorInterfaceBC::DDM2_Function(PetscScalar * x, Vec f, In
               mt->mapping(fvm_nodes[i]->root_node(), node_data, SolverSpecify::clock);
               mt->band->nie(p, n, T);
               PetscScalar GSurf = - mt->band->R_Surf(p, n, T) * boundary_area; //generation due to SRH
-              PetscScalar HR = -GSurf*(node_data->Eg() + 3*PhysicalUnit::kb*T); // heat transferred to lattice
+              PetscScalar HR = -GSurf*(mt->band->Eg(T) + 3*PhysicalUnit::kb*T); // heat transferred to lattice
 
               VecSetValue(f, fvm_nodes[i]->global_offset()+1, GSurf, ADD_VALUES);
               VecSetValue(f, fvm_nodes[i]->global_offset()+2, GSurf, ADD_VALUES);
@@ -197,8 +197,8 @@ void InsulatorSemiconductorInterfaceBC::DDM2_Function(PetscScalar * x, Vec f, In
               if (TrapHole != 0)
                 VecSetValue(f, fvm_nodes[i]->global_offset()+2, -TrapHole, ADD_VALUES);
 
-              PetscScalar EcEi = 0.5*node_data->Eg() + 0.5*kb*T*log(node_data->Nc()/node_data->Nv());
-              PetscScalar EiEv = 0.5*node_data->Eg() - 0.5*kb*T*log(node_data->Nc()/node_data->Nv());
+              const PetscScalar Eg = sregion->material()->band->Eg(T), dEi = 0.5*kb*T*log(sregion->material()->band->Nc(T)/sregion->material()->band->Nv(T));
+              const PetscScalar EcEi = 0.5*Eg + dEi, EiEv = 0.5*Eg - dEi;
               PetscScalar H    = sregion->material()->trap->TrapHeat(false,p,n,ni,T,T,T,EcEi,EiEv);
               VecSetValue(f, fvm_nodes[i]->global_offset()+3, H*boundary_area, ADD_VALUES);
             }
@@ -379,7 +379,7 @@ void InsulatorSemiconductorInterfaceBC::DDM2_Jacobian(PetscScalar * x, SparseMat
               {
                 // surface recombination
                 AutoDScalar GSurf = - mt->band->R_Surf(p, n, T) * boundary_area;
-                AutoDScalar HR = -GSurf*(node_data->Eg() + 3*PhysicalUnit::kb*T); // heat transferred to lattice
+                AutoDScalar HR = -GSurf*(mt->band->Eg(T) + 3*PhysicalUnit::kb*T); // heat transferred to lattice
 
                 jac->add_row(  index[1],  4,  &index[0],  GSurf.getADValue() );
                 jac->add_row(  index[2],  4,  &index[0],  GSurf.getADValue() );
@@ -398,8 +398,8 @@ void InsulatorSemiconductorInterfaceBC::DDM2_Jacobian(PetscScalar * x, SparseMat
                 jac->add_row(  index[1],  4,  &index[0],  GElec.getADValue() );
                 jac->add_row(  index[2],  4,  &index[0],  GHole.getADValue() );
 
-                AutoDScalar EcEi = 0.5*node_data->Eg() + 0.5*kb*T*log(node_data->Nc()/node_data->Nv());
-                AutoDScalar EiEv = 0.5*node_data->Eg() - 0.5*kb*T*log(node_data->Nc()/node_data->Nv());
+                const AutoDScalar Eg = mt->band->Eg(T), dEi = 0.5*kb*T*log(mt->band->Nc(T)/mt->band->Nv(T));
+                const AutoDScalar EcEi = 0.5*Eg + dEi, EiEv = 0.5*Eg - dEi;
                 AutoDScalar H = mt->trap->TrapHeat(false,p,n,ni,T,T,T,EcEi,EiEv);
                 jac->add_row(  index[3],  4,  &index[0],  (H*boundary_area).getADValue() );
 

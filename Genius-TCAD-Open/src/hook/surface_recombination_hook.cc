@@ -203,9 +203,8 @@ void  SurfaceRecombHook::_surface_recombination(const BoundaryCondition * bc, do
         {
           // consider charge trapping in semiconductor bulk (bulk_flag=true)
 
-          // call the Trap MPI to calculate trap occupancy using the local carrier densities and lattice temperature
+          // the occupancy is that of the accepted step: a new Calculate() would count this step twice, its history has moved on
           PetscScalar ni = sregion->material()->band->nie(p, n, T);
-          sregion->material()->trap->Calculate(false,p,n,ni,T);
 
           // calculate the rates of electron and hole capture
           PetscScalar TrapElec = sregion->material()->trap->ElectronTrapRate(false,n,ni,T) * boundary_area;

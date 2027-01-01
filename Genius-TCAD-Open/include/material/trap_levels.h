@@ -4,7 +4,10 @@
 // A trap level of the density N at the energy E_t above the intrinsic level holds n_t electrons:
 //
 //   dn_t/dt = s_n v n (N - n_t) - s_n v n_1 n_t - s_p v p n_t + s_p v p_1 (N - n_t)
-//   n_1 = n_i exp(E_t/kT)/g_n,  p_1 = n_i exp(-E_t/kT)/g_p,  v = 1e7 cm/s sqrt(T/300 K)
+//   n_1 = n_i exp(E_t/kT)/g,  p_1 = n_i exp(-E_t/kT) g,  v = 1e7 cm/s sqrt(T/300 K)
+//
+// g: degeneracy of the occupied over that of the empty level (gn of the card; gp is 1/g). One number for both carriers, so that
+// n_1 p_1 = n_i^2: with two free ones, as up to 2027-01-01, the traps recombined in equilibrium.
 //
 // The time derivative is the one the solver uses for the carriers (set_time), so that charge is conserved exactly.
 
@@ -35,8 +38,8 @@ private:
     std::string interface;       // for interface traps: the density is that of this interface
     PetscScalar density;         // bulk: everywhere in the region; interface: on that interface
     PetscScalar prefactor;
-    PetscScalar E_t, sigma_n, sigma_p, g_n, g_p;
-    Spec() : charge(Neutral), type(Bulk), density(0), prefactor(1), E_t(0), sigma_n(0), sigma_p(0), g_n(1), g_p(1) {}
+    PetscScalar E_t, sigma_n, sigma_p, g;
+    Spec() : charge(Neutral), type(Bulk), density(0), prefactor(1), E_t(0), sigma_n(0), sigma_p(0), g(1) {}
   };
 
   /// the traps of one kind at one place
@@ -76,6 +79,15 @@ private:
 
   void _forget() { _last_point = NULL; _last_traps = NULL; }
 
+  /// the present node has traps of this kind. They are made again for every PMI card, also one that only prints or has an error
+  bool _has(const int spec)
+  {
+    if( const Traps * traps = _here(_specs[spec].type == Bulk) )
+      for(Traps::const_iterator t=traps->begin(); t!=traps->end(); ++t)
+        if( t->spec == spec ) return true;
+    return false;
+  }
+
   static PetscScalar & _occupancy(Trap & t, const PetscScalar &) { return t.n_t; }
   static AutoDScalar & _occupancy(Trap & t, const AutoDScalar &) { return t.n_t_AD; }
 
@@ -88,13 +100,19 @@ private:
   /// a density of an unfinished Newton step may be negative, and the sum of the rates then zero
   template <class S> static S _positive(const S & x) { return x < 0.0 ? S(0.0) : x; }
 
+  /// exp(x) that stays a number: below 10 K the levels are more than 700 kT from midgap
+  template <class S> static S _exp(const S & x) { return x > 690.0 ? S(std::exp(690.0)) : S(exp(x)); }
+
+  /// the occupancy of these rates. Without any rate (one kind of carrier is captured, and there is none of it) it stays what it was
+  template <class S> static S _share(const S & filled, const S & all, const PetscScalar before) { return all > 0.0 ? S(filled/all) : S(before); }
+
   template <class S> Rates<S> _electrons(const Trap & trap, const S & n, const S & ni, const S & Tl) const
   {
     const Spec & t = _specs[trap.spec];
     const S v = _velocity(Tl);
     Rates<S> r;
     r.capture = t.sigma_n*v*_positive(n);
-    r.emission = t.sigma_n*v/t.g_n*ni*exp(t.E_t/kb/Tl);
+    r.emission = t.sigma_n*v/t.g*ni*_exp(S(t.E_t/kb/Tl));
     return r;
   }
 
@@ -104,7 +122,7 @@ private:
     const S v = _velocity(Tl);
     Rates<S> r;
     r.capture = t.sigma_p*v*_positive(p);
-    r.emission = t.sigma_p*v/t.g_p*ni*exp(-t.E_t/kb/Tl);
+    r.emission = t.sigma_p*v*t.g*ni*_exp(S(-t.E_t/kb/Tl));
     return r;
   }
 
@@ -115,8 +133,8 @@ private:
     for(Traps::iterator t=traps->begin(); t!=traps->end(); ++t)
     {
       const Rates<S> rn = _electrons(*t, n, ni, Tl), rp = _holes(*t, p, ni, Tl);
-      _occupancy(*t, n) = (t->N*(rn.capture + rp.emission) - _time[1]*t->last[0] - _time[2]*t->last[1])
-                          /(rn.capture + rn.emission + rp.capture + rp.emission + _time[0]);
+      _occupancy(*t, n) = _share(S(t->N*(rn.capture + rp.emission) - _time[1]*t->last[0] - _time[2]*t->last[1]),
+                                 S(rn.capture + rn.emission + rp.capture + rp.emission + _time[0]), t->last[0]);
     }
   }
 
@@ -193,7 +211,7 @@ private:
 
   int _error(const std::string & text)
   {
-    _calibrate_error_info += "Trap: " + text;
+    _calibrate_error_info += "Trap: " + text + ". This card is ignored.\n";
     return 1;
   }
 
@@ -232,15 +250,16 @@ public:
       }
   }
 
-  bool Dynamic(const bool bulk, const PetscScalar &p, const PetscScalar &n, const PetscScalar &ni, const PetscScalar &Tl,
-               const PetscScalar &omega, const unsigned int n_dir,
-               std::complex<PetscScalar> * charge, std::complex<PetscScalar> * electron, std::complex<PetscScalar> * hole)
+  bool Dynamic(const bool bulk, const PetscScalar &p, const PetscScalar &n, const PetscScalar &ni, const PetscScalar &Tp, const PetscScalar &Tn,
+               const PetscScalar &Tl, const PetscScalar &EcEi, const PetscScalar &EiEv, const PetscScalar &omega, const unsigned int n_dir,
+               std::complex<PetscScalar> * charge, std::complex<PetscScalar> * electron, std::complex<PetscScalar> * hole,
+               std::complex<PetscScalar> * heat)
   {
     if( Traps * traps = _here(bulk) )
       for(Traps::iterator t=traps->begin(); t!=traps->end(); ++t)
       {
         const Rates<PetscScalar> rn = _electrons(*t, n, ni, Tl), rp = _holes(*t, p, ni, Tl);
-        const PetscScalar An = rn.capture + rn.emission, Ap = rp.capture + rp.emission;
+        const PetscScalar An = rn.capture + rn.emission, Ap = rp.capture + rp.emission, E_t = _specs[t->spec].E_t;
         const std::complex<PetscScalar> lag = -std::complex<PetscScalar>(0, omega)/std::complex<PetscScalar>(An + Ap, omega);
         for(unsigned int i=0; i<n_dir; ++i)
         {
@@ -248,6 +267,7 @@ public:
           if( _specs[t->spec].charge != Neutral ) charge[i] -= e*dnt;
           electron[i] -= An*dnt;
           hole[i]     += Ap*dnt;
+          heat[i]     += (Ap*(1.5*kb*Tp + EiEv + E_t) - An*(1.5*kb*Tn + EcEi - E_t))*dnt;      // as in _heat()
         }
       }
     return true;
@@ -305,7 +325,7 @@ public:
         if( t->spec == spec )
         {
           const Rates<PetscScalar> rn = _electrons(*t, n, ni, Tl), rp = _holes(*t, p, ni, Tl);
-          t->n_t = t->N*(rn.capture + rp.emission)/(rn.capture + rn.emission + rp.capture + rp.emission);
+          t->n_t = _share(t->N*(rn.capture + rp.emission), rn.capture + rn.emission + rp.capture + rp.emission, t->last[0]);
           t->n_t_AD = t->n_t;
           t->last[0] = t->last[1] = t->last[2] = t->n_t;
         }
@@ -317,7 +337,7 @@ public:
     for(unsigned int i=0; i<_specs.size(); ++i)
     {
       const Spec & t = _specs[i];
-      if( t.type != Bulk ) continue;
+      if( t.type != Bulk || _has(i) ) continue;
       PetscScalar N = t.density*t.prefactor;
       if( !t.profile.empty() ) N += ReadRealVariable(t.profile)*t.prefactor;
       if( N > 0 ) _add(i, N);
@@ -330,7 +350,7 @@ public:
     for(unsigned int i=0; i<_specs.size(); ++i)
     {
       const Spec & t = _specs[i];
-      if( t.type != Interface ) continue;
+      if( t.type != Interface || _has(i) ) continue;
       PetscScalar N = 0.0;
       if( !t.profile.empty() ) N += ReadRealVariable(t.profile)*t.prefactor;
       if( !t.interface.empty() && t.interface == bc_label ) N += t.density*t.prefactor;
@@ -338,12 +358,14 @@ public:
     }
   }
 
-  /// one PMI Type=Trap card: a new kind of trap. The traps themselves are made by init_node() and init_bc_node()
+  /// one PMI Type=Trap card: a new kind of trap. The traps themselves are made by init_node() and init_bc_node(); those of earlier
+  /// cards and of ageing stay as they are
   int calibrate(std::vector<Parser::Parameter> & parameters)
   {
     Spec t;
     t.sigma_n = t.sigma_p = 4e-16*cm*cm;
     bool any = false, charge = false, if_density = false, bulk_density = false;
+    PetscScalar gn = 0.0, gp = 0.0;        // 0: not given
     for(std::vector<Parser::Parameter>::const_iterator it=parameters.begin(); it!=parameters.end(); ++it)
     {
       const std::string name = _lower(it->name());
@@ -370,14 +392,18 @@ public:
       else if( it->type() == Parser::REAL )
       {
         const PetscScalar v = it->get_real();
+        any = true;
         if( name == "prefactor" ) t.prefactor = v;
         else if( name == "energy" ) t.E_t = v*eV;
         else if( name == "sigman" ) t.sigma_n = v*cm*cm;
         else if( name == "sigmap" ) t.sigma_p = v*cm*cm;
-        else if( name == "gn" ) t.g_n = v;
-        else if( name == "gp" ) t.g_p = v;
+        else if( name == "gn" || name == "gp" )
+        {
+          if( !(v > 0) ) return _error("a degeneracy must be positive");
+          (name == "gn" ? gn : gp) = v;
+        }
         else if( name == "if.density" ) { t.density = v/(cm*cm); if_density = true; }
-        else if( name == "bulk.density" ) { t.density = v/(cm*cm*cm); any = bulk_density = true; }
+        else if( name == "bulk.density" ) { t.density = v/(cm*cm*cm); bulk_density = true; }
         else return _error("unknown parameter " + it->name());
       }
     }
@@ -391,12 +417,13 @@ public:
     if( t.type == Interface && !t.interface.empty() && !if_density ) return _error("interface traps on " + t.interface + " need IF.Density");
     if( !t.profile.empty() && !HasVariable(t.profile) ) return _error("profile " + t.profile + " not exist");
     if( !charge ) return _error("no charge type for the trap specified");
-    if( t.density < 0 || t.sigma_n < 0 || t.sigma_p < 0 || t.g_n <= 0 || t.g_p <= 0 ) return _error("negative density, cross section or degeneracy");
+    if( t.density < 0 || t.prefactor < 0 || t.sigma_n < 0 || t.sigma_p < 0 ) return _error("negative density or cross section");
+    if( gn > 0 && gp > 0 && std::fabs(gn*gp - 1) > 1e-6 )
+      return _error("gn is the degeneracy of the occupied over that of the empty level and gp is 1/gn: give one of them");
+    t.g = gn > 0 ? gn : gp > 0 ? 1/gp : 1.0;
     if( t.sigma_n + t.sigma_p <= 0 ) return _error("one of the two cross sections must be positive");
 
     _specs.push_back(t);
-    _store.clear();
-    _forget();
     return 0;
   }
 
@@ -409,7 +436,7 @@ public:
       if( i == 0 )
         out << std::setw(10) << "Traps" << std::setw(24) << "where" << std::setw(10) << "charge" << std::setw(16) << "density"
             << std::setw(10) << "Et (eV)" << std::setw(16) << "sigma_n (cm^2)" << std::setw(16) << "sigma_p (cm^2)"
-            << std::setw(8) << "g_n" << std::setw(8) << "g_p" << std::endl;
+            << std::setw(8) << "gn" << std::endl;
       std::stringstream density;
       if( !t.profile.empty() ) density << t.prefactor << " x " << t.profile;
       else if( t.type == Bulk ) density << t.density*t.prefactor*(cm*cm*cm) << " cm^-3";
@@ -417,7 +444,7 @@ public:
       out << std::setw(10) << (t.type == Bulk ? "bulk" : "interface") << std::setw(24) << (t.interface.empty() ? "region" : t.interface)
           << std::setw(10) << (t.charge == Acceptor ? "acceptor" : t.charge == Donor ? "donor" : "neutral") << std::setw(16) << density.str()
           << std::setw(10) << t.E_t/eV << std::setw(16) << t.sigma_n/(cm*cm) << std::setw(16) << t.sigma_p/(cm*cm)
-          << std::setw(8) << t.g_n << std::setw(8) << t.g_p << std::endl;
+          << std::setw(8) << t.g << std::endl;
     }
     _param_string = out.str();
     return _param_string;

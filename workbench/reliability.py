@@ -14,7 +14,7 @@ twenty (tddb) from one laboratory to the next, so a prediction for a process nee
 from __future__ import annotations
 
 import json
-from math import copysign, exp, inf, log
+from math import copysign, exp, inf, log, log1p
 
 from curves import read_table
 import time_tests
@@ -36,14 +36,16 @@ MAX_TIMES, MAX_RATES, MAX_LEVELS = 12, 8, 12
 NF, NF_TIME, NF_EA = 1.35e11, 0.14, 0.15
 NIT, NIT_TIME, NIT_EA = 2.2e12, 0.25, 0.20
 NBTI_FIELD = 1.5
+NIT_TOX = 1                       # power of 1 nm/t_ox
 
 # Hot carriers: dNit = HC_RATE (K t)^HC_POWER. K: the lucky electrons that reach the interface (A/cm), the integral of
-# J exp(-HC_ENERGY/(HC_LAMBDA F)) exp(-distance/HC_REACH)/HC_REACH over the silicon, F: force of the quasi-Fermi level (Genius, aging.cc).
+# J exp(-HC_ENERGY/(HC_LAMBDA F)) exp(-distance/HC_REACH)/HC_REACH over the silicon, F: force of the quasi-Fermi level, which the carriers
+# take up and lose over HC_RELAX along their way (Genius, aging.cc): 65 nm, electrons in silicon (Slotboom et al., IEDM 1991), not fitted.
 # From one NMOS, 15 nm oxide, 0.7 um (Aminzadeh, Oregon State 1993), refitted 2027-01-01: the rate and the mean free path (cm) from the
-# loss of current after 10 stresses (VD 5.5 to 7.5 V, VG 1 to 3 V), the power from its growth with time, the reach (cm) from the shift of
-# VT; 3.7 eV from the literature. Only energy/path counts. The path is an effective one: shorter than that behind impact ionization at
-# the surface (6.8 nm), for the simulated field grows too slowly with the drain voltage
-HC_RATE, HC_POWER, HC_ENERGY, HC_LAMBDA, HC_REACH = 3.8e13, 0.22, 3.7, 4.6e-7, 9e-7
+# loss of current after 10 stresses (VD 5.5 to 7.5 V, VG 1 to 3 V; the path from its growth with the drain voltage), the power from its
+# growth with time, the reach (cm) from the shift of VT; 3.7 eV from the literature. Only energy/path counts. The path is an effective
+# one: shorter than that behind impact ionization at the surface (6.8 nm)
+HC_RATE, HC_POWER, HC_ENERGY, HC_LAMBDA, HC_REACH, HC_RELAX = 1.78e14, 0.22, 3.7, 4.9e-7, 9e-7, 6.5e-6
 HC_MAX = 1e13                     # cm^-2, no more traps than this at any place
 # Holes have a shorter free path, by the ratio of Genius' two values for impact ionization (6.32e-7 and 1.045e-6 cm). In an NMOS
 # they matter only with impact=local, which makes them. No measurement of a PMOS backs the law: its place of the damage is an
@@ -73,8 +75,13 @@ def ln_median_life(model, field, temperature, law=None):
     if model == "e":
         a, h, p = law or TDDB_E
         return a + (h - p * field) / (KB * temperature)
-    a, g, d = law or TDDB_1E
-    return a + g / field * (1 + d / KB * (1 / temperature - 1 / 300))
+    a, g, _ = law or TDDB_1E
+    return a + g / field * _field_factor(temperature, law)
+
+
+def _field_factor(temperature, law=None):
+    """How much steeper the 1/E model is than at 300 K, linear in 1/T as published; from 0 on it means nothing"""
+    return 1 + (law or TDDB_1E)[2] / KB * (1 / temperature - 1 / 300)
 
 
 def ln_device_life(model, fields, areas, temperature, slope, law=None, law_area=TDDB_AREA):
@@ -181,13 +188,24 @@ def _crossing(volts, currents, criterion):
     return None
 
 
+def _rows(directory, name):
+    """A table of Genius, None if it stopped before the first row"""
+    try:
+        table = time_tests._table(directory, name)
+    except (OSError, ValueError, IndexError):
+        return None
+    return table if len(table[1]) else None
+
+
 def hysteresis_result(directory, measurement):
     import numpy as np
     gate, drain, source = (measurement[name] for name in ("gate", "drain", "source"))
     rows, kcl, fast, finished = [], 0.0, set(), set()
     for curve in measurement["curves"]:
         rate = curve["rate"]
-        table = time_tests._table(directory, curve["file"])
+        table = _rows(directory, curve["file"])
+        if table is None:
+            continue
         volts = time_tests._column(table, f"Vapp({gate}) [V]")
         span = abs(measurement["stop_V"] - measurement["start_V"])
         if abs(volts - measurement["stop_V"]).min() < 0.01 * span and abs(volts[-1] - measurement["start_V"]) < 0.01 * span:
@@ -248,21 +266,30 @@ def _ageing(kind, values, number, magnitude):
 
 
 def bti_cards(values, number, magnitude, fmt):
-    """Transfer curve, stress at a gate voltage with the other contacts at 0 V, and the curve after each time."""
+    """Transfer curve, stress at a gate voltage with the other contacts at 0 V, and the curve after each time.
+
+    The published constants are those of negative bias stress. At a positive gate voltage electrons are trapped instead: that takes
+    constants of the process, and the fixed charge is negative."""
     meta = _ageing(BTI, values, number, magnitude)
     drain, gate, prefix = meta["drain"], meta["gate"], meta["prefix"]
     start, stop, step = number("start"), number("stop"), magnitude("sweep_step")
     stress = number("gate_stress")
-    if stress >= 0:
-        raise ValueError("vgs.stress is negative: the law is that of negative bias stress (NBTI), which hurts a PMOS. Positive "
-                         "bias stress has no model here; on SiO2 it does little.")
+    if stress == 0:
+        raise ValueError("vgs.stress= is the gate voltage of the stress, not 0: negative for NBTI, which hurts a PMOS.")
+    given = lambda name: bool((values.get(name) or "").strip())  # noqa: E731
+    if stress > 0 and not (given("nf") or given("nit")):
+        raise ValueError("The built-in constants are those of a negative vgs.stress (NBTI). Positive bias stress hurts little on SiO2; for other "
+                         "gate stacks give the constants of your process (nf=, the trapped electrons, and nit=).")
     meta.update(stress_V=stress, limit_V=magnitude("limit"))
-    nf, nit, nf_time, nf_ea, nit_time, nit_ea, power = (time_tests._optional(values, name, number, default) for name, default in (
-        ("nf", NF), ("nit", NIT), ("nf_time", NF_TIME), ("nf_ea", NF_EA), ("nit_time", NIT_TIME), ("nit_ea", NIT_EA), ("field_power", NBTI_FIELD)))
-    if nf < 0 or nit < 0:
-        raise ValueError("The prefactors nf= and nit= are 0 or more.")
-    if not (0 < nf_time < 1 and 0 < nit_time < 1) or power <= 0:
-        raise ValueError("nf.time= and nit.time= are powers between 0 and 1, and field.power= is above 0.")
+    nf, nit, nf_time, nf_ea, nit_time, nit_ea, power, tox = (time_tests._optional(values, name, number, default) for name, default in (
+        ("nf", NF if stress < 0 else 0.0), ("nit", NIT if stress < 0 else 0.0), ("nf_time", NF_TIME), ("nf_ea", NF_EA), ("nit_time", NIT_TIME),
+        ("nit_ea", NIT_EA), ("field_power", NBTI_FIELD), ("nit_tox", NIT_TOX)))
+    nf_power, nit_power = (time_tests._optional(values, name, number, power) for name in ("nf_field", "nit_field"))
+    if nf < 0 or nit < 0 or tox < 0:
+        raise ValueError("The prefactors nf= and nit= and the power nit.tox= are 0 or more.")
+    if not (0 < nf_time < 1 and 0 < nit_time < 1) or min(nf_power, nit_power) <= 0:
+        raise ValueError("nf.time= and nit.time= are powers between 0 and 1, and field.power=, nf.field= and nit.field= are above 0.")
+    meta["nit_tox"] = tox
     cards = ["SOLVE Type=Equilibrium"]
     bias = _Bias(cards, magnitude("ramp_step"), fmt)
     bias.go(gate, start, prefix + "_ramp")
@@ -278,8 +305,8 @@ def bti_cards(values, number, magnitude, fmt):
     for index, time in enumerate(meta["times"], 1):
         name = f"{prefix}_t{index:02}"
         fixed, traps = nbti(time, meta["temperature_K"], nf, nit, nf_time, nf_ea, nit_time, nit_ea)
-        cards.append(f"AGING Type=Damage Nf={fmt(fixed)} Nf.Power={fmt(power)} Nit={fmt(traps)} Nit.Power={fmt(power)} Nit.Tox=1 "
-                     f"out.prefix={name}_damage")
+        cards.append(f"AGING Type=Damage {'Field=Positive ' if stress > 0 else ''}Nf={fmt(fixed)} Nf.Power={fmt(nf_power)} "
+                     f"Nit={fmt(traps)} Nit.Power={fmt(nit_power)} Nit.Tox={fmt(tox)} out.prefix={name}_damage")
         bias.go(gate, start if bias.at[gate] == stop else stop, name, step)
         meta["curves"].append({"name": time_name(time), "file": name + ".dat"})
     return time_tests._deck(meta, cards)
@@ -302,12 +329,15 @@ def hci_cards(values, number, magnitude, fmt):
     rate, power, energy, path, reach, most = (magnitude(name) if (values.get(name) or "").strip() else default for name, default in (
         ("rate", HC_RATE), ("power", HC_POWER), ("energy", HC_ENERGY), ("free_path", HC_LAMBDA if vds > 0 else HOLES * HC_LAMBDA),
         ("reach", HC_REACH), ("most", HC_MAX)))
+    relax = time_tests._optional(values, "relax", number, HC_RELAX)
+    if relax < 0:
+        raise ValueError("relax= is a length in cm, or 0: the carriers then have the energy of the field at their place.")
     loss, after = (magnitude(name) if (values.get(name) or "").strip() else None for name in ("measured_loss", "measured_time"))
     if (loss is None) != (after is None):
         raise ValueError("Give the measured loss of current (measured=, in %) and its stress time (measured.time=) together.")
     # the free path of the card is that of the channel's carriers, the other one keeps the ratio of the two
     electrons, holes = (path, HOLES * path) if vds > 0 else (path / HOLES, path)
-    keep = (f"AGING Type=Stress HC.Energy={fmt(energy)} HC.LambdaN={fmt(electrons)} HC.LambdaP={fmt(holes)} HC.Reach={fmt(reach)} "
+    keep = (f"AGING Type=Stress HC.Energy={fmt(energy)} HC.LambdaN={fmt(electrons)} HC.LambdaP={fmt(holes)} HC.Reach={fmt(reach)} HC.Relax={fmt(relax)} "
             f"out.prefix={prefix}")
     law = f"HC.Power={fmt(power)} HC.Max={fmt(most)}"
     meta.update(stress_V=stress, gate_stress_V=gate_stress, gate_supply_V=supply, Vdd_V=high, limit_pct=magnitude("limit"), rate=rate, power=power,
@@ -352,6 +382,11 @@ def hci_cards(values, number, magnitude, fmt):
     cards.append(f"{keep}_stress")
     bias.go(drain, vds, prefix + "_ramp")
     bias.go(gate, stop, prefix + "_ramp")
+    if vds > 0:          # the same damage in the place of the stress: the two losses are compared near each other, far from max=
+        cards.append(f"AGING Type=Damage HC.Peak={fmt(compared)} {law} out.prefix={prefix}_matched_damage")
+        bias.go(drain, high, prefix + "_matched_forward")
+        bias.go(drain, vds, prefix + "_ramp")
+        meta["matched"] = prefix + "_matched_forward.dat"
     for index, time in enumerate(meta["times"], 1):
         name = f"{prefix}_t{index:02}"
         cards.append(f"AGING Type=Damage HC.Rate={fmt(rate * time**power)} {law} out.prefix={name}_damage")
@@ -438,12 +473,17 @@ def bti_result(directory, measurement):
     column = _threshold(rows, notes)
     times, shift = [row[0] for row in rows.values()], [row[column] for row in rows.values()]
     table = time_tests._table(directory, measurement["prefix"] + "_stress.dat")
-    field = -time_tests._column(table, "E_ox [V/cm]") / 1e6          # only a field that pulls holes to the surface does damage
-    out["E_ox_MV_cm"] = max(0.0, float(field.max()))
+    positive = measurement["stress_V"] > 0          # only a field that pulls holes, here electrons, to the surface does damage
+    field, _, thickness = _oxide(table)
+    field = (1 if positive else -1) * field
+    out["E_ox_MV_cm"] = max(0.0, float(field.max(initial=0.0)))
     if out["E_ox_MV_cm"] == 0:
-        out.update({"status": "no_oxide_field", "note": "no damage was calculated: there is no gate within 200 nm of the silicon through a single "
-                    "insulator, or its field does not pull holes to the surface"})
+        out.update({"status": "no_oxide_field", "note": "no damage was calculated: there is no gate within 2 um of the silicon, or its field "
+                    f"does not pull {'electrons' if positive else 'holes'} to the surface"})
         return out
+    if not positive and measurement.get("nit_tox") and float(thickness.min()) > 5:
+        notes.append("the law of the interface traps, 1/thickness, comes from 2.2-2.7 nm oxides and is not checked at "
+                     f"{float(thickness.min()):.3g} nm; nit={NIT / 2.5:.2g} nit.tox=0 gives as many as in those oxides")
     if last := _after_ten_years(rows):
         k, row = last
         fixed, traps = _largest_damage(directory, measurement, k)
@@ -460,47 +500,69 @@ def bti_result(directory, measurement):
     return {key: value for key, value in out.items() if value is not None}
 
 
+def _oxide(table):
+    """(field at the silicon in MV/cm, length in um, distance to the gate in nm) of the nodes straight below a gate"""
+    below = time_tests._column(table, "Below gate") > 0
+    return (time_tests._column(table, "E_ox [V/cm]")[below] / 1e6, time_tests._column(table, "Length [um]")[below],
+            time_tests._column(table, "Insulator [nm]")[below])
+
+
 def _lifetime(out, notes, life, times, damage, limit, what):
     """The life, or why there is none: only what the finished curves show"""
     if life is not None:
         out["lifetime_s"] = life
-    elif None in damage:
+        return
+    if None in damage:
         notes.append(f"{what}: no threshold in some curves, so no life")
-    elif abs(damage[0]) >= limit:
-        notes.append(f"{what} is reached before {time_name(times[0])}")
-    else:
+        return
+    beyond = next((k for k, d in enumerate(damage) if abs(d) >= limit), None)
+    if beyond is None:
         notes.append(f"{what} is not reached in {time_name(times[-1])}")
+    elif beyond == 0:
+        notes.append(f"{what} is reached before {time_name(times[0])}")
+    else:            # no damage at all before, so there is no slope
+        notes.append(f"{what} is reached between {time_name(times[beyond - 1])} and {time_name(times[beyond])}")
 
 
-def _time_of(times, losses, loss, power):
-    """Stress time that costs as much current: between the times on a double logarithmic scale, beyond them with the power of the law"""
-    points = [(t, x) for t, x in zip(times, losses) if x > 0]
-    for (t0, x0), (t1, x1) in zip(points, points[1:]):
-        if x0 <= loss <= x1 and x0 < x1:
-            return exp(log(t0) + log(t1 / t0) * log(loss / x0) / log(x1 / x0))
+def _ln_time_of(points, loss, power):
+    """ln of the stress time that costs as much current, from points (ln of the time, loss): between them on a double logarithmic scale,
+    beyond them with the power of the law"""
+    points = sorted(point for point in points if point[1] > 0)
     if not points or loss <= 0:
         return None
+    for (t0, x0), (t1, x1) in zip(points, points[1:]):
+        if x0 <= loss <= x1 and x0 < x1:
+            return t0 + (t1 - t0) * log(loss / x0) / log(x1 / x0)
     t, x = min(points, key=lambda point: abs(log(point[1] / loss)))
-    return _seconds(log(t) + log(loss / x) / power)
+    return t + log(loss / x) / power
 
 
-def _life_ratio(directory, measurement, drive):
-    """Life at the supply over that under stress, for the same loss of the saturation current; None: not to be had.
+def _matched(directory, measurement, file, stress, fresh):
+    """(ln of the time, loss of the saturation current) when the worst place has the damage at which voltages are compared; None: not to be had"""
+    try:
+        end = _end(directory, file, measurement["drain"], measurement["Vdd_V"])
+        hottest, _, _ = _hottest(directory, f"{measurement['prefix']}_{stress}.dat")
+    except (OSError, ValueError, IndexError):
+        return None
+    if end is None or hottest <= 0 or fresh <= 0:
+        return None
+    return log(measurement["supply"]["peak_cm2"] / measurement["rate"]) / measurement["power"] - log(hottest), 1 - end / fresh
+
+
+def _ln_life_ratio(directory, measurement, drive, full):
+    """ln of the life at the supply over that under stress, for the same loss of the saturation current; None: not to be had.
 
     Not the ratio of the hot carriers where most arrive: that place lies in the drain extension, where traps cost little
-    current, and moves with the voltage."""
-    try:
-        end = _end(directory, measurement["supply"]["file"], measurement["drain"], measurement["Vdd_V"])
-        hottest, _, _ = _hottest(directory, measurement["prefix"] + "_supply.dat")
-    except (OSError, ValueError, KeyError, IndexError):
+    current, and moves with the voltage. full: the stress times after which the traps are at their limit; the loss then stands still
+    and says nothing about time."""
+    fresh = drive[0][0]
+    supply = _matched(directory, measurement, measurement["supply"]["file"], "supply", fresh)
+    if supply is None:
         return None
-    if end is None or hottest <= 0:
-        return None
-    n = measurement["power"]
-    ln_supply = log(measurement["supply"]["peak_cm2"] / measurement["rate"]) / n - log(hottest)        # ln of the time of that damage
-    aged = sorted(k for k in drive if k)
-    stress = _time_of([measurement["times"][k - 1] for k in aged], [1 - drive[k][0] / drive[0][0] for k in aged], 1 - end / drive[0][0], n)
-    return _seconds(ln_supply - log(stress)) if stress else None
+    points = [(log(measurement["times"][k - 1]), 1 - drive[k][0] / fresh) for k in drive if k and k not in full]
+    points.append(_matched(directory, measurement, measurement["matched"], "stress", fresh))
+    stress = _ln_time_of([point for point in points if point], supply[1], measurement["power"])
+    return None if stress is None else supply[0] - stress
 
 
 def _end(directory, file, contact, bias):
@@ -535,7 +597,7 @@ def hci_result(directory, measurement):
     out, rows, notes = _common(directory, measurement, drive)
     if not rows:
         return out
-    change = lambda k, way: 100 * (drive[k][way] / drive[0][way] - 1)  # noqa: E731
+    change = lambda k, way: 100 * (drive[k][way] / drive[0][way] - 1) if drive[0][way] > 0 else None  # noqa: E731
     rows = {k: (*row, change(k, 0), change(k, 1)) for k, row in rows.items()}
     electrons = measurement["Vds_V"] > 0
     _, heat, x = _hottest(directory, measurement["prefix"] + "_stress.dat")
@@ -546,23 +608,26 @@ def hci_result(directory, measurement):
         column = _threshold(rows, notes)
         out.update({"dVT_mV": row[column], "dgm_pct": row[3], "dIdlin_pct": row[4], "dIdsat_pct": row[5], "dIdsat_rev_pct": row[6],
                     "dNit_cm2": _largest_damage(directory, measurement, k)[1]})
-        if out["dNit_cm2"] > 0.999 * measurement["most_cm2"]:
-            full = next(time_name(rows[n][0]) for n in rows if _largest_damage(directory, measurement, n)[1] > 0.999 * measurement["most_cm2"])
-            notes.append(f"after {full} the traps reach max= ({measurement['most_cm2']:g} cm-2): the law was fitted to less than 1e12, so the later losses are no prediction")
+    full = [k for k in rows if _largest_damage(directory, measurement, k)[1] > 0.999 * measurement["most_cm2"]]
+    if full:
+        notes.append(f"after {time_name(rows[min(full)][0])} the traps reach max= ({measurement['most_cm2']:g} cm-2): the law was fitted to less than 1e12, "
+                     "so the later losses are no prediction")
+    ln_ratio = _ln_life_ratio(directory, measurement, drive, full) if electrons else None
     if electrons:
-        ratio = _life_ratio(directory, measurement, drive)
-        if ratio is None:
+        if ln_ratio is None:
             notes.append("no life_ratio: the damage of the supply cost no current, or Genius did not finish its curve")
+        elif _seconds(ln_ratio) is None:
+            notes.append(f"the life at the supply is 1e{ln_ratio / log(10):.0f} times that under stress: no number for a life")
         else:
-            out.update({"life_ratio": ratio, "Vgs_supply_V": measurement["gate_supply_V"]})
+            out.update({"life_ratio": exp(ln_ratio), "Vgs_supply_V": measurement["gate_supply_V"]})
     if not electrons:
         notes.append("the law was fitted to an NMOS and no measurement backs it for a PMOS: no life is given, the density of the traps is a guess, "
                      "and electrons trapped in the oxide are not modelled")
     elif measurement["measured_pct"] and "life_ratio" in out:
-        out["lifetime_s"] = measurement["measured_s"] * (measurement["limit_pct"] / measurement["measured_pct"]) ** (1 / measurement["power"]) * out["life_ratio"]
+        out["lifetime_s"] = _seconds(log(measurement["measured_s"]) + log(measurement["limit_pct"] / measurement["measured_pct"]) / measurement["power"] + ln_ratio)
     else:
-        notes.append("the losses of current are those of the transistor the law was fitted to, and were 2 to 3 times too large or too small on "
-                     "two other technologies; a life needs one measured loss (measured=, measured.time=)")
+        notes.append("the losses of current are those of the transistor the law was fitted to; on two other technologies they were up to 2 times too "
+                     "large and 3 to 5 times too small; a life needs one measured loss (measured=, measured.time=)")
     if electrons and abs(measurement["Vdd_V"]) < measurement["energy_eV"]:
         notes.append(f"a supply of {abs(measurement['Vdd_V']):g} V cannot give a carrier {measurement['energy_eV']:g} eV in one pass, and the other ways it gets them "
                      "are not modelled: the real life is shorter than life_ratio says")
@@ -603,6 +668,9 @@ def tddb_cards(values, number, magnitude, fmt):
             "law_e": _constants(values, "law_e", "law.e=", TDDB_E), "law_1e": _constants(values, "law_1e", "law.1e=", TDDB_1E),
             "law_area_cm2": time_tests._optional(values, "law_area", magnitude, TDDB_AREA),
             "temperature_K": float(values.get("ambient") or 300.0), "x": "x [um]", "y": "E_ox [V/cm]", "curves": []}
+    if _field_factor(meta["temperature_K"], meta["law_1e"]) <= 0:
+        raise ValueError(f"law.1e=: with this third constant life would grow with the field at {meta['temperature_K']:g} K. It is at most "
+                         f"{KB / (1 / 300 - 1 / meta['temperature_K']):.3g} eV there.")
     cards = ["SOLVE Type=Equilibrium"]
     bias = _Bias(cards, magnitude("ramp_step"), fmt)
     for index, level in enumerate(levels, 1):
@@ -615,15 +683,17 @@ def tddb_cards(values, number, magnitude, fmt):
 
 def tddb_result(directory, measurement):
     temperature, slope = measurement["temperature_K"], measurement["slope"]
-    early = log(-log(1 - measurement["ppm"] * 1e-6)) / slope          # ln of the time of the first failures over t63
+    early = log(-log1p(-measurement["ppm"] * 1e-6)) / slope          # ln of the time of the first failures over t63
     rows, thin, own = [], inf, 0.0                                    # the lives as logarithms
     for curve in measurement["curves"]:
-        table = time_tests._table(directory, curve["file"])
-        field = abs(time_tests._column(table, "E_ox [V/cm]")) / 1e6
-        areas = time_tests._column(table, "Length [um]") * measurement["width_um"] * 1e-8 * (field > 0)
-        if not (areas > 0).any():
+        table = _rows(directory, curve["file"])
+        if table is None:
             continue
-        thin = min(thin, float(time_tests._column(table, "Insulator [nm]")[field > 0].min()))
+        field, areas, distance = _oxide(table)
+        field, areas = abs(field), areas * measurement["width_um"] * 1e-8
+        if not ((areas > 0) & (field > 0)).any():
+            continue
+        thin = min(thin, float(distance.min()))
         own = float(areas.sum())
         if measurement["area_cm2"]:
             areas = areas * (measurement["area_cm2"] / own)
@@ -631,7 +701,7 @@ def tddb_result(directory, measurement):
                 for model, law in (("e", "law_e"), ("1/e", "law_1e"))]
         rows.append((curve["level"], float(field.max()), life[0], life[1], life[0] + early, life[1] + early))
     if not rows:
-        return {"status": "no_oxide_field", "note": "there is no gate within 200 nm of the silicon through a single insulator, or it is at 0 V"}
+        return {"status": "no_oxide_field", "note": "there is no gate within 2 um of the silicon, or it is at 0 V"}
     missing = [f"{level:g}" for level in measurement["levels"] if level not in [row[0] for row in rows]]
     first = rows[-1]
     out = {"status": "stopped_early" if missing else "curve_ready", "points": len(rows), "T_K": temperature, "stress_V": first[0], "E_ox_MV_cm": first[1],
@@ -640,8 +710,9 @@ def tddb_result(directory, measurement):
     notes, outside = [], []
     for key, column, model in (("V10y_E_V", 4, "E"), ("V10y_1E_V", 5, "1/E")):
         for low, high in zip(rows, rows[1:]):
-            if low[column] >= log(TEN_YEARS) > high[column]:
-                out[key] = low[0] + (high[0] - low[0]) * (low[column] - log(TEN_YEARS)) / (low[column] - high[column])
+            if low[column] >= log(TEN_YEARS) > high[column]:          # ln t is linear in VG, in the other model in 1/VG
+                share = (low[column] - log(TEN_YEARS)) / (low[column] - high[column])
+                out[key] = low[0] + (high[0] - low[0]) * share if model == "E" else 1 / (1 / low[0] + (1 / high[0] - 1 / low[0]) * share)
         if key not in out:
             outside.append(model)
     if missing:

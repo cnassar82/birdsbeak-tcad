@@ -165,10 +165,13 @@ void SimpleGateContactBC::_find_mos_channel_elem()
   std::vector<const Elem *> el;
   std::vector<unsigned int> sl;
   mesh.boundary_info->active_elem_with_boundary_id (el, sl, this->boundary_id());
+  // The search goes from element to element, so it needs the whole mesh: only the first processor still has it, the others keep their own
+  // part (delete_remote_elements). Searching on every processor lost the columns whose surface belongs to another one, and the surface
+  // scattering in them (an NMOS on three processors: drain current 0.4 % too high).
+  if( Genius::processor_id() != 0 ) el.clear();
   for(unsigned int n=0; n<el.size(); ++n)
   {
     const Elem * elem = el[n];
-    if( !elem->on_processor() ) continue;
 
     Point origin_point = elem->centroid();
 
@@ -184,7 +187,7 @@ void SimpleGateContactBC::_find_mos_channel_elem()
       const Elem * current_elem = queue.front();
       queue.pop();
 
-      if( current_elem->on_processor() && (current_elem->centroid() - origin_point).size() < 20*nm )
+      if( (current_elem->centroid() - origin_point).size() < 20*nm )
         elem_in_channel.insert(current_elem->id());
 
       for(unsigned int i=0; i<current_elem->n_sides(); ++i)
@@ -326,10 +329,11 @@ void InsulatorSemiconductorInterfaceBC::_find_mos_channel_elem()
   std::vector<const Elem *> el;
   std::vector<unsigned int> sl;
   mesh.boundary_info->active_elem_with_boundary_id (el, sl, this->boundary_id());
+  // only the first processor still has the whole mesh, as above
+  if( Genius::processor_id() != 0 ) el.clear();
   for(unsigned int n=0; n<el.size(); ++n)
   {
     const Elem * elem = el[n];
-    if( !elem->on_processor() ) continue;
     if( elem->subdomain_id() != semiconductor_region->subdomain_id() ) continue;
 
     std::set<const Elem *> visited_elem;

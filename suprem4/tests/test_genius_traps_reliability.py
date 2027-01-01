@@ -3,7 +3,7 @@
 
 Traps: the charge in equilibrium and under forward bias against Fermi and Shockley-Read-Hall statistics, filling and emptying
 in time against the rate of the theory, the same charge after steps that were cut, equal and opposite terminal currents, no
-current at 0 V, the derivatives of a transient, and the same steps on two processes. Hysteresis: no window for a slow gate, q N/C for a middling one, and a
+current at 0 V, also with a degenerate level, the derivatives of a transient in every equation, and the same steps on two processes. Hysteresis: no window for a slow gate, q N/C for a middling one, and a
 falling window when the traps cannot follow. Ageing: the VT shift of a known damage, its power of the time and its activation
 energy, the mobility lost to new traps, hot-carrier damage at the drain only and below the spacer too. Breakdown: the published lives the laws were
 fitted to and those they were not. 2D devices only.
@@ -35,7 +35,7 @@ import genius_specs  # noqa: E402
 import genius_vtu  # noqa: E402
 import implant_study  # noqa: E402
 import reliability  # noqa: E402
-from test_genius_ac_mosfet import DDML1, PROCESS, TYPES, column, find_genius, genius, processed_transistor, sweep, table  # noqa: E402
+from test_genius_ac_mosfet import DDML1, PROCESS, TYPES, column, compare, find_genius, genius, processed_transistor, sweep, table  # noqa: E402
 from test_genius_silicides import run_suprem  # noqa: E402
 
 Q, EPS_OX, KT = 1.602177e-19, 3.9 * 8.854188e-14, 8.617333e-5 * 300
@@ -253,6 +253,128 @@ def fab_test(folder, name, head, card, before="", ranks=1):
     return out
 
 
+CAPACITOR = """GLOBAL    TExternal=700 DopingScale=1e16 Z.Width=1.0
+MESH      Type=S_Tri3
+X.MESH    WIDTH=0.1 N.SPACES=1
+Y.MESH    Y.TOP=-0.005 DEPTH=0.005 N.SPACES=2
+Y.MESH    DEPTH=0.05 N.SPACES=5
+Y.MESH    DEPTH=0.45 N.SPACES=5
+REGION    Label=Sub Material=Si
+REGION    Label=Ox  IY.MAX=2 Material=Ox
+FACE      Label=gate Location=TOP
+FACE      Label=Body Location=BOTTOM
+DOPING    Type=Analytic
+PROFILE   Type=Uniform Ion=Acceptor N.PEAK=1e15 X.MIN=0 X.MAX=0.1 Y.min=0 Y.max=0.5
+BOUNDARY  ID=gate Type=GateContact WorkFunction=4.17 Res=0 Cap=0 Ind=0
+BOUNDARY  ID=Body Type=Ohmic Res=0 Cap=0 Ind=0
+METHOD    Type=Poisson NS=Basic
+SOLVE
+MODEL     Region=Sub Fermi=false Trap=true {model}
+{traps}
+METHOD    Type={solver} NS=Basic LS=MUMPS MaxIteration=40
+SOLVE     Type=EQUILIBRIUM
+VSOURCE   Type=VPULSE ID=P Tdelay=0 Tr=1e-10 Tf=1e-10 Pw=1 Pr=2 Vlo=0 Vhi=0.2
+ATTACH    Electrode=gate VApp=P
+SOLVE     Type=TRANSIENT TS={scheme} TStart=0 TStep=2e-11 TStop=6e-11 out.prefix=tr
+END
+"""
+
+
+def matrix_errors(log):
+    """the worst error of an entry against the largest one of its row, over all matrices of a log of -ddm_snes_test_jacobian_view: the norm of
+    the whole matrix, some 1e10 times an entry of the traps, does not see them"""
+    def read(text):
+        found = {}
+        for row, body in re.findall(r"row (\d+):(.*)", text):
+            found[int(row)] = {int(c): float(v) for c, v in re.findall(r"\((\d+), *([-+\d.e]+)\)", body)}
+        return found
+    errors = []
+    for block in log.split("Hand-coded Jacobian ----------")[1:]:
+        ours, rest = block.split("Finite difference Jacobian ----------")[:2]
+        ours, other = read(ours), read(rest.split("Hand-coded minus")[0])
+        for row in ours:
+            largest = max(map(abs, ours[row].values()), default=0) or 1.0
+            errors.append(max(abs(ours[row].get(c, 0) - other[row].get(c, 0)) for c in {*ours[row], *other[row], row}) / largest)
+    return errors
+
+
+def test_matrix(folder, pool):
+    """Every row of the matrix, those of the temperatures too, with traps at the interface and in the silicon. At 700 K, where no carrier
+    density is too small for finite differences"""
+    exe, home = find_genius()
+    level = ("PMI Region=Sub Type=Trap {where} string<chargetype>={kind} double<energy>={energy} double<sigman>=1e-14 double<sigmap>={sigma}")
+    surface = "\n".join(level.format(where="string<Type>=Interface string<interface>=Ox_to_Sub double<IF.Density>=5e12", kind=k, energy=e, sigma=1e-15)
+                        for k, e in (("Acceptor", 0.3), ("Donor", -0.3)))
+    midgap = "\n".join(level.format(where="string<Type>=Bulk double<Bulk.Density>=5e16", kind=k, energy=0, sigma=1e-14) for k in ("Acceptor", "Donor"))
+
+    def run(case):
+        name, solver, level, traps, scheme = case
+        work = folder / ("matrix_" + re.sub(r"\W+", "_", name))
+        work.mkdir()
+        (work / "d.inp").write_text(CAPACITOR.format(solver=solver, model=f"EB.Level={level}" if level else "", traps=traps, scheme=scheme), encoding="utf-8")
+        env = {**os.environ, "GENIUS_DIR": str(home), "OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1", "HWLOC_COMPONENTS": "-gl",
+               "GENIUS_ASSEMBLY": "legacy", "PETSC_OPTIONS": "-ddm_snes_test_jacobian -ddm_snes_test_jacobian_view", "OMPI_MCA_orte_tmpdir_base": str(work)}
+        env.pop("DISPLAY", None)
+        done = subprocess.run([str(exe), "-i", "d.inp"], cwd=work, env=env, capture_output=True, text=True, timeout=300)
+        assert done.returncode == 0, (name, (done.stdout + done.stderr)[-1500:])
+        return name, matrix_errors(done.stdout + done.stderr)
+    cases = [(f"{solver} {level} {what}", solver, level, traps, scheme) for solver, level in
+             (("DDML1", ""), ("DDML2", ""), ("EBML3", "ALL"), ("EBML3", "Te"), ("EBML3", "Th"))
+             for what, traps, scheme in (("interface", surface, "BDF2"), ("midgap pair", midgap, "BDF1"))]
+    found = dict(pool.map(run, cases))
+    worst = {name: max(errors) for name, errors in found.items()}
+    print("  matrix: worst entry against its row " + ", ".join(f"{name} {error:.0e}" for name, error in worst.items()))
+    assert all(len(found[name]) > 100 and error < 1e-4 for name, error in worst.items()), worst
+
+
+def test_trap_cards(folder, pool):
+    """A degenerate level carries no current at 0 V; gn and gp that contradict each other are refused; a card that only prints, or has an error, leaves
+    the traps as they are, and so does a further trap with those of ageing"""
+    card = "PMI Region=Silicon Type=Trap string<Type>=Bulk string<chargetype>=Acceptor double<energy>=0.1 double<Bulk.Density>=5e16 double<sigman>=1e-15 double<sigmap>=1e-15"
+    cards = sweep("Anode", 0, 0, 0.1, "zero")
+    more = {"one": "", "degenerate": " double<gn>=2", "by gp": " double<gp>=0.5", "contradiction": " double<gn>=2 double<gp>=2",
+            "printed": "\nPMI Region=Silicon Type=Trap int<PRINT>=1", "error": "\nPMI Region=Silicon Type=Trap double<nonsense>=1"}
+    plain = DIODE.format(n1=20, n2=60, solver="DDML1", iterations=40, cards=cards)
+    jobs = {name: pool.submit(genius, folder, "trap card " + name, plain.replace("MODEL     Region=Silicon Fermi=false", card + text + "\nMODEL     Region=Silicon Fermi=false Trap=true"))
+            for name, text in more.items()}
+    charge, current = {}, {}
+    for name, job in jobs.items():
+        work = job.result()
+        charge[name] = profile(work / "eq.vtu")[3]
+        head, data = table(work / "zero.dat")
+        current[name] = max(abs(column(head, data, rf"I\({c}")[-1]) for c in ("Anode", "Cathode"))
+    print("  trap cards: current at 0 V " + ", ".join(f"{name} {value:.0e}" for name, value in current.items()) + " A")
+    assert all(value < 1e-17 for value in current.values()), current
+    assert np.array_equal(charge["one"], charge["printed"]) and np.array_equal(charge["one"], charge["error"])
+    assert np.allclose(charge["degenerate"], charge["by gp"], rtol=1e-9) and not np.allclose(charge["degenerate"], charge["one"], rtol=1e-3)
+    assert not charge["contradiction"].any() and abs(charge["one"]).max() > 4e16
+    aged = "\n".join(["SOLVE Type=Equilibrium", sweep("gate", 0, -2, 0.25, "r"), "AGING Type=Stress", sweep("gate", -2, 1, 0.25, "r"), sweep("drain", 0, 0.05, 0.05, "r"),
+                      "AGING Type=Damage Nit=1e12 Nit.Power=0", "{}", sweep("gate", 1, 1, 1, "s")])
+    extra = "PMI Region=Sub Type=Trap string<Type>=Bulk string<chargetype>=Acceptor double<energy>=0 double<Bulk.Density>=1 double<sigman>=1e-15 double<sigmap>=1e-15"
+    drive = []
+    for name, text in (("alone", ""), ("with another", extra)):
+        head, data = table(pool.submit(genius, folder, "aged " + name, transistor(False, 0.005) + aged.format(text) + "\nEND\n").result() / "s.dat")
+        drive.append(abs(column(head, data, r"I\(drain")[-1]))
+    print(f"  trap cards: an aged transistor carries {drive[0]:.4e} A, {drive[1]:.4e} A after the card of one more trap per cm3")
+    assert abs(drive[1] / drive[0] - 1) < 1e-5
+
+
+def test_small_signal(folder, pool):
+    """AC with traps, recombination at the surface and the temperatures of the lattice and of the electrons: the slopes of the DC curves at 1 Hz,
+    and currents that add up at every frequency, also where the traps no longer follow"""
+    trap = ("PMI Region=Sub Type=Trap string<Type>={} string<chargetype>=Acceptor double<energy>={} double<{}>={} double<sigman>=1e-15 double<sigmap>=1e-15\n")
+    cards = (trap.format("Interface string<interface>=Ox_to_Sub", 0.2, "IF.Density", 2e11) + trap.format("Bulk", 0.1, "Bulk.Density", 2e16)
+             + "PMI Region=Sub Type=Band Model=Default real<STAUN>=1e5 real<STAUP>=1e5\n")
+    head = transistor(False, 0.005, 0.2)
+    jobs = {level: pool.submit(compare, folder, f"small signal {level}", head.replace("MODEL Region=Sub Fermi=false", f"{cards}MODEL Region=Sub Fermi=false Trap=true EB.Level={level}"),
+                               dict(gate=0.8, drain=0.1, source=0.0, Body=0.0), step=0.05, rows=["drain", "source"], driven=["gate", "drain"], method=DDML1.replace("DDML1", "EBML3"),
+                               title=f"small signal, EB.Level={level}") for level in ("TeTl", "Tl")}
+    for level, job in jobs.items():
+        _, _, Y = job.result()
+        # the charge of the traps in the capacitance of the gate goes away between 1 Hz and 1 GHz
+        assert abs(Y[0, 0, -1]) > 0, level
+
+
 def test_hysteresis(folder, pool):
     """Window of VT against the rate of the gate: traps that empty in 0.4 s and fill in 10 us at the surface density of VT"""
     oxide, traps = 0.005, 5e11
@@ -283,10 +405,13 @@ def test_bti(folder, pool):
     card = "test bti vds=-0.05 vgs.stop=-2 vgs.stress=-4 vgs.step=0.1 times=100,1e5 criterion=1e-8 limit=0.02 "
     jobs = {"charge": pool.submit(fab_test, folder, "bti", head, card + "nit=0 temps=300,400"),
             "two": pool.submit(fab_test, folder, "bti2", head, card + "prefix=two nit=0", "", 2),
-            "both": pool.submit(fab_test, folder, "bti3", head, card + "prefix=both")}
+            "both": pool.submit(fab_test, folder, "bti3", head, card + "prefix=both"),
+            "positive": pool.submit(fab_test, folder, "bti4", transistor(False, oxide, doping=2e17),
+                                    card.replace("vds=-", "vds=").replace("vgs.stop=-", "vgs.stop=").replace("vgs.stress=-", "vgs.stress=")
+                                    + "prefix=positive nf=1.35e11")}
     found = {name: [(work, m["result"]) for work, m in job.result()] for name, job in jobs.items()}
     (_, cold), (_, hot) = found["charge"]
-    (_, two), (_, both) = found["two"][0], found["both"][0]
+    (_, two), (_, both), (_, positive) = found["two"][0], found["both"][0], found["positive"][0]
     expected = -1000 * Q * cold["dNf_cm2"] * oxide * 1e-4 / EPS_OX
     energy = log(hot["dVT_mV"] / cold["dVT_mV"]) / (1 / 300 - 1 / 400) * 8.617333e-5
     print(f"  bti: fixed charge {cold['dNf_cm2']:.3e} cm-2 at {cold['E_ox_MV_cm']:.2f} MV/cm shifts VT by {cold['dVT_mV']:.3f} mV (q N/C: {expected:.3f}), "
@@ -295,6 +420,11 @@ def test_bti(folder, pool):
     assert abs(energy - reliability.NF_EA) < 0.01 and abs(two["dVT_mV"] - cold["dVT_mV"]) < 0.01
     assert both["dVT_mV"] < cold["dVT_mV"] and reliability.NF_TIME < both["n_time"] < reliability.NIT_TIME and both["dgm_pct"] < 0
     assert "lifetime_s" in both or "note" in both
+    # a positive gate voltage traps electrons: the threshold of an NMOS goes up, by the same charge over capacitance
+    expected = 1000 * Q * positive["dNf_cm2"] * oxide * 1e-4 / EPS_OX
+    print(f"  bti: positive stress, {positive['dNf_cm2']:.3e} electrons per cm2 at {positive['E_ox_MV_cm']:.2f} MV/cm shift VT by {positive['dVT_mV']:+.3f} mV "
+          f"(q N/C: {expected:+.3f})")
+    assert positive["dNit_cm2"] == 0 and abs(positive["dVT_mV"] / expected - 1) < 0.03
 
 
 def test_scattering(folder, pool):
@@ -382,7 +512,7 @@ def test_aging_card(folder, pool):
     assert nitride.count("Nitride") == 2
     both = nitride + "MODEL Region=Sub II=Local II.Force=GradQf\n" + bias(1.5, 4)
     sources = [f"AGING Type=Stress HC.LambdaN={n} HC.LambdaP={p} out.prefix={name}" for name, n, p in
-               (("all", "4.6e-7", "2.783e-7"), ("electrons", "4.6e-7", "1e-9"), ("holes", "1e-9", "2.783e-7"))]
+               (("all", "4.9e-7", "2.965e-7"), ("electrons", "4.9e-7", "1e-9"), ("holes", "1e-9", "2.965e-7"))]
     peak = ["AGING Type=Stress out.prefix=last", "AGING Type=Damage HC.Peak=3e11 HC.Power=0.3 out.prefix=peak",
             "AGING Type=Damage HC.Peak=3e11 HC.Power=0.3 HC.Max=1e11 out.prefix=capped"]
     wide = transistor(False, 0.06)
@@ -414,7 +544,11 @@ def test_aging_card(folder, pool):
     middle = np.argmin(abs(x - 0.55))
     print(f"  ageing card: 60 nm oxide at 20 V: {field[middle] / 1e6:.3f} MV/cm through {thickness[middle]:.1f} nm")
     assert abs(thickness[middle] - 60) < 0.1 and 2.9 < abs(field[middle]) / 1e6 < 3.4
-    assert np.all(thickness[abs(field) > 0] < 91), thickness.max()
+    below = read("wide", "s", "Below gate")[0] > 0
+    order = np.argsort(x)
+    edge = np.interp([0.28, 0.24], x[order], abs(field)[order]) / abs(field[middle])
+    print(f"  ageing card: that gate covers {x[below].min():.3f} to {x[below].max():.3f} um (drawn 0.28 to 0.82); field at its edge and 40 nm beside it {edge[0]:.2f} and {edge[1]:.2f} of the middle")
+    assert abs(x[below].min() - 0.28) < 0.02 and abs(x[below].max() - 0.82) < 0.02 and 0.4 < edge[1] < edge[0] < 1, edge
     currents = []
     for name, file in (("pulse", "tr"), ("steady", "dc"), ("steady", "fresh")):     # of the source: the gate charges mostly the drain
         names, data = table(works[name] / f"{file}.dat")
@@ -424,40 +558,57 @@ def test_aging_card(folder, pool):
 
 
 def test_high_k(folder, pool):
-    """A gate on SiO2 and HfO2: the field of the SiO2 is unknown, also at the nodes that reach the edge of the gate through SiO2 alone.
-    With a single oxide between nitride spacers it is known"""
+    """A gate on SiO2 and HfO2: the field of the SiO2 follows from the two thicknesses and permittivities, as with the single oxide of the same
+    capacitance; bti and tddb work there, and the gate current says that it does not. Between nitride spacers a single oxide has the field of its middle"""
     def stack(p):
         text, mark = transistor(p, 0.005), "REGION    Label=source"
         assert text.count(mark) == 1
         return text.replace(mark, "REGION    Label=Hk     X.MIN=0.28 X.MAX=0.82 IY.MIN=2 IY.MAX=4 Material=HfO2\n" + mark)
+    same = 0.0025 + 0.0025 * 3.9 / 22                  # um of SiO2 with the capacitance of the two layers
     spacers = re.sub(r"(Label=(?:Left|Right)Ox .*Material=)Ox", r"\1Nitride", transistor(False, 0.005, ldd=2e18, spacer=True))
     stress = "SOLVE Type=Equilibrium\n" + sweep("gate", 0, 2, 0.5, "r") + "\nAGING Type=Stress out.prefix=s\nEND\n"
-    fields = [pool.submit(genius, folder, f"high-k {name}", deck + stress, ranks=n)
-              for name, deck, n in (("1", stack(False), 1), ("2", stack(False), 2), ("spacers", spacers, 1))]
-    tests = [pool.submit(fab_test, folder, "bti_high_k", stack(True), "test bti vds=-0.05 vgs.stop=-2 vgs.stress=-3 vgs.step=0.25 times=100 criterion=1e-8"),
+    tunneling = add_leakage(stack(False), "Sub", DeviceModels(gate_tunneling="direct"))
+    # a gate drawn as a line over a part of the stack: the paths around its edge are no gate current either
+    line = (CAPACITOR.replace("WIDTH=0.1 N.SPACES=1", "WIDTH=0.1 N.SPACES=40").replace("TExternal=700 DopingScale=1e16", "TExternal=300 DopingScale=1e18")
+            .replace("FACE      Label=gate Location=TOP", "REGION    Label=Hk  IY.MAX=1 Material=HfO2\nFACE      Label=gate Location=TOP X.MIN=0.04 X.MAX=0.06")
+            .format(model="", traps="", solver="DDML1", scheme="BDF2").split("SOLVE     Type=EQUILIBRIUM")[0])
+    assert "Label=Hk" in line and "X.MIN=0.04 X.MAX=0.06" in line
+    decks = {"stack": (stack(False) + stress, 1), "stack on two": (stack(False) + stress, 2), "single oxide": (transistor(False, round(same, 7)) + stress, 1),
+             "spacers": (spacers + stress, 1), "thin": (transistor(False, 0.005) + stress, 1), "tunneling": (tunneling + stress, 1),
+             "line": (add_leakage(line.replace("MODEL     Region", "MODEL Region"), "Sub", DeviceModels(gate_tunneling="direct")) + stress, 1)}
+    jobs = {name: pool.submit(genius, folder, f"high-k {name}", deck, ranks=n) for name, (deck, n) in decks.items()}
+    tests = [pool.submit(fab_test, folder, "bti_high_k", stack(True), "test bti vds=-0.05 vgs.stop=-2 vgs.stress=-3 vgs.step=0.1 times=100 criterion=1e-8 nit=0"),
              pool.submit(fab_test, folder, "tddb_high_k", stack(False), "test tddb vgs.stress=2,4")]
-    largest = []
-    for job in fields:
+    field, said = {}, {}
+    for name, job in jobs.items():
         names, data = table(job.result() / "s.dat")
-        largest.append(abs(data[:, names.index("E_ox [V/cm]")]).max() / 1e6)
+        x, E, below = (data[:, names.index(c)] for c in ("x [um]", "E_ox [V/cm]", "Below gate"))
+        field[name] = E[np.argmin(abs(x - (0.05 if name == "line" else 0.55)))] / 1e6
+        said[name] = "lies behind a second insulator" in (job.result() / "ac.inp.log").read_text(errors="replace")
+        if name == "line":
+            assert 0.035 < x[below > 0].min() < 0.045 and 0.055 < x[below > 0].max() < 0.065, x[below > 0]
     (_, bti), = tests[0].result()
     (_, tddb), = tests[1].result()
-    print(f"  high-k: field of the oxide on one and two processes {largest[0]:g} and {largest[1]:g} MV/cm, between nitride spacers {largest[2]:.2f} MV/cm; "
-          f"bti: {bti['result']['status']}, tddb: {tddb['result']['status']}")
-    assert largest[0] == largest[1] == 0 and 2 < largest[2] < 6, largest
-    assert bti["result"]["status"] == tddb["result"]["status"] == "no_oxide_field" and "dVT_mV" not in bti["result"]
+    bti, tddb = bti["result"], tddb["result"]
+    expected = -1000 * Q * bti["dNf_cm2"] * same * 1e-4 / EPS_OX
+    print("  high-k: field of the SiO2 at 2 V " + ", ".join(f"{name} {value:.3f}" for name, value in field.items()) + f" MV/cm; bti: {bti['dVT_mV']:.2f} mV "
+          f"(q N/C {expected:.2f}); tddb: {tddb['status']}, {tddb['E_ox_MV_cm']:.2f} MV/cm at 4 V")
+    assert abs(field["stack"] / field["single oxide"] - 1) < 2e-3 and abs(field["stack on two"] / field["stack"] - 1) < 1e-6
+    assert abs(field["spacers"] / field["thin"] - 1) < 1e-3 and field["line"] > 1
+    assert said["tunneling"] and said["line"] and not said["stack"], said
+    assert bti["status"] == tddb["status"] == "curve_ready" and abs(bti["dVT_mV"] / expected - 1) < 0.03, (bti, tddb)
 
 
 def test_hci(folder, pool):
     """Loss of current, shift of VT and profile of the damage against the transistor the law was fitted to, and the length it was not
-    fitted to; more loss with source and drain exchanged; the same hot carriers on two processes"""
+    fitted to; more loss with source and drain exchanged; the same hot carriers and the same current on three processes"""
     card = ("test hci vds=0.1 vds.high=5.5 vgs.stop=5.5 vds.stress=7 vgs.stress=1.5 vgs.step=0.25 ramp=0.5 times=2e4 measured=1 "
             "measured.time=1e4 limit=10")
     stress = "\n".join(["SOLVE Type=Equilibrium", sweep("gate", 0, 1.5, 0.25, "r"), sweep("drain", 0, 7, 0.5, "r"), "AGING Type=Stress out.prefix=s"])
     jobs = [pool.submit(fab_test, folder, "hci", measured_nmos(), card),
             pool.submit(fab_test, folder, "hci_low", measured_nmos(), card.replace("stress=7 ", "stress=6 ").replace(" measured=1 measured.time=1e4", "")),
             pool.submit(fab_test, folder, "hci_long", measured_nmos(0.8), card)]
-    ranks = [pool.submit(genius, folder, f"hci ranks {n}", measured_nmos() + stress, ranks=n) for n in (1, 2)]
+    ranks = [pool.submit(genius, folder, f"hci ranks {n}", measured_nmos() + stress, ranks=n) for n in (1, 3)]
     ((work, measurement),), ((low, second),), ((long, _),) = (job.result() for job in jobs)
     result = measurement["result"]
     loss = [-float((place / "hci_shift.csv").read_text().splitlines()[1].split(",")[5]) for place in (work, low, long)]
@@ -466,18 +617,21 @@ def test_hci(folder, pool):
     order = np.argsort(x)
     x, traps = x[order], traps[order]
     inside = np.interp([0.85 - 0.083, 0.85 - 0.045], x, traps)
-    hot = []
+    hot, on = [], []
     for job in ranks:
+        names, data = table(job.result() / "r.dat")
+        on.append(column(names, data, r"I\(drain")[-1])
         names, data = table(job.result() / "s.dat")
         hot.append(data[:, names.index("I_hot [A/cm]")])
     spread = np.abs(hot[1] / hot[0] - 1)[hot[0] > 1e-6 * hot[0].max()].max()
     print(f"  hci: loss of saturation current after 2e4 s at 7 V {loss[0]:.2f} % (measured 1.72), at 6 V {loss[1]:.2f} % (0.92), 0.8 um at 7 V "
           f"{loss[2]:.2f} % (1.01, not in the fit); traps at 6 V 83 and 45 nm from the junction {inside[0]:.2e} and {inside[1]:.2e} cm-2 (measured 5.8e10, 1.6e11), "
           f"largest {traps.max():.2e} at {x[traps.argmax()] - 0.85:+.3f} um\n  hci: after 10 years saturation {result['dIdsat_pct']:.2f} %, reversed "
-          f"{result['dIdsat_rev_pct']:.2f} %; life at 5.5 V {result['life_ratio']:.3g} times that at 7 V; two processes differ by {spread:.1e}")
+          f"{result['dIdsat_rev_pct']:.2f} %; life at 5.5 V {result['life_ratio']:.3g} times that at 7 V; three processes differ by {spread:.1e}, "
+          f"in the drain current by {abs(on[1] / on[0] - 1):.1e}")
     assert all(1 / 1.4 < a / b < 1.4 for a, b in zip(loss, (1.72, 0.92, 1.005))), loss
     assert all(1 / 2 < a / b < 2 for a, b in zip(inside, (5.8e10, 1.61e11))), inside
-    assert 0 < x[traps.argmax()] - 0.85 < 0.15 and traps[x < 0.5].max() < 1e-3 * traps.max() and spread < 1e-3
+    assert 0 < x[traps.argmax()] - 0.85 < 0.15 and traps[x < 0.5].max() < 1e-3 * traps.max() and spread < 1e-3 and abs(on[1] / on[0] - 1) < 1e-5
     assert abs(result["lifetime_s"] / (1e4 * 10 ** (1 / reliability.HC_POWER) * result["life_ratio"]) - 1) < 1e-9 and result["life_ratio"] > 3
     assert "lifetime_s" not in second["result"] and "other technologies" in second["result"]["note"]
     assert result["dIdsat_rev_pct"] < result["dIdsat_pct"] < 0
@@ -572,7 +726,8 @@ def test_cards():
     assert "string<Type>=Bulk" in cards[0] and "double<sigman>=1e-16" in cards[0] and all("Ox_to_Sub" in c for c in cards[1:]) and len(cards) == 1 + len(parts)
     for text, words in (("trap type=bulk", "density"), ("trap density=1e11 energy=0.7", "midgap"), ("trap density=1e11 colour=red", "colour"),
                         ("trap density=1e11 charge=neutral", "acceptor or donor"), ("test transfer vds=0.05 vgs.stop=2\ntrap density=1e11", "before the first test"),
-                        ("physics traps=1", "traps"), ("test bti vds=0.05 vgs.stop=2 vgs.stress=3", "negative"), ("test hci vds=0.05 vds.high=3 vgs.stop=3 vds.stress=2 vgs.stress=1", "grow in this order"), ("test tddb vgs.stress=-1,2", "one sign"),
+                        ("physics traps=1", "traps"), ("test bti vds=0.05 vgs.stop=2 vgs.stress=3", "constants of your process"), ("test bti vds=0.05 vgs.stop=2 vgs.stress=0", "not 0"),
+                        ("test bti vds=-0.05 vgs.stop=-2 vgs.stress=-3 nit.tox=-1", "nit.tox="), ("test bti vds=-0.05 vgs.stop=-2 vgs.stress=-3 nf.field=0", "nf.field="), ("test hci vds=0.05 vds.high=3 vgs.stop=3 vds.stress=2 vgs.stress=1", "grow in this order"), ("test tddb vgs.stress=-1,2", "one sign"),
                         ("trap density=1e11 sigma=0", "never filled"), ("trap density=1e11 sigman=0 sigmap=0", "never filled"),
                         ("test hci vds=0.05 vds.high=3 vgs.stop=3 vds.stress=5 vgs.stress=-1", "sign of vds"),
                         ("test hci vds=0.05 vds.high=3 vgs.stop=3 vds.stress=5 vgs.stress=5", "vgs.supply="),
@@ -601,11 +756,22 @@ def test_cards():
         test = device_deck.parse("CONTACT Type=OhmicContact ID=x\n" + card).tests[0]
         return electrical.measurement_cards(test["kind"], {**test["values"], "ambient": "300"})
     hci = "test hci vds={0}0.05 vds.high={0}5 vgs.stop={0}3 vds.stress={0}6 vgs.stress={0}1.5 "
-    text = cards_of(hci.format("") + "energy=3.2 lambda=5e-7 reach=2e-6 max=5e12 power=0.3 vgs.supply=2")
-    assert "HC.Energy=3.2 HC.LambdaN=5e-07 HC.LambdaP=3.025e-07 HC.Reach=2e-06" in text and "HC.Power=0.3 HC.Max=5e+12" in text, text
-    assert "HC.LambdaN=4.6e-07 HC.LambdaP=2.783e-07" in cards_of(hci.format("-")), cards_of(hci.format("-"))
+    text = cards_of(hci.format("") + "energy=3.2 lambda=5e-7 reach=2e-6 relax=0 max=5e12 power=0.3 vgs.supply=2")
+    assert "HC.Energy=3.2 HC.LambdaN=5e-07 HC.LambdaP=3.025e-07 HC.Reach=2e-06 HC.Relax=0 " in text and "HC.Power=0.3 HC.Max=5e+12" in text, text
+    assert "HC.LambdaN=4.9e-07 HC.LambdaP=2.9645e-07 HC.Reach=9e-07 HC.Relax=6.5e-06" in cards_of(hci.format("-")), cards_of(hci.format("-"))
     text = cards_of("test bti vds=-0.05 vgs.stop=-2 vgs.stress=-3 times=1 nf=1e12 nf.time=0.2 nf.ea=0 nit=1e12 nit.time=0.3 nit.ea=0 field.power=2")
-    assert "Nf=1e+12 Nf.Power=2 Nit=1e+12 Nit.Power=2" in text, text
+    assert "Nf=1e+12 Nf.Power=2 Nit=1e+12 Nit.Power=2 Nit.Tox=1" in text and "Field=" not in text, text
+    text = cards_of("test bti vds=0.05 vgs.stop=2 vgs.stress=3 times=1 nit=1e12 nit.ea=0 nf.field=3 nit.field=4 nit.tox=0")
+    assert "AGING Type=Damage Field=Positive Nf=0 Nf.Power=3 Nit=1e+12 Nit.Power=4 Nit.Tox=0" in text, text
+    hot = "test tddb vgs.stress=5,6 law.1e=-11,250,{}"
+    for delta, accepted in (("0.06", True), ("0.07", False)):                         # life must fall with the field at 500 K
+        test = device_deck.parse("CONTACT Type=OhmicContact ID=x\n" + hot.format(delta)).tests[0]
+        try:
+            electrical.measurement_cards(test["kind"], {**test["values"], "ambient": "500"})
+        except ValueError as error:
+            assert not accepted and "grow with the field at 500 K" in str(error), error
+        else:
+            assert accepted, delta
     print("  cards: trap levels and tails, refusals, forms of the four tests")
 
 
@@ -615,9 +781,10 @@ def write_table(path, columns):
     path.write_text("\n".join(rows + ["\t".join(f"{v:.10e}" for v in row) for row in zip(*columns.values())]) + "\n", encoding="utf-8")
 
 
-def made_up(folder, card, shift, *, curves=None, cut=None):
+def made_up(folder, card, shift, *, curves=None, cut=None, change=None):
     """The result of an ageing test from tables made here: exponential transfer curves with VT at -0.4 V (PMOS) or 0.4 V, moved by
-    shift(time). curves: how many of them Genius finished (the fresh one counts); cut: the last one ends at this share of its sweep."""
+    shift(time). curves: how many of them Genius finished (the fresh one counts); cut: the last one ends at this share of its sweep; change:
+    does something to the tables."""
     test = device_deck.parse("CONTACT Type=OhmicContact ID=x\n" + card).tests[0]
     text = electrical.measurement_cards(test["kind"], {**test["values"], "ambient": "300"})
     meta = implant_study.specification(text)
@@ -639,13 +806,16 @@ def made_up(folder, card, shift, *, curves=None, cut=None):
         drive = sign * columns["Vapp(gate) [V]"] - 0.4 - moved
         current = 1e-5 * np.where(drive < 0, np.exp(np.minimum(drive, 0) / 0.035), 1 + np.maximum(drive, 0) / 0.035)
         write_table(folder / f"{name}.dat", {**columns, **{f"I({c}) [A]": current for c in ("drain", "source")}})
-    names = ("x [um]", "E_ox [V/cm]", "F_hot [V/cm]", "I_hot [A/cm]", "dNf [cm-2]", "dNit [cm-2]")
-    if "supply" in meta:                                        # the damage of the supply costs as much as 0.01 V
+    names = ("x [um]", "E_ox [V/cm]", "F_hot [V/cm]", "I_hot [A/cm]", "dNf [cm-2]", "dNit [cm-2]", "Length [um]", "Insulator [nm]", "Below gate")
+    # the damage at which voltages are compared costs as much as 0.01 V at the supply, and as much as the shift of its time under the stress
+    compared = exp(log(meta["supply"]["peak_cm2"] / meta["rate"]) / meta["power"] - log(1e-8)) if "supply" in meta else 0
+    for file, moved in ((meta["supply"]["file"], 0.01), (meta["matched"], shift(compared))) if "supply" in meta else ():
         volts = np.linspace(meta["Vds_V"], meta["Vdd_V"], 41)
-        current = np.full(41, 1e-5 * (1 + (3.0 - 0.4 - 0.01) / 0.035))
-        write_table(folder / meta["supply"]["file"], {"Vapp(drain) [V]": volts, "I(drain) [A]": current})
+        write_table(folder / file, {"Vapp(drain) [V]": volts, "I(drain) [A]": np.full(41, 1e-5 * (1 + (3.0 - 0.4 - moved) / 0.035))})
     for name, hot in (("stress", 1e-8), ("supply", 1e-11), *((f"t{k:02}_damage", 1e-8) for k in range(1, done))):
-        write_table(folder / f"{prefix}_{name}.dat", dict(zip(names, ([v] for v in (0.5, -5e6, 3e5, hot, 1e11, 1e11)))))
+        write_table(folder / f"{prefix}_{name}.dat", dict(zip(names, ([v] for v in (0.5, -5e6, 3e5, hot, 1e11, 1e11, 0.1, 2.5, 1)))))
+    if change:
+        change(folder)
     electrical.collect_measurements(folder, folder / "d.inp", "Completed" if curves is None and cut is None else "Failed")
     return json.loads((folder / f"{prefix}.measurement.json").read_text(encoding="utf-8"))["result"]
 
@@ -682,19 +852,37 @@ def test_reports():
         assert not {"life_ratio", "lifetime_s"} & holes.keys() and "PMOS" in holes["note"] and "dNit_cm2" in holes, holes
         cards = (folder / "d.inp").read_text(encoding="utf-8")
         assert set(re.findall(r"HC.LambdaP=(\S+)", cards)) == {f"{0.605 * reliability.HC_LAMBDA:g}"} and "out.prefix=hci_supply" not in cards, cards[-600:]
+        # no shift at all, and then more than the limit: no slope to find the time from, but it was reached
+        sudden = made_up(folder, bti.format(0, -2), lambda t: 0.0 if t < 50 else 0.1)
+        assert "lifetime_s" not in sudden and "is reached between 1 s and 100 s" in sudden["note"], sudden
+        thick = made_up(folder, bti.format(0, -2), law, change=lambda f: [p.write_text(p.read_text().replace(f"{2.5:.10e}", f"{12:.10e}")) for p in f.glob("*_stress.dat")])
+        assert "not checked at 12 nm" in thick["note"] and "note" not in made_up(folder, bti.format(0, -2) + " nit=0 nit.tox=0", law)
+        electrons = made_up(folder, bti.format(0, -2).replace("vgs.stress=-3", "vgs.stress=3") + " nf=1e11", law)
+        assert electrons["status"] == "no_oxide_field" and "electrons" in electrons["note"], electrons        # the field of these tables pulls holes
+        # more traps than max= also after a run that stopped early; the life does not come from the losses that stand still
+        full = made_up(folder, hci.format("") + " max=1e11", law, curves=3)
+        assert full["status"] == "stopped_early" and "after 1 s the traps reach max=" in full["note"], full
+        alone = exp(log(5e10 / reliability.HC_RATE) / reliability.HC_POWER - log(1e-8))       # the time of half of max= under the stress
+        assert abs(log(full["life_ratio"]) - log(1e3) + log(0.01 / law(alone)) / reliability.HC_POWER) < 1e-6, full
+        steep = made_up(folder, hci.format("") + " power=0.002", law)
+        assert not {"life_ratio", "lifetime_s"} & steep.keys() and "times that under stress: no number for a life" in steep["note"], steep
+        dead = made_up(folder, hci.format(""), law, change=lambda f: [write_table(p, {"Vapp(source) [V]": np.array([0, 5.0]), "I(source) [A]": np.zeros(2)}) for p in f.glob("*_reverse.dat")])
+        assert "dIdsat_rev_pct" not in dead and "dIdsat_pct" in dead, dead
         loops(folder)
         oxides(folder)
     print("  reports: runs that stopped early, sweeps from a larger off voltage, a PMOS under hot carriers, loops and oxides")
 
 
-def report(folder, card, tables, status="Completed"):
-    """The result of a test whose tables {file: columns} are made here"""
+def report(folder, card, tables, status="Completed", empty=None):
+    """The result of a test whose tables {file: columns} are made here; empty: {file: text} of those without a row"""
     test = device_deck.parse("CONTACT Type=OhmicContact ID=x\n" + card).tests[0]
     for old in folder.iterdir():
         old.unlink()
     (folder / "d.inp").write_text("GLOBAL TExternal=300\n" + electrical.measurement_cards(test["kind"], {**test["values"], "ambient": "300"}), encoding="utf-8")
     for name, columns in tables.items():
         write_table(folder / name, columns)
+    for name, text in (empty or {}).items():
+        (folder / name).write_text(text, encoding="utf-8")
     electrical.collect_measurements(folder, folder / "d.inp", status)
     found = json.loads((folder / f"{test['values']['prefix']}.measurement.json").read_text(encoding="utf-8"))["result"]
     json.dumps(found, allow_nan=False)
@@ -720,6 +908,9 @@ def loops(folder):
     assert "did not finish the loop at 100 V/s" in gap["note"], gap
     half = report(folder, card, {files[0]: loop(0.01), files[1]: loop(0.02, 0.6)}, "Failed")
     assert half["status"] == "stopped_early" and "at 100, 10000 V/s" in half["note"] and [r["rate_V_s"] for r in half["per_rate"]] == [1], half
+    for text in ("", "# Variables: \n#\t1\tVapp(gate) [V]\n\n"):                # Genius stopped before the first step
+        empty = report(folder, card, {files[0]: loop(0.01), files[2]: loop(0.03)}, "Failed", empty={files[1]: text})
+        assert empty["per_rate"] == gap["per_rate"] and empty["note"] == gap["note"], empty
     nothing = report(folder, card, {files[0]: loop(0.01, 0.1)}, "Failed")
     assert nothing["status"] == "stopped_early" and "per_rate" not in nothing and "1, 100, 10000 V/s" in nothing["note"], nothing
     high = report(folder, card, dict(zip(files, (loop(0.01), loop(0.02), loop(0.03, offset=3)))))
@@ -729,13 +920,23 @@ def loops(folder):
 def oxides(folder):
     """tddb: a voltage without a table must not shift the others, no field is no crash, and no life is too long or too short for its number"""
     def oxide(field):
-        return {"x [um]": np.array([0.1, 0.2]), "E_ox [V/cm]": np.full(2, 1e6 * field), "Length [um]": np.full(2, 0.1), "Insulator [nm]": np.full(2, 10.0)}
+        # the third node lies beside the gate, in its stray field
+        return {"x [um]": np.array([0.1, 0.2, 0.3]), "E_ox [V/cm]": 1e6 * field * np.array([1, 1, 0.5]), "Length [um]": np.full(3, 0.1),
+                "Insulator [nm]": np.full(3, 10.0), "Below gate": np.array([1, 1, 0])}
     card = "test tddb vgs.stress={} width=10 area=0.1 weibull=2 ppm=100"
     files = [f"tddb_v{k:02}.dat" for k in (1, 2, 3)]
     whole = report(folder, card.format("4,7,10"), dict(zip(files, map(oxide, (4, 7, 10)))))
     assert whole["status"] == "curve_ready" and "note" not in whole and whole["points"] == 3, whole
     gap = report(folder, card.format("4,7,10"), {files[0]: oxide(4), files[2]: oxide(10)}, "Failed")
     assert gap["status"] == "stopped_early" and gap["stress_V"] == 10 and "VG = 7 V" in gap["note"] and abs(gap["t63_E_s"] / whole["t63_E_s"] - 1) < 1e-9, gap
+    assert abs(report(folder, card.format("4,7,10").replace(" area=0.1", ""), dict(zip(files, map(oxide, (4, 7, 10)))))["area_cm2"] / (0.2 * 10 * 1e-8) - 1) < 1e-9
+    empty = report(folder, card.format("4,7,10"), {files[0]: oxide(4), files[2]: oxide(10)}, "Failed", empty={files[1]: ""})
+    assert empty == gap, empty
+    # ln t of the two models is linear in VG and in 1/VG: any steps give the voltage for ten years
+    coarse = report(folder, card.format("4,10"), dict(zip(files, map(oxide, (4, 10)))))
+    assert all(abs(coarse[key] - whole[key]) < 1e-6 for key in ("V10y_E_V", "V10y_1E_V")), (coarse, whole)
+    few = report(folder, card.format("4,7,10").replace("ppm=100", "ppm=1e-12"), dict(zip(files, map(oxide, (4, 7, 10)))))
+    assert abs(log(few["t_ppm_E_s"] / few["t63_E_s"]) - log(1e-18) / 2) < 1e-6, few
     for how in ({}, dict(zip(files, map(oxide, (0, 0, 0))))):
         none = report(folder, card.format("4,7,10"), how)
         assert none.get("status") in ("no_oxide_field", "no_curve", "missing_curves"), none
@@ -746,7 +947,7 @@ def oxides(folder):
 
 
 def main():
-    cases = [test_statistics, test_time, test_cut_steps, test_processes, test_derivatives, test_hysteresis, test_bti, test_scattering, test_aging_card, test_high_k, test_hci, test_processed, test_tddb]
+    cases = [test_statistics, test_time, test_cut_steps, test_processes, test_derivatives, test_matrix, test_trap_cards, test_small_signal, test_hysteresis, test_bti, test_scattering, test_aging_card, test_high_k, test_hci, test_processed, test_tddb]
     wanted = [case for case in cases if not sys.argv[1:] or any(word in case.__name__ for word in sys.argv[1:])]
     failed = []
     test_cards()

@@ -36,11 +36,10 @@ Most new tests agree with theory or with a second solver, but not yet with a waf
 
 **Ageing**
 
-1. `test hci`: the law now puts damage into the channel and gives the loss of current within a factor of 1.7 on the technology it was fitted
-   to, but 2 to 5 times too much on a second one (8 nm oxide), and the loss grows too slowly with the drain voltage (1.9 times from 5.5 to
-   7.5 V, measured 3.6). Next step: a second technology with measured substrate current, damage and loss. Then trapped electrons in the
-   oxide and a mechanism for supplies below 3.7 V.
-2. No recovery after stress, no positive bias stress. One oxide in `test tddb` lives 6 times longer than predicted.
+1. `test hci` (updated 2027-01-01): loss of current within a factor of 1.4 on the technology of the law, with the measured growth from 5.5 to 7.5 V. On a second one (8 nm oxide)
+   1.0 to 1.9 times the measurement, on a third (17.5 nm) 0.2 to 0.4 of it. The loss rises too much with the gate voltage. Next step: trapped electrons in the oxide, the fast
+   growth with time of the third technology, and a mechanism for supplies below 3.7 V.
+2. No recovery after stress, no constants for positive bias stress, no measured mobility loss of a PMOS. One oxide in `test tddb` lives 6 times longer than predicted.
 
 **Tunneling**
 
@@ -52,7 +51,7 @@ Most new tests agree with theory or with a second solver, but not yet with a waf
 **Density gradient**
 
 6. `test ac` and `test cv freq=` are refused with `quantum=`. No self-heating with it either.
-7. No constants of its own for nitride and HfO2. A gate on an oxide/HfO2 stack gives no gate current.
+7. No constants of its own for nitride and HfO2. A gate on an oxide/HfO2 stack gives no gate current (Genius warns); its oxide field is right since 2027-01-01.
 
 **Mesh**
 
@@ -80,5 +79,5 @@ Adding the first two to the `gui` part of `run_all.sh` is a small job and worth 
 
 1. Add the missing tests to `run_all.sh`, open the pull request, let GitHub check it.
 2. Decide on the RIT 100 nm example, then rerun the examples whose results move.
-3. Growth of the loss with the drain voltage in `test hci`, and its error on a second technology.
+3. Dependence of the loss on the gate voltage in `test hci`, and its error on the third technology.
 4. One measured transistor for hysteresis, C-V frequency and temperature. This turns five "agrees with theory" entries into tested ones.
