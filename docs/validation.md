@@ -67,7 +67,7 @@ The NMOS thresholds in UCB's Fig. 15 and Table 8 were measured on a 2.5 µm wide
 
 ## 8. Device Mesh, Mobility & Cross-Process Transfer (UCB CMOS 180)
 
-**Device mesh (`regrid device`).** Genius solves on a dedicated device mesh with a structured 1 nm first silicon row beneath thin gate dielectrics (and matching rows inside polysilicon gates when `poly_depletion=on`; see [Device Simulation](device-simulation.md#the-device-mesh)). Across four different process meshes of the same 0.4 µm NMOS, linear transconductance varied by 114 % on raw process meshes versus 2 % on the structured device mesh. Halving the first row to 0.5 nm shifts $K$ by 1.3 % and $V_t$ by 4 mV.
+**Device mesh (`regrid device`).** Genius solves on a dedicated device mesh with a structured first silicon row of 0.2 to 1 nm (from the channel doping) beneath thin gate dielectrics (and matching rows inside polysilicon gates when `poly_depletion=on`; see [Device Simulation](device-simulation.md#the-device-mesh)). Across four different process meshes of the same 0.4 µm NMOS, linear transconductance varied by 114 % on raw process meshes versus 2 % on the structured device mesh. Halving the first row to 0.5 nm shifts $K$ by 1.3 % and $V_t$ by 4 mV.
 
 **IALM mobility calibration.** Surface phonon and surface-roughness terms retain their published Darwish et al. (1997) values (`DN.LUC=3.58e18`, `DP.LUC=4.1e15`), paired with published Canali (1975) high-field velocity saturation (`Genius-TCAD-Open/src/material/Si/Si_mob_IALM.cc`: `BETAN=1.109`, `VSATN0=2.48e7`; `BETAP=1.213`, `VSATP0=1.94e7`) and Slotboom/Klaassen bandgap narrowing in `PolySi`. Rather than refitting bulk or roughness constants, only the interface scattering charge (`nint=`, default `2.0e11` cm⁻²) is fitted per process alongside series resistance (`contact_res`) and electrical width:
 
@@ -104,7 +104,7 @@ For context, here is the historical mesh-sensitivity spread measured across late
 | UCB CMOS180 | 10 mV | 4 % | 6 % |
 | UCB CMOS180 STI | 4 mV | 7 % | 2 % |
 
-Since v0.45, every channel interface and poly-gate boundary receives a structured 1 nm first row. On `rit_advcmos100`, current spread across process meshes dropped from up to 20 % down to $\le 3\%$ (though halving the first row to 0.5 nm still lowers NMOS current by 7 to 9 %). On RIT Sub-CMOS PMOS (where a buried-channel boron threshold implant shifts $V_t$ by $\ge 70\,\text{mV}$ per $10^{11}\,\text{cm}^{-2}$), switching to `method keep.grid` with a single explicit `regrid` after field oxidation reduced PMOS $V_t$ grid spread from 86 / 62 mV down to 33 / 20 mV at 1 / 2 µm (see [Meshing Strategy](meshing.md#keep-the-grid-method-keepgrid)).
+Since v0.45, every channel interface and poly-gate boundary receives a structured 1 nm first row. On `rit_advcmos100`, current spread across process meshes dropped from up to 20 % down to $\le 3\%$ (though halving the first row to 0.5 nm still lowered NMOS current by 7 to 9 %; after v0.6.0 its first row is 0.2 nm, see [Meshing](meshing.md#the-first-row-follows-the-channel-doping)). On RIT Sub-CMOS PMOS (where a buried-channel boron threshold implant shifts $V_t$ by $\ge 70\,\text{mV}$ per $10^{11}\,\text{cm}^{-2}$), switching to `method keep.grid` with a single explicit `regrid` after field oxidation reduced PMOS $V_t$ grid spread from 86 / 62 mV down to 33 / 20 mV at 1 / 2 µm (see [Meshing Strategy](meshing.md#keep-the-grid-method-keepgrid)).
 
 ## 10. Silicides and Schottky Contacts
 
@@ -195,7 +195,7 @@ v0.6.0 was 18 to 47 times too high on the first data set, and gave no current fo
 | $5\times10^{17}$, 3 nm | $10^{12}$ / $10^{13}$ | 75 / 148 mV | 73 / 151 mV | 88 / 189 mV |
 | $2\times10^{18}$, 3 nm | $10^{12}$ / $10^{13}$ | 138 / 188 mV | 137 / 191 mV | 152 / 264 mV |
 
-- These are values on 0.1 nm rows. On the 1 nm first row of the standard device mesh, the van Dort shift is smaller (92 instead of 189 mV at $10^{13}\,\text{cm}^{-2}$ in the second case), so devices with `quantum=` get 0.25 nm rows.
+- These are values on 0.1 nm rows. On a 1 nm first row, the standard at light doping, the van Dort shift is smaller (92 instead of 189 mV at $10^{13}\,\text{cm}^{-2}$ in the second case), so devices with `quantum=` get 0.25 nm rows.
 - Processed 0.4 µm (UCB CMOS 161) and 0.13 µm (RIT 100 nm) transistors, NMOS and PMOS, solve without step cuts. On 0.25 nm rows their currents are within 1 % of those on 0.1 nm rows. Classical and van Dort currents on the 0.13 µm NMOS still fall by 5 to 8 % with that last refinement.
 - **Not verified:** the voltage shift of holes, and transistor currents against measurements. The shipped decks were calibrated with `vandort=on` or classical models; with `quantum=on` the 0.13 µm NMOS carries 0.4 times its calibrated classical saturation current.
 

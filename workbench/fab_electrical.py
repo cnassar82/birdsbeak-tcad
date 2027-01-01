@@ -140,9 +140,9 @@ def add_nodes(result: dict, deck: Path, layout: Path | None, computed: list, val
 # ---- the handoff deck
 
 def mesh_card(genius_text: str | None) -> str:
-    """The regrid card for a device's (rendered) Genius file. The density gradient needs a finer first silicon row than
-    the default 1 nm, which holds the whole inversion layer at 4e18 cm^-3 (17 % less current on a 100 nm NMOS). At
-    0.25 nm the current is within 1 % of that on 0.1 nm rows (suprem4/doc/density_gradient_2d_20261231.md)."""
+    """The regrid card for a device's (rendered) Genius file. By default the first silicon row follows the channel
+    doping, 0.2 to 1 nm (suprem4/doc/device_mesh_first_row_20261231.md). The density gradient needs 0.25 nm at any
+    doping: the current is then within 1 % of that on 0.1 nm rows (suprem4/doc/density_gradient_2d_20261231.md)."""
     if genius_text and device_deck.parse(genius_text).models.density_gradient:
         return "regrid device surf.first=0.00025"
     return "regrid device"

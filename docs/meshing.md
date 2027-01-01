@@ -13,7 +13,7 @@ Bird's Beak TCAD changes four parts of that workflow:
 1. **Exact boundary geometry core (`CDT` + `Mmg2d`).** Every deposition, etch, CMP planarization, oxidation, and silicidation updates exact material polygons and rebuilds or adapts a conforming mesh automatically. You do not need to over-mesh the starting grid just to survive LOCOS or spacer etchback.
 2. **Automatic remeshing.** In 2D flows, SUPREM-IV automatically converts the initial `line` grid into a graded mesh after `initialize`, runs a material-aware regrid before non-oxidizing diffusions when thin-film barrier layering inserts more than 50 splits, and runs a refine-only doping-driven regrid after every diffusion of 30 minutes or more (never coarsening junctions).
 3. **Automatic thin-film layering.** Before non-oxidizing diffusions, thin dielectric barriers such as gate oxide are automatically refined to at least `SUPREM4_THIN_FILM_LAYERS` (default `4`) vertex-aligned layers so dopants cannot leak numerically across a thin gate oxide.
-4. **Separate device mesh (`regrid device`).** Before Genius runs, Wafer Fab automatically builds a separate device copy (`study-device-mesh.str`) with a structured **1 nm** first silicon row under thin gate dielectrics. You do not need a 1 nm surface Y-grid at the start of your process deck just to get accurate MOSFET currents.
+4. **Separate device mesh (`regrid device`).** Before Genius runs, Wafer Fab automatically builds a separate device copy (`study-device-mesh.str`) with a structured first silicon row of **1 nm or less** under thin gate dielectrics. You do not need a 1 nm surface Y-grid at the start of your process deck just to get accurate MOSFET currents.
 
 ---
 
@@ -213,10 +213,23 @@ Genius does **not** solve on the process mesh. After the last process step, Wafe
 - Boundaries and material interfaces keep their shape within `0.3 nm`, with their vertices re-spaced to `8 nm` (wider where the process mesh is wider), so the channel receives a consistent surface discretization regardless of how the process steps left it.
 - Dopant profiles are transferred with inventory conserved.
 - Thin gate dielectrics are layered.
-- Silicon under thin gate dielectrics receives a structured layer of right-angled cells: `surf.first = 0.001` (1 nm; 0.25 nm for a device with `quantum=`) first row, growing by `1.3×` per row down to `surf.depth = 0.025` (25 nm; automatically extended to at least $2\times t_{\mathrm{ox}}$, capped at 250 nm, for thicker gate oxides). The structured layer extends 25 nm past the gate edges, and a polysilicon gate receives the same rows on its side of the dielectric. Optional `dpsi=` (V, default `0`) also refines junctions by the equilibrium potential step per element.
+- Silicon under thin gate dielectrics receives a structured layer of right-angled cells: a first row of 0.2 to 1 nm (`surf.first`, see below; 0.25 nm for a device with `quantum=`), growing by `1.3×` per row down to `surf.depth = 0.025` (25 nm; automatically extended to at least $2\times t_{\mathrm{ox}}$, capped at 250 nm, for thicker gate oxides). The structured layer extends 25 nm past the gate edges, and a polysilicon gate receives the same rows on its side of the dielectric. Optional `dpsi=` (V, default `0`) also refines junctions by the equilibrium potential step per element.
 - A gate is recognized as silicon, polysilicon, or metal/silicide (aluminum, molybdenum, titanium, cobalt, nickel, `TiSi2`, `CoSi`, `CoSi2`, `NiSi`, or `NiSi2`, covering FUSI gates) facing silicon across at most `0.1 µm` of oxide or oxynitride. For a gate on a thicker dielectric, raise **Device mesh: thickest gate oxide (µm)** in **Settings** (`SUPREM4_DEVICE_GATE_OXIDE_MAX_UM`). If the run log prints `device surface layer: 0 points`, no qualifying gate was detected.
 
-This handoff directly governs electrical repeatability. On raw process meshes (typically 2–6 nm first rows with obtuse triangles in the channel), linear transconductance can vary by more than 2× across grids. On the structured device mesh, that spread drops to roughly 2%, and the calibrated `IALM` surface-scattering parameters assume this 1 nm first row.
+This handoff directly governs electrical repeatability. On raw process meshes (typically 2–6 nm first rows with obtuse triangles in the channel), linear transconductance can vary by more than 2× across grids. On the structured device mesh, that spread drops to roughly 2%, and the calibrated `IALM` surface-scattering parameters assume these rows.
+
+### The first row follows the channel doping
+
+An inversion layer is about $kT/(q\,E_s)$ thick at the threshold, $E_s$ being the field of the depletion charge at the silicon surface. `regrid device` takes this thickness as the first row, between 0.2 and 1 nm, and prints it in the run log (`device surface layer: 478 points, first row 0.217 nm (channel field 1.2 MV/cm)`):
+
+| Channel doping (cm⁻³) | First row |
+|---|---|
+| up to about $2\times10^{17}$ | 1 nm |
+| $10^{18}$ | 0.48 nm |
+| $4.4\times10^{18}$ | 0.22 nm |
+| above about $5\times10^{18}$ | 0.2 nm |
+
+The doping is that of the process result, integrated down to the depletion depth, as the median along the gate. Set `surf.first=` (µm, at least 0.0001) on your own `regrid device` card to choose the row yourself. Up to v0.6.0 the row was always 1 nm. That held the whole inversion layer of a 100 nm NMOS, whose drive current came out 14 to 22 % too high.
 
 You only need to write `regrid device` explicitly in a deck when exporting a structure directly from the command line.
 

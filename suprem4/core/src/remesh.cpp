@@ -7,6 +7,8 @@
 #include <chrono>
 #include <functional>
 #include <cmath>
+#include <cstdio>
+#include <cstring>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -697,12 +699,83 @@ std::vector<Pair> film_pairs(Geo &g, const std::vector<int> &region_material, co
 }
 
 
+// The first row a channel needs (2026-12-31).  At the threshold an inversion layer is kT/(q E) thick, E
+// being the surface field of the depletion charge: 1.6 nm at 1e17 cm^-3, 0.22 nm at 4.4e18.  With 1 nm
+// rows the whole layer of a 100 nm NMOS (4.4e18) lay in the first one and its drive current was 14 %
+// (classical) to 22 % (van Dort) above that on 0.25 nm rows; 0.4 um transistors moved by 1 to 3 %.
+//
+// E is integrated down the silicon from every channel point, to the depletion depth or the junction.  The
+// doping type most gate points have is the channel's, and the median of their fields counts: the source and
+// drain reach under the gate's ends, in a buried channel or a thin-film transistor with the channel's own
+// type.  Silicon above 1e19 is a source, drain or plate, without an inversion layer.  One row for the whole
+// mesh: columns of different rows would shear the cells.
+double inversion_row(const Mesh &m, const Geo &g, const std::vector<int> &region_material, const std::vector<Pair> &pairs,
+                     double largest, double &field)
+{
+    const double q_eps = 1.602e-19 / (11.7 * 8.854e-14), kT = 0.025852, ni = 1e10, um = 1e-4;
+    const double smallest = 2e-4;
+    field = 0;
+    std::unordered_set<int> gated;
+    for (const Pair &p : pairs) { gated.insert(p.v); gated.insert(p.w); }
+    std::vector<double> sign(m.species.size(), 0);
+    for (size_t s = 0; s < m.species.size(); ++s)
+        sign[s] = m.species[s] == 5 ? -1 : m.species[s] >= 2 && m.species[s] <= 4 ? 1 : 0;   // B; As, P, Sb
+    const TriangleLocator silicon(m, SI);
+    auto net = [&](const Point &p) {
+        double b[3], sum = 0;
+        const int t = silicon.locate(p, b);
+        if (t < 0) return 0.0;
+        for (int i = 0; i < 3; ++i) {
+            const int n = m.node_at(m.triangle[t].v[i], SI);
+            if (n < 0) continue;
+            for (size_t s = 0; s < sign.size(); ++s) sum += b[i] * sign[s] * m.node[n].value[s];
+        }
+        return sum;
+    };
+    auto surface_field = [&](const Point &p, const Point &nr, double type) {
+        double charge = 0, psi = 0;                       // cm^-2, V
+        for (double d = 0, step = 5e-4; d < 5; d += step, step *= 1.05) {
+            const double mid = d + step / 2, n = type * net({p.x + mid * nr.x, p.y + mid * nr.y});
+            if (n <= 0) break;                            // the junction
+            charge += n * step * um;
+            psi += q_eps * n * step * um * mid * um;
+            if (psi >= 2 * kT * std::log(std::max(charge / ((d + step) * um), 2 * ni) / ni)) break;
+        }
+        return q_eps * charge;
+    };
+    struct Column { Point p, nr; double net; };
+    std::vector<Column> column;
+    int p_type = 0;
+    for (const LoopRef &l : g.L) {
+        if (l.region < 0 || l.region >= (int)region_material.size() || region_material[l.region] != SI) continue;
+        const std::vector<Seg> segs = g.loop_segments(l);
+        for (size_t k = 0; k < segs.size(); ++k) {
+            if (!gated.count(segs[k].a)) continue;
+            const Point &a = g.P[segs[(k + segs.size() - 1) % segs.size()].a], &p = g.P[segs[k].a], &b = g.P[segs[k].b];
+            const Point nr = unit(-(b.y - a.y), b.x - a.x);           // loops have their region on the left
+            const double n = net({p.x + 5e-4 * nr.x, p.y + 5e-4 * nr.y});
+            if (n == 0 || std::fabs(n) >= 1e19) continue;
+            column.push_back({p, nr, n});
+            p_type += n < 0;
+        }
+    }
+    const double type = 2 * p_type > (int)column.size() ? -1 : 1;
+    std::vector<double> along;
+    for (const Column &c : column)
+        if (type * c.net > 0) along.push_back(surface_field(c.p, c.nr, type));
+    if (!along.empty()) {
+        std::nth_element(along.begin(), along.begin() + along.size() / 2, along.end());
+        field = along[along.size() / 2];
+    }
+    return field > 0 ? std::min(largest, std::max(smallest, kT / field / um)) : largest;
+}
+
 // Device mesh surface layer (2026-12-12).  Genius solves on the process mesh: under the gate its
 // first row was 2-6 nm deep (one UCB mesh had no surface node at all) with 135-172 deg triangles in
 // the current path, and the drive current of one 0.4 um NMOS spanned 2.3-3.5e-4 A/um across six
 // meshes of the same converged doping.  Here every silicon vertex under a thin dielectric barrier
 // (an endpoint of a film pair: the gate oxide between silicon and a poly / metal gate) gets rows of
-// points along the silicon's inward normal, first row at surface_first, spacings growing by
+// points along the silicon's inward normal, first row at surface_first (or inversion_row), spacings growing by
 // surface_growth, down to surface_depth or until a spacing reaches the surface's own vertex
 // spacing.  Neighbouring columns form right-angled cells; the points join the film set, so the
 // cells are required triangles through Mmg (no obtuse couplings in the inversion layer).
@@ -1701,8 +1774,14 @@ Mesh remesh(const Mesh &m, const RemeshOptions &o, RemeshReport &rep, const Size
         film_reg.insert(dkey(p, r));
     }
     if (o.surface_first > 0) {
-        const int sl = surface_layer(g, m.region_material, pairs, o, layer, film_reg);
-        rep.notes.push_back("device surface layer: " + std::to_string(sl) + " points");
+        RemeshOptions so = o;
+        double field = 0;
+        if (o.surface_auto) so.surface_first = inversion_row(m, g, m.region_material, pairs, o.surface_first, field);
+        const int sl = surface_layer(g, m.region_material, pairs, so, layer, film_reg);
+        char row[120];
+        std::snprintf(row, sizeof row, ", first row %.3g nm", so.surface_first * 1e3);
+        if (field > 0) std::snprintf(row + std::strlen(row), sizeof row - std::strlen(row), " (channel field %.2g MV/cm)", field * 1e-6);
+        rep.notes.push_back("device surface layer: " + std::to_string(sl) + " points" + (sl ? row : ""));
     }
     Work w = triangulate(g, layer, &film_reg, o, rep);
     if (o.mmg)

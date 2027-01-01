@@ -76,6 +76,7 @@ struct RemeshOptions {
     // spacing reaches the surface's own vertex spacing): a structured, right-angled layer that
     // resolves the inversion layer, locked through Mmg like the film layers.
     double surface_first = 0;
+    bool surface_auto = false;       // surface_first is the largest first row: a highly doped channel gets a thinner one (inversion_row)
     double surface_growth = 1.3;
     double surface_depth = 0.025;
     double surface_edge = 0.025;      // ... and under the dielectric beside the gate, this far past its edges (um)

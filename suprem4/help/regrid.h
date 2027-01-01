@@ -19,8 +19,8 @@ PARAMETERS
         smallest size the dopant refinement may reach (um, 0: the local finest)
     device             boolean  [NEW]
         device mesh: keep the geometry, add a structured silicon layer under thin gate dielectrics
-    surf.first         float    (default=0.001) [NEW]
-        device: depth of the first silicon row under the gate dielectric (um)
+    surf.first         float    (default=0.0) [NEW]
+        device: depth of the first silicon row under the gate dielectric (um, 0: from the channel doping, at most 1 nm)
     surf.depth         float    (default=0.025) [NEW]
         device: depth of the structured silicon layer (um)
     dpsi               float    (default=0.0) [NEW]

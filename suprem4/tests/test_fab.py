@@ -876,7 +876,7 @@ def test_3d_electrical_parts():
         assert genius_specs.physics_card({"bbt": "hurkx", "quantum": "on"}) == "physics quantum=on bbt=hurkx"
         both = device_deck.parse("physics quantum=both\n").models
         assert "--quantum both" in " ".join(fab_3d.mesh_argv(Path("s.p3d.npz"), deck, layout, "w", kept, both))
-        # the density gradient's device mesh starts with a 0.25 nm row; every other device keeps the default
+        # the density gradient's device mesh starts with a 0.25 nm row; every other device's row follows its channel doping
         import fab_electrical
         for card, regrid in (("quantum=on", " surf.first=0.00025"), ("quantum=both", " surf.first=0.00025"),
                              ("quantum=off", ""), ("vandort=on", "")):

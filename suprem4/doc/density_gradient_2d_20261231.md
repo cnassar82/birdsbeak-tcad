@@ -34,7 +34,7 @@ vD = `vandort=on`. Genius on 0.1 nm rows.
 
 ## The device mesh needs a finer first row
 
-`regrid device` puts the first silicon row 1 nm below the oxide. At high doping the whole inversion layer lies in that row. Extra gate voltage
+`regrid device` put the first silicon row 1 nm below the oxide (since then it follows the doping: `device_mesh_first_row_20261231.md`). At high doping the whole inversion layer lies in that row. Extra gate voltage
 at 1e13 cm⁻² against the classical solution on 0.1 nm rows, with the row growth of the device mesh:
 
 | First row | 5e17, 3 nm: classical / vD / DG | 4.4e18, 1.8 nm: classical / vD / DG |
@@ -43,7 +43,7 @@ at 1e13 cm⁻² against the classical solution on 0.1 nm rows, with the row grow
 | 0.125 nm | -1 / 186 / 152 | 0 / 281 / 227 |
 | 0.25 nm | -3 / 171 / 152 | -4 / 256 / 227 |
 | 0.5 nm | -11 / 141 / 152 | -17 / 210 / 228 |
-| 1 nm (default) | -29 / 92 / 178 | -43 / 141 / 276 |
+| 1 nm | -29 / 92 / 178 | -43 / 141 / 276 |
 | Schrödinger-Poisson | 148 | 217 |
 
 Transistors from saved process runs of the examples (December 2026), VT at 1e-7 A/um with 50 mV on the drain, saturation current in uA/um at 3.3 V (0.4 um) or 1.2 V (0.13 um):
@@ -65,8 +65,8 @@ Transistors from saved process runs of the examples (December 2026), VT at 1e-7 
 - **Wafer Fab now uses a 0.25 nm first row for devices with `quantum=`** (2 to 4 % more mesh points). On the three devices also run on
   0.1 nm rows, the current is then within 1 %.
 - `surf.first` below 1 nm had no effect until now: the geometry core raised it to 1 nm without a message. It accepts 0.1 nm and more.
-- **Classical and van Dort currents are not converged at high doping**, at 1 nm or any finer row above. The default row stays at 1 nm: the
-  example decks and the IALM mobility were calibrated on it, where van Dort's excess and the coarse row partly cancel.
+- **Classical and van Dort currents are not converged at high doping**, at 1 nm or any finer row above. The default row is now
+  0.2 nm there, see `device_mesh_first_row_20261231.md`.
 
 ## Convergence of processed transistors
 

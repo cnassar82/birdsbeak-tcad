@@ -17,9 +17,13 @@ the smallest gate that shows it: an anneal remeshes the poly, and its free point
 past the edge, where the current leaves the channel, and the film's last cell has no points of its own.
 Without that the drive current of a 100 nm NMOS moved by up to 13 % between process meshes.
 
-`surf.first` sets the first row (default 1 nm).  Up to v0.6.0 a smaller value silently gave 1 nm; the density
-gradient needs 0.25 nm (2026-12-31).  Beside a gate edge, about a quarter of all meshes have one surface point
-without a row, as many at 1 nm as at 0.25 nm (24 meshes each); the "gate edge" cases with surf.first may have it.
+The first row follows the channel doping (2026-12-31): kT/(q E), the thickness of the inversion layer at the
+threshold, between 0.2 and 1 nm.  At 4.4e18 cm^-3 a row of 1 nm held the whole layer.  "source" implants boron
+under one end of a gate on boron-doped silicon: the channel decides, not the source of its own type.
+
+`surf.first` sets the row by hand.  Up to v0.6.0 a value below 1 nm silently gave 1 nm; the density gradient
+needs 0.25 nm.  Beside a gate edge, about a quarter of all meshes have one surface point
+without a row, as many at 1 nm as at 0.25 nm (24 meshes each); the "gate edge" cases with a finer row may have it.
 """
 import argparse
 import collections
@@ -42,8 +46,8 @@ line y loc=0.3 spac=0.05 tag=b
 region silicon xlo=l xhi=r ylo=t yhi=b
 boundary exposed xlo=l xhi=r ylo=t yhi=t
 boundary backside xlo=l xhi=r ylo=b yhi=b
-initialize boron conc=1e17 orient=100
-deposit oxide thick={oxide} divisions=2
+initialize boron conc={doping:g} orient=100
+{source}deposit oxide thick={oxide} divisions=2
 {gate}
 regrid device{first}
 structure outfile=device.str
@@ -51,6 +55,8 @@ quit
 """
 
 
+SOURCE = ("deposit photoresist thick=0.5\netch photoresist right p1.x=0.17\nimplant bf2 dose=1e13 energy=20\n"
+          "etch photoresist all\n")
 GATES = {
     "annealed poly": "deposit poly thick=0.1 divisions=12\nmethod fermi\ndiffuse time=1 temp=900 nitrogen",
     "gate edge": "deposit poly thick=0.1 divisions=12\nmethod fermi\ndiffuse time=1 temp=900 nitrogen\n"
@@ -82,7 +88,8 @@ def channel(path, stop=1.0, first=1.0):
     return max(b - a for a, b in zip(x, x[1:])) * 1e3, max(full), sorted(full)[1] if len(full) > 1 else None, bare
 
 
-CASES = [   # gate, oxide (um), process surface spacing (um), options (surf.first in nm, environment), rows expected
+# options: surf.first (nm), doping (cm^-3) with the first row it gives (nm), source, environment
+CASES = [   # gate, oxide (um), process surface spacing (um), options, rows expected
     ("poly", 0.008, 0.002, {}, True),
     ("poly", 0.008, 0.004, {}, True),
     ("poly", 0.008, 0.01, {}, True),
@@ -93,6 +100,11 @@ CASES = [   # gate, oxide (um), process surface spacing (um), options (surf.firs
     ("annealed poly", 0.003, 0.005, {"surf.first": 0.25}, True),
     ("gate edge", 0.003, 0.005, {"surf.first": 0.25}, True),
     ("gate edge", 0.003, 0.005, {"surf.first": 0.1}, True),
+    ("poly", 0.003, 0.01, {"doping": 1e18, "first": 0.476}, True),
+    ("poly", 0.003, 0.01, {"doping": 4.4e18, "first": 0.218}, True),
+    ("gate edge", 0.003, 0.01, {"doping": 4.4e18, "first": 0.218}, True),
+    ("poly", 0.003, 0.01, {"doping": 1e20, "first": 1}, True),      # a plate: no inversion layer
+    ("poly", 0.003, 0.01, {"source": True}, True),
     ("aluminum", 0.067, 0.01, {}, True),
     ("molybdenum", 0.05, 0.01, {}, True),
     ("aluminum", 0.067, 0.01, {"SUPREM4_DEVICE_GATE_OXIDE_MAX_UM": "0.05"}, False),
@@ -110,8 +122,9 @@ def main():
         gate, oxide, dx, options, _ = case
         env = {k: v for k, v in options.items() if k.isupper()}
         first = options.get("surf.first")
+        wanted = first or options.get("first", 1.0)
         with tempfile.TemporaryDirectory() as folder:
-            done = subprocess.run([str(binary)], input=DECK.format(dx=dx, oxide=oxide, first=f" surf.first={first * 1e-3:g}" if first else "", gate=GATES.get(gate, f"deposit {gate} thick=0.1 divisions=4")),
+            done = subprocess.run([str(binary)], input=DECK.format(dx=dx, oxide=oxide, doping=options.get("doping", 1e17), source=SOURCE if "source" in options else "", first=f" surf.first={first * 1e-3:g}" if first else "", gate=GATES.get(gate, f"deposit {gate} thick=0.1 divisions=4")),
                                   text=True, cwd=folder,
                                   capture_output=True, env={**suprem_env(binary), **env}, timeout=300)
             out = Path(folder) / "device.str"
@@ -119,12 +132,13 @@ def main():
             layer = re.search(r"device surface layer: (\d+) points", log)
             if not out.is_file() or not layer:
                 raise SystemExit(f"FAIL {gate} on {oxide * 1e3:.0f} nm: no device mesh\n{log[-800:]}")
-            return case, int(layer[1]), *channel(out, 0.12 if gate == "gate edge" else 1.0, first or 1.0)
+            return case, int(layer[1]), *channel(out, 0.12 if gate == "gate edge" else 1.0, wanted)
 
     failed = False
-    with ThreadPoolExecutor(2) as pool:
+    with ThreadPoolExecutor(4) as pool:
         for (gate, oxide, dx, options, rows), points, spacing, depth, first, bare in pool.map(run, CASES):
-            ok = (points > 0 and first is not None and abs(first / options.get("surf.first", 1) - 1) < 0.11 and bare <= (gate == "gate edge" and "surf.first" in options)
+            ok = (points > 0 and first is not None and abs(first / options.get("surf.first", options.get("first", 1)) - 1) < 0.11
+                  and bare <= (gate == "gate edge" and ("surf.first" in options or "doping" in options))
                   and depth > (10 if gate == "gate edge" else 15)      # rows stop at the surface's spacing: 4 nm at an edge
                   and spacing < (13 if oxide < 0.03 else 17)) if rows else points == 0
             failed |= not ok
