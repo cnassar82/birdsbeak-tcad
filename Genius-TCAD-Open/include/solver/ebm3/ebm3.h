@@ -34,7 +34,7 @@
 class EBM3Solver : public DDMSolverBase
 {
 public:
-  EBM3Solver(SimulationSystem & system): DDMSolverBase(system)
+  EBM3Solver(SimulationSystem & system): DDMSolverBase(system), _hold_temperature(false)
   {system.record_active_solver(this->solver_type());}
 
 
@@ -71,6 +71,13 @@ public:
    * do post-process after each solve action
    */
   virtual int post_solve_process();
+
+  /**
+   * Newton solve of one bias point (time step). With a carrier temperature in the equations it has two stages: potential
+   * and densities with the carrier temperatures held, then all the equations. The Joule heat of the first iterations of
+   * a new bias comes from currents that are not balanced yet: it sent the temperatures to 1e5 K and the solve diverged.
+   */
+  virtual void snes_solve();
 
   /**
    * virtual function, write solver intermediate data into system
@@ -260,6 +267,15 @@ public:
   virtual bool pseudo_time_step_convergence_test() { return true; }
 
 private:
+
+  /// carrier temperatures held in the first stage of snes_solve, electron and hole of each semiconductor node on this processor
+  std::vector<double> _held_temperature;
+
+  /// true in the first stage of snes_solve
+  bool _hold_temperature;
+
+  /// call op(region, node, offset of the density, offset of the energy, held temperature) for every solved carrier temperature
+  template <typename Op> void for_each_carrier_temperature(Op op);
 
   /**
    * Potential Newton damping scheme

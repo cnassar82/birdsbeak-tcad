@@ -25,10 +25,12 @@
 #include "semiconductor_region.h"
 #include "solver_specify.h"
 #include "log.h"
+#include "tunneling_generation.h"
 
 #include "jflux1.h"
 #include "jflux2.h"
 #include "jflux3.h"
+#include "ebm3/ebm_temperature_limit.h"
 
 
 using PhysicalUnit::kb;
@@ -146,8 +148,8 @@ void SemiconductorSimulationRegion::EBM3_Jacobian(PetscScalar * x, SparseMatrix<
 
         psi_vertex.push_back  ( V );
         //fermi potential
-        phin_vertex.push_back ( V - Vt*log(n/fvm_node_data->ni()) );
-        phip_vertex.push_back ( V + Vt*log(p/fvm_node_data->ni()) );
+        phin_vertex.push_back ( V - Vt*log(n/fvm_node_data->ni()) - fvm_node_data->dEcStrain()/e );
+        phip_vertex.push_back ( V + Vt*log(p/fvm_node_data->ni()) - fvm_node_data->dEvStrain()/e );
       }
 
       // compute the gradient
@@ -174,7 +176,11 @@ void SemiconductorSimulationRegion::EBM3_Jacobian(PetscScalar * x, SparseMatrix<
         mt->set_ad_num(adtl::AutoDScalar::numdir);
         for(unsigned int c=0; c<3; ++c)
           for(unsigned int k=old_numdir; k<adtl::AutoDScalar::numdir; ++k)
+          {
             E(c).setADValue(k, 0.0);
+            Jnv(c).setADValue(k, 0.0);
+            Jpv(c).setADValue(k, 0.0);
+          }
 
         VectorValue<AutoDScalar> E_insul(0.0,0.0,0.0);
         const Elem * elem_insul;
@@ -592,26 +598,48 @@ void SemiconductorSimulationRegion::EBM3_Jacobian(PetscScalar * x, SparseMatrix<
 
         }
 
-        if (get_advanced_model()->BandBandTunneling && SolverSpecify::Type!=SolverSpecify::EQUILIBRIUM)
+        if ((get_advanced_model()->BandBandTunneling || get_advanced_model()->TrapAssistedTunneling) && SolverSpecify::Type!=SolverSpecify::EQUILIBRIUM && E.size_sq().getValue() > 0.0)
         {
-
-          AutoDScalar GBTBT1 = mt->band->BB_Tunneling(T1, E.size());
-          AutoDScalar GBTBT2 = mt->band->BB_Tunneling(T2, E.size());
+          const AutoDScalar F = E.size();
+          const AutoDScalar G1 = 0.5*truncated_partial_volume*tunneling_pair_generation<AutoDScalar>(get_advanced_model(), mt, fvm_n1, n1_data, n1, p1, T1, F);
+          const AutoDScalar G2 = 0.5*truncated_partial_volume*tunneling_pair_generation<AutoDScalar>(get_advanced_model(), mt, fvm_n2, n2_data, n2, p2, T2, F);
 
           if( fvm_n1->root_node()->processor_id()==Genius::processor_id() )
           {
-            // continuity equation
-            AutoDScalar continuity = 0.5*GBTBT1*truncated_partial_volume;
-            jac->add_row(  row1[node_n_offset],  cell_col.size(),  &cell_col[0],  continuity.getADValue() );
-            jac->add_row(  row1[node_p_offset],  cell_col.size(),  &cell_col[0],  continuity.getADValue() );
+            // a pair costs the gap and the thermal energy of both carriers, as it gives them back when it recombines
+            jac->add_row(  row1[node_n_offset],  cell_col.size(),  &cell_col[0],  (G1).getADValue() );
+            jac->add_row(  row1[node_p_offset],  cell_col.size(),  &cell_col[0],  (G1).getADValue() );
+            if(get_advanced_model()->enable_Tl())
+            {
+              jac->add_row(  row1[node_Tl_offset],  cell_col.size(),  &cell_col[0],  (-G1*(Eg1+1.5*kb*Tn1+1.5*kb*Tp1)).getADValue() );
+            }
+            if(get_advanced_model()->enable_Tn())
+            {
+              jac->add_row(  row1[node_Tn_offset],  cell_col.size(),  &cell_col[0],  (1.5*kb*Tn1*G1).getADValue() );
+            }
+            if(get_advanced_model()->enable_Tp())
+            {
+              jac->add_row(  row1[node_Tp_offset],  cell_col.size(),  &cell_col[0],  (1.5*kb*Tp1*G1).getADValue() );
+            }
           }
 
           if( fvm_n2->root_node()->processor_id()==Genius::processor_id() )
           {
-            // continuity equation
-            AutoDScalar continuity = 0.5*GBTBT2*truncated_partial_volume;
-            jac->add_row(  row2[node_n_offset],  cell_col.size(),  &cell_col[0],  continuity.getADValue() );
-            jac->add_row(  row2[node_p_offset],  cell_col.size(),  &cell_col[0],  continuity.getADValue() );
+            // a pair costs the gap and the thermal energy of both carriers, as it gives them back when it recombines
+            jac->add_row(  row2[node_n_offset],  cell_col.size(),  &cell_col[0],  (G2).getADValue() );
+            jac->add_row(  row2[node_p_offset],  cell_col.size(),  &cell_col[0],  (G2).getADValue() );
+            if(get_advanced_model()->enable_Tl())
+            {
+              jac->add_row(  row2[node_Tl_offset],  cell_col.size(),  &cell_col[0],  (-G2*(Eg2+1.5*kb*Tn2+1.5*kb*Tp2)).getADValue() );
+            }
+            if(get_advanced_model()->enable_Tn())
+            {
+              jac->add_row(  row2[node_Tn_offset],  cell_col.size(),  &cell_col[0],  (1.5*kb*Tn2*G2).getADValue() );
+            }
+            if(get_advanced_model()->enable_Tp())
+            {
+              jac->add_row(  row2[node_Tp_offset],  cell_col.size(),  &cell_col[0],  (1.5*kb*Tp2*G2).getADValue() );
+            }
           }
         }
 
@@ -693,6 +721,12 @@ void SemiconductorSimulationRegion::EBM3_Jacobian(PetscScalar * x, SparseMatrix<
               AutoDScalar hole_energy = Hp*ii_volume;
               jac->add_row(  row1[node_Tp_offset],  cell_col.size(),  &cell_col[0],  hole_energy.getADValue() );
             }
+            if (get_advanced_model()->enable_Tl())
+            {
+              // energy of the pairs whose hot carrier has no energy equation of its own
+              const AutoDScalar pair = (get_advanced_model()->enable_Tn() ? 0.0 : 1.0)*riin1*GIIn + (get_advanced_model()->enable_Tp() ? 0.0 : 1.0)*riip1*GIIp;
+              jac->add_row(  row1[node_Tl_offset],  cell_col.size(),  &cell_col[0],  (-(Eg+1.5*kb*Tn+1.5*kb*Tp)*pair*ii_volume).getADValue() );
+            }
           }
 
           if( fvm_n2->root_node()->processor_id()==Genius::processor_id() )
@@ -714,6 +748,12 @@ void SemiconductorSimulationRegion::EBM3_Jacobian(PetscScalar * x, SparseMatrix<
               Hp = - (Eg+1.5*kb*Tn) * riip2*GIIp + 1.5*kb*Tp * riin2*GIIn;
               AutoDScalar hole_energy = Hp*ii_volume;
               jac->add_row(  row2[node_Tp_offset],  cell_col.size(),  &cell_col[0],  hole_energy.getADValue() );
+            }
+            if (get_advanced_model()->enable_Tl())
+            {
+              // energy of the pairs whose hot carrier has no energy equation of its own
+              const AutoDScalar pair = (get_advanced_model()->enable_Tn() ? 0.0 : 1.0)*riin2*GIIn + (get_advanced_model()->enable_Tp() ? 0.0 : 1.0)*riip2*GIIp;
+              jac->add_row(  row2[node_Tl_offset],  cell_col.size(),  &cell_col[0],  (-(Eg+1.5*kb*Tn+1.5*kb*Tp)*pair*ii_volume).getADValue() );
             }
           }
         } // end of II
@@ -809,22 +849,29 @@ void SemiconductorSimulationRegion::EBM3_Jacobian(PetscScalar * x, SparseMatrix<
     AutoDScalar tao_en = mt->band->ElecEnergyRelaxTime(Tn, T);
     AutoDScalar tao_ep = mt->band->HoleEnergyRelaxTime(Tp, T);
 
+    const PetscScalar n_min = ebm_relaxation_min_density();
+
     // lattice temperature if required
     if(get_advanced_model()->enable_Tl())
+    {
       H  = R_SHR*(Eg+1.5*kb*Tn+1.5*kb*Tp);
+      // the energy of an Auger event goes to the lattice if the temperature of the third carrier is not solved
+      if(!get_advanced_model()->enable_Tn()) H += R_AUG_N*(Eg+1.5*kb*Tn+1.5*kb*Tp);
+      if(!get_advanced_model()->enable_Tp()) H += R_AUG_P*(Eg+1.5*kb*Tn+1.5*kb*Tp);
+    }
 
     // electron temperature if required
     if(get_advanced_model()->enable_Tn())
     {
-      Hn = R_AUG_N*(Eg+1.5*kb*Tp) - R_AUG_P * 1.5*kb*Tn - 1.5*kb*Tn*(R_SHR+R_DIR) - 1.5*kb*n*(Tn-T)/tao_en;
-      H += 1.5*kb*n*(Tn-T)/tao_en;
+      Hn = R_AUG_N*(Eg+1.5*kb*Tp) - R_AUG_P * 1.5*kb*Tn - 1.5*kb*Tn*(R_SHR+R_DIR) - 1.5*kb*(n+n_min)*(Tn-T)/tao_en;
+      H += 1.5*kb*(n+n_min)*(Tn-T)/tao_en;
     }
 
     // hole temperature if required
     if(get_advanced_model()->enable_Tp())
     {
-      Hp = R_AUG_P*(Eg+1.5*kb*Tn) - R_AUG_N * 1.5*kb*Tp - 1.5*kb*Tp*(R_SHR+R_DIR) - 1.5*kb*p*(Tp-T)/tao_ep;
-      H += 1.5*kb*p*(Tp-T)/tao_ep;
+      Hp = R_AUG_P*(Eg+1.5*kb*Tn) - R_AUG_N * 1.5*kb*Tp - 1.5*kb*Tp*(R_SHR+R_DIR) - 1.5*kb*(p+n_min)*(Tp-T)/tao_ep;
+      H += 1.5*kb*(p+n_min)*(Tp-T)/tao_ep;
     }
 
     // save extra equation to data buffer if required
@@ -852,11 +899,9 @@ void SemiconductorSimulationRegion::EBM3_Jacobian(PetscScalar * x, SparseMatrix<
       mt->trap->Calculate(true,p,n,ni,T);
 
       // calculate the contribution of trapped charge to Poisson's equation
+      // also without a net charge: the comparison of an AD number with 0 does not see its derivatives
       AutoDScalar TrappedC = mt->trap->ChargeAD(true);
-      if (TrappedC !=0)
-      {
-        jac->add_row(  index[node_psi_offset],  n_node_var,  &index[0],  (TrappedC*fvm_node->volume()).getADValue() );
-      }
+      jac->add_row(  index[node_psi_offset],  n_node_var,  &index[0],  (TrappedC*fvm_node->volume()).getADValue() );
 
       // calculate the rates of electron and hole capture
       AutoDScalar TrapElec = mt->trap->ElectronTrapRate(true,n,ni,T);
@@ -879,8 +924,8 @@ void SemiconductorSimulationRegion::EBM3_Jacobian(PetscScalar * x, SparseMatrix<
 
       if(get_advanced_model()->enable_Tl())
       {
-        AutoDScalar EcEi = 0.5*Eg - kb*T*log(node_data->Nc()/node_data->Nv());
-        AutoDScalar EiEv = 0.5*Eg + kb*T*log(node_data->Nc()/node_data->Nv());
+        const AutoDScalar dEi = 0.5*kb*T*log(mt->band->Nc(T)/mt->band->Nv(T));
+        const AutoDScalar EcEi = 0.5*Eg + dEi, EiEv = 0.5*Eg - dEi;
         H = mt->trap->TrapHeat(true,p,n,ni,Tp,Tn,T,EcEi,EiEv);
         jac->add_row(  index[node_Tl_offset],  n_node_var,  &index[0],  (H*fvm_node->volume()).getADValue() );
       }
@@ -1029,7 +1074,7 @@ void SemiconductorSimulationRegion::EBM3_Time_Dependent_Jacobian(PetscScalar * x
       }
 
       // hole temperature if required
-      if(get_advanced_model()->enable_Tn())
+      if(get_advanced_model()->enable_Tp())
       {
         AutoDScalar p          =  x[fvm_node->local_offset()+node_p_offset];  p.setADValue(0, 1.0);
         AutoDScalar pTp        =  x[fvm_node->local_offset()+node_Tp_offset]; pTp.setADValue(1, 1.0);
@@ -1104,19 +1149,21 @@ void SemiconductorSimulationRegion::EBM3_Update_Solution(PetscScalar *lxx)
     node_data->Ec() = -(e*V + node_data->affinity() + mt->band->EgNarrowToEc(p, n, T));
     node_data->Ev() = -(e*V + node_data->affinity() - mt->band->EgNarrowToEv(p, n, T) + mt->band->Eg(T));
 
+    // the quasi-Fermi levels of the fluxes: at this temperature, with the shifts of strain and of the van Dort correction
+    node_data->Nc() = mt->band->Nc(T);
+    node_data->Nv() = mt->band->Nv(T);
+    const PetscScalar Ec_flux = node_data->Ec() + node_data->dEcStrain();
+    const PetscScalar Ev_flux = node_data->Ev() + node_data->dEvStrain();
     if(get_advanced_model()->Fermi)
     {
-      node_data->qFn() = node_data->Ec() + inv_fermi_half(fabs(n/node_data->Nc()))*kb*T;
-      node_data->qFp() = node_data->Ev() - inv_fermi_half(fabs(p/node_data->Nv()))*kb*T;
+      node_data->qFn() = Ec_flux + inv_fermi_half(std::max(fabs(n/node_data->Nc()), 1e-300))*kb*T;
+      node_data->qFp() = Ev_flux - inv_fermi_half(std::max(fabs(p/node_data->Nv()), 1e-300))*kb*T;
     }
     else
     {
-      node_data->qFn() = node_data->Ec() + log(fabs(n/node_data->Nc()))*kb*T;
-      node_data->qFp() = node_data->Ev() - log(fabs(p/node_data->Nv()))*kb*T;
+      node_data->qFn() = Ec_flux + log(std::max(fabs(n/node_data->Nc()), 1e-300))*kb*T;
+      node_data->qFp() = Ev_flux - log(std::max(fabs(p/node_data->Nv()), 1e-300))*kb*T;
     }
-
-    node_data->Nc() = mt->band->Nc(T);
-    node_data->Nv() = mt->band->Nv(T);
 
     node_data->Recomb() = mt->band->Recomb(p, n, T);
     node_data->Recomb_Dir() = mt->band->R_Direct(p, n, T);
@@ -1143,8 +1190,11 @@ void SemiconductorSimulationRegion::EBM3_Update_Solution(PetscScalar *lxx)
     {
       // update traps
       mt->mapping(fvm_node->root_node(), node_data, SolverSpecify::clock);
-      mt->trap->Update(true, p, n, node_data->ni(), T_external());
-      mt->trap->Update(false, p, n, node_data->ni(), T_external());
+      // with the intrinsic density and the temperature of the equations: without them a heavily doped or heated node
+      // started the next time step from another occupancy (2026-12-31)
+      const PetscScalar nie = mt->band->nie(p, n, T);
+      mt->trap->Update(true, p, n, nie, T);
+      mt->trap->Update(false, p, n, nie, T);
     }
   }
 

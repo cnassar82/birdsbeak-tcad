@@ -252,11 +252,14 @@ void OhmicContactBC::DG_Function(PetscScalar * x, Vec f, InsertMode &add_value_f
               // The electrode voltage is the quasi-Fermi level of both carriers. The level in the bands follows from charge
               // neutrality alone, so the contact stays linear in V and Ve, like the Boltzmann one: with the densities
               // written as functions of V-Ve, Newton jumped when a contact has a series resistance.
-              PetscScalar gap  = (Ec-Ev)/kb/T;
+              // With band narrowing, as in the other solvers: without it the contact was 46 mV off at 1e20 cm^-3 (2026-12-31)
+              const PetscScalar Ec_n = Ec - semi_region->material()->band->EgNarrowToEc(p, n, T);
+              const PetscScalar Ev_n = Ev + semi_region->material()->band->EgNarrowToEv(p, n, T);
+              PetscScalar gap  = (Ec_n-Ev_n)/kb/T;
               PetscScalar etan = neutral_fermi_level(node_data->Net_doping(), Nc, Nv, gap);
               PetscScalar etap = -etan-gap;
 
-              y.push_back( -(Ec+kb*T*etan)/e - Ve );
+              y.push_back( -(Ec_n+kb*T*etan)/e - Ve );
               y.push_back( n - Nc*fermi_half(etan) );
               y.push_back( p - Nv*fermi_half(etap) );
             }
@@ -693,8 +696,8 @@ void OhmicContactBC::DG_Jacobian(PetscScalar * x, SparseMatrix<PetscScalar> *jac
             AutoDScalar ff1,ff2,ff3;
             if(semi_region->get_advanced_model()->Fermi) //Fermi
             {
-              AutoDScalar Ec =  -(e*V + node_data->affinity() );
-              AutoDScalar Ev =  -(e*V + node_data->affinity()  + Eg);
+              AutoDScalar Ec =  -(e*V + node_data->affinity() + semi_region->material()->band->EgNarrowToEc(p, n, T));
+              AutoDScalar Ev =  -(e*V + node_data->affinity() + Eg - semi_region->material()->band->EgNarrowToEv(p, n, T));
 
               // The electrode voltage is the quasi-Fermi level of both carriers. The level in the bands follows from charge
               // neutrality alone, so the contact stays linear in V and Ve, like the Boltzmann one: with the densities

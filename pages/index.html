@@ -134,7 +134,7 @@
     <div class="facts">
       <div><b>1977</b>SUPREM I, Stanford</div>
       <div><b>1993</b>SUPREM-IV.GS 9433</div>
-      <div><b>2026</b>Bird's Beak TCAD v0.6</div>
+      <div><b>2027</b>Bird's Beak TCAD v0.7</div>
     </div>
   </div>
 </header>
@@ -219,7 +219,7 @@
         <ul>
           <li>A C++ geometry and meshing core (CDT + Mmg2d) handles oxidation, etching, CMP planarization, and conformal deposition through full LOCOS and STI flows.</li>
           <li>A dense-block LU solver for diffusion and oxide flow (with UMFPACK fallback) and binary mesh transfer make single-core SUPREM-IV runs 2–3× faster than v0.48.</li>
-          <li>Before electrical solves, <code>regrid device</code> adds a structured 1 nm silicon layer under thin gate oxides and inside poly gates so channel currents stay mesh-independent.</li>
+          <li>Before electrical solves, <code>regrid device</code> adds a structured first silicon layer of 0.2 to 1 nm, set by the channel doping, under thin gate oxides and inside poly gates so channel currents stay mesh-independent.</li>
         </ul>
       </div>
       <div class="card">
@@ -244,6 +244,7 @@
           <li>Open-source Genius solves 1D, 2D, 2.5D, and 3D structures from SUPREM and writes XML <code>.vtu</code> files natively (no VTK 5.8 build needed); v0.5 table-driven DDML1 assembly and Jacobian reuse run full 2D sweeps 4–6× faster with identical currents.</li>
           <li>IALM inversion/accumulation mobility (Darwish surface roughness, Canali velocity saturation, per-process <code>nint</code>), corrected van Dort QM, density-gradient confinement (<code>QDDM</code>), poly depletion with BGN, and Hurkx/local band-to-band tunneling.</li>
           <li>Quasi-static C–V, Valdinoci curve-tracer breakdown, 3D piezoresistive stress coupling, and extraction for MOSFETs, capacitors, diodes, and BJTs.</li>
+          <li>New in v0.7: C–V at a frequency, Y- and S-parameters with f<sub>T</sub> and f<sub>max</sub>, self-heating, pulses, particle strikes and light, gate current, tunneling along a path, traps and hysteresis, and ageing tests (bias stress, hot carriers, oxide life).</li>
         </ul>
       </div>
     </div>

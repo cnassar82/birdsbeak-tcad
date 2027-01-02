@@ -100,6 +100,12 @@ void GateContactBC::DDM2_Function_Preprocess(PetscScalar * ,Vec f, std::vector<P
           case InsulatorRegion:
           {
             clear_row.push_back(fvm_nodes[i]->global_offset()+0);
+            if( i > 0 )      // a second insulator: its heat goes to the first one's equation
+            {
+              src_row.push_back(fvm_nodes[i]->global_offset()+1);
+              dst_row.push_back(fvm_nodes[0]->global_offset()+1);
+              clear_row.push_back(fvm_nodes[i]->global_offset()+1);
+            }
             break;
           }
           case MetalRegion:
@@ -200,7 +206,12 @@ void GateContactBC::DDM2_Function(PetscScalar * x, Vec f, InsertMode &add_value_
             {
               PetscScalar S  = fvm_nodes[i]->outside_boundary_surface_area();
               PetscScalar fT = Heat_Transfer*(T_external()-T)*S;
-              VecSetValue(f, fvm_nodes[i]->global_offset()+1, fT, ADD_VALUES);
+              VecSetValue(f, fvm_nodes[0]->global_offset()+1, fT, ADD_VALUES);
+            }
+            if( i > 0 ) // a second insulator has the first one's temperature
+            {
+              iy.push_back(fvm_nodes[i]->global_offset()+1);
+              y.push_back( T - x[fvm_nodes[0]->local_offset()+1] );
             }
 
             // MOS gate can have displacement current and tunneling current
@@ -399,6 +410,12 @@ void GateContactBC::DDM2_Jacobian_Preprocess(PetscScalar *,SparseMatrix<PetscSca
           case InsulatorRegion:
           {
             clear_row.push_back(fvm_nodes[i]->global_offset()+0);
+            if( i > 0 )      // a second insulator: its heat goes to the first one's equation
+            {
+              src_row.push_back(fvm_nodes[i]->global_offset()+1);
+              dst_row.push_back(fvm_nodes[0]->global_offset()+1);
+              clear_row.push_back(fvm_nodes[i]->global_offset()+1);
+            }
             break;
           }
           case MetalRegion:
@@ -497,7 +514,12 @@ void GateContactBC::DDM2_Jacobian(PetscScalar * x, SparseMatrix<PetscScalar> *ja
             {
               PetscScalar S  = fvm_nodes[i]->outside_boundary_surface_area();
               AutoDScalar fT = Heat_Transfer*(T_external()-T)*S;
-              jac->add_row(  row[1],  col.size(),  &col[0],  fT.getADValue() );
+              jac->add_row(  fvm_nodes[0]->global_offset()+1,  col.size(),  &col[0],  fT.getADValue() );
+            }
+            if( i > 0 ) // a second insulator has the first one's temperature
+            {
+              jac->add( row[1], row[1], 1.0 );
+              jac->add( row[1], fvm_nodes[0]->global_offset()+1, -1.0 );
             }
 
             /*

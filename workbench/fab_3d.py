@@ -286,6 +286,8 @@ def mesh_argv(state: Path, deck: Path, layout: Path, device: str, options: dict,
         argv += ["--active-mask", options["active_mask"]]
     argv += ["--elements", options.get("elements", "prism")]
     if models is not None:
+        if "nonlocal" in (models.bbt, models.tat):
+            raise ValueError("bbt=nonlocal and tat=nonlocal work in 2D only. Use bbt=hurkx and tat=hurkx for a 3D device.")
         mobility = "" if models.mobility == "Genius default" else models.mobility
         argv += ["--qf", f"{models.qf:g}", "--mobility", mobility]
         if models.nint is not None:
@@ -293,7 +295,7 @@ def mesh_argv(state: Path, deck: Path, layout: Path, device: str, options: dict,
         if not models.vandort:
             argv.append("--no-vandort")
         if models.density_gradient:
-            argv += ["--quantum"] + (["holes"] if models.quantum == "holes" else [])
+            argv += ["--quantum"] + ([models.quantum] if models.quantum != "on" else [])
         if models.bbt != "off":
             argv += ["--bbt", models.bbt]
         width = width_um(layout, device)
@@ -302,13 +304,25 @@ def mesh_argv(state: Path, deck: Path, layout: Path, device: str, options: dict,
     return argv
 
 
-def test_decks(case_dir: Path, genius_text: str, genius_name: str) -> list[tuple[str, str, str, Path, Path]]:
+def simulated_width(layout: Path, device: str) -> float | None:
+    """The width of the device that the 3D or 2.5D mesh models (um); None when devices.json does not say."""
+    entry = (json.loads(Path(layout).read_text(encoding="utf-8")).get("devices") or {}).get(device) or {}
+    width = width_um(layout, device)
+    half = isinstance(entry.get("join"), dict) or bool((entry.get("mesh3d") or {}).get("half_z"))     # a 2.5D mesh is half
+    return width / (2 if half else 1) if width else None
+
+
+def test_decks(case_dir: Path, genius_text: str, genius_name: str, width: float | None = None) -> list[tuple[str, str, str, Path, Path]]:
     """[(kind, prefix, deck text, header deck, mesh)]: the Genius deck of each `test` card of a 3D
     wafer's Genius file: the device mesh's header (process3d.device: import, contacts from the
-    labels, interfaces, models, method), then the test's sweeps as in 2D (electrical.measurement_cards)."""
+    labels, interfaces, models, method), then the test's sweeps as in 2D (implant_study.test_contents).
+    width: the simulated width in um (simulated_width), for the thermal resistance."""
     import device_deck
     from contact_export import add_leakage
-    from electrical import keep_models, measurement_cards, quantum_start
+    from implant_study import test_contents
+    import reliability
+    import thermal
+    import time_tests
     spec = device_deck.parse(genius_text, genius_name)
     if not spec.tests:
         return []
@@ -331,29 +345,31 @@ def test_decks(case_dir: Path, genius_text: str, genius_name: str) -> list[tuple
             if words[:1] in (["p"], ["t"]):
                 break
     head = add_leakage(head, silicon, spec.models)
+    if spec.models.fermi:                # process3d writes Boltzmann statistics; before 2026-12-31 fermi=on had no effect in 3D
+        head = re.sub(rf"^(MODEL\s+Region={re.escape(silicon)}\s+Fermi=)false\b", r"\1true", head, flags=re.M | re.I)
     if spec.method_card:
         head = re.sub(r"^METHOD\b.*$", lambda _: spec.method_card, head, count=1, flags=re.M)
     # a metal gate region takes the work function of its CONTACT card, so one mesh serves every value
     for item in spec.contacts:
         if item["kind"] == "gate":
-            if (spec.models.gate_tunneling != "off" or spec.models.hot_carrier) and not re.search(
-                rf"^CONTACT\s+Type=GateContact\s+ID={re.escape(item['name'])}\b", head, flags=re.M | re.I
-            ):
-                raise ValueError(f"gate_tunneling= and hot_carrier=on need contact {item['name']} on a gate conductor drawn "
-                                 "in the structure, without silicide_resistive=on: on a line of the mesh Genius adds no gate current.")
             head = re.sub(rf"^(CONTACT Type=GateContact ID={re.escape(item['name'])} WorkFunction=)\S+",
                           lambda m, wf=item["work_function"]: f"{m[1]}{wf:g}", head, flags=re.M)
     options = "\n".join(spec.options)
+    regions = thermal.region_names(mesh)
+    sink = next((item["name"] for item in spec.contacts if item.get("target") == "backside"), "body")     # process3d's bottom contact
     runs = []
     for entry in spec.tests:
         kind, item, extra = entry["kind"], entry["values"], entry["cards"]
         if kind == "BVDSS" and item.get("region") in (None, "", "Silicon", "region_0"):
             item = {**item, "region": silicon}
-        test = "SOLVE Type=Equilibrium" if kind == device_deck.CUSTOM else measurement_cards(kind, item)
-        if extra:
-            test += "\n" + "\n".join(extra)
-        test = keep_models(head + options, test)
-        runs.append((kind, item["prefix"], quantum_start(f"{head}{options}\n{test}\nEND\n"), header, mesh))
+        if kind in reliability.KINDS:
+            raise ValueError(f"{genius_name}: the test {item['prefix']} needs a 2D device.")
+        if kind == time_tests.OPTICAL:
+            raise ValueError(f"{genius_name}: the test {item['prefix']} needs a 2D device: Genius traces light through 2D meshes only.")
+        item = time_tests.aimed(kind, item, mesh)
+        runs += [(kind, prefix, content, header, mesh) for prefix, content in
+                 test_contents(kind, item, extra, head, options, spec.models, regions, sink, isothermal_start=False,
+                               width=width if spec.models.rth else width or 1.0)]
     return runs
 
 
@@ -364,7 +380,8 @@ def electrical_step_class():
 
     class Electrical3DStep(fab_electrical.ElectricalStep):
         def start_tests(self):
-            runs = test_decks(self.case_dir, self.genius_text, self.genius_path.name)
+            runs = test_decks(self.case_dir, self.genius_text, self.genius_path.name,
+                              simulated_width(self.layout, self.values.get("device")))
             if not runs:
                 raise ValueError(f"{self.genius_path.name} has no test cards.")
             self.cores = tcad_paths.genius_cores()
@@ -374,5 +391,6 @@ def electrical_step_class():
                 self.queue.append((kind, prefix, runner.Job(folder, batch)))
                 self.tests[prefix] = {"kind": kind, "status": "queued",
                                       "folder": str(folder.relative_to(self.case_dir))}
+            self.group_temperatures(self.genius_text)
 
     return Electrical3DStep

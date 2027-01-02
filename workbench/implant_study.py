@@ -13,11 +13,18 @@ import shutil
 from tempfile import TemporaryDirectory
 
 from collections import namedtuple
+from dataclasses import replace
 from deck_report import REPORT_FILES
 from contact_export import CONDUCTORS, SILICIDES, DeviceModels, active_conductors, build_edges, conductor_regions, export_device
 import device_deck
 import tcad_paths
-from electrical import BIPOLAR, DIODE, MEASUREMENTS, PREFIX, classical_start, keep_models, measurement_cards, quantum_start
+from electrical import (
+    AC, BIPOLAR, DIODE, MEASUREMENTS, PREFIX, classical_start, keep_models, measurement_cards, quantum_start, specification,
+    tagged,
+)
+import thermal
+import reliability
+import time_tests
 from make_genius_contacts import (
     ContactSpec, find_body_edges, find_internal_edges, find_top_edges, parse_suprem, region_extents,
 )
@@ -102,7 +109,8 @@ def label_region(nodes, triangles, regions, item, labels, conductors=CONDUCTORS)
 # Test fields that hold terminal voltages; a "type": "pmos" device mirrors them (tests are written once,
 # in NMOS polarity, for every device of a project).
 # (the bipolar tests' "levels" are base currents, mirrored the same way for a PNP)
-VOLTAGE_FIELDS = ("drain_bias", "drain_bias_high", "start", "stop", "levels", "body_biases", "collector_bias")
+VOLTAGE_FIELDS = ("gate_bias", "drain_bias", "drain_bias_high", "start", "stop", "levels", "body_biases", "collector_bias",
+                  "v_low", "v_high", "bias", "vdd")
 
 
 def device_entry(project, device):
@@ -702,25 +710,54 @@ def device_runs(project, current, values, flow=True):
     if spec.method_card:
         head = re.sub(r"^METHOD\b.*$", lambda _: spec.method_card, head, count=1, flags=re.M)
     options = spec.options.strip()
+    models = spec.models or DeviceModels()
+    sink = next((item["name"] for item in spec.contact_map["contacts"] if item.get("target") == "backside"), thermal.HEAT_SINK)
     si_region = next((toks[3] for line in Path(tif).read_text(encoding="utf-8", errors="replace").splitlines()
                       if (toks := line.split()) and len(toks) >= 4 and toks[0] == "r" and toks[2] == "Si"), None)
+    # Keep the equilibrium export a true zero-bias artifact for new flow projects.
+    export, end = (tail.rpartition("END")[0], "END\n") if flow else ("", tail)
     runs = []
     for kind, item, cards in spec.tests:
         if kind in {"BVDSS", DIODE} and si_region and item.get("region") in (None, "", "Silicon", "region_0"):
             item = {**item, "region": si_region}
-        test = ("SOLVE Type=Equilibrium" if kind == device_deck.CUSTOM else measurement_cards(kind, item))
+        item = time_tests.aimed(kind, item, tif)
+        runs += [(kind, prefix, content, deck, tif) for prefix, content in
+                 test_contents(kind, item, cards, head, options, models, thermal.region_names(tif), sink, export=export, end=end)]
+    return runs
+
+
+def test_contents(kind, item, cards, head, options, models, regions, sink, *, width=1.0, export="", end="END\n", isothermal_start=True):
+    """[(prefix, deck text)] of one test on a device's header: one deck, or one per temperature of its temps=.
+
+    export: cards after the equilibrium solution. isothermal_start: solve the potential alone first (classical_start)."""
+    wanted = thermal.temperatures(item)
+    out = []
+    for temperature in wanted or [None]:
+        settings, values, extra = models, item, {}
+        if temperature is not None:
+            settings = replace(models, temp=temperature)
+            values = {**item, "prefix": thermal.name_at(item["prefix"], temperature)}
+            extra = {"temps_of": item["prefix"], "temperatures": wanted}
+        own = thermal.add_thermal(head, settings, regions, sink=sink, width=width, ambient=temperature)
+        values = {**values, "ambient": str(thermal.ambient_of(own))}        # the laws of ageing need it
+        test = "SOLVE Type=Equilibrium" if kind == device_deck.CUSTOM else measurement_cards(kind, values)
+        if kind == time_tests.INVERTER:
+            meta = specification(test)
+            own = time_tests.add_circuit(own, meta)
+            extra["contact_res_ohm"] = meta["contact_res_ohm"]
+        if extra:
+            test = tagged(test, **extra)
         if cards:
             test += "\n" + "\n".join(cards)
-        test = keep_models(head + options, test)
-        # Keep the equilibrium export a true zero-bias artifact for new flow projects.
-        if flow:
-            body, _, _ = tail.rpartition("END")
-            test = test.replace("SOLVE Type=Equilibrium", "SOLVE Type=Equilibrium" + body, 1)
-            content = f"{head}{options}\n{test}\nEND\n"
-        else:
-            content = f"{head}{options}\n{test}\n{tail}"
-        runs.append((kind, item["prefix"], classical_start(quantum_start(content)), deck, tif))
-    return runs
+        cards_first = keep_models(own, options)      # the device file's own MODEL cards keep what physics set for their region
+        test = keep_models(own + cards_first, test)
+        if export:
+            test = test.replace("SOLVE Type=Equilibrium", "SOLVE Type=Equilibrium" + export, 1)
+        content = quantum_start(f"{own}{cards_first}\n{test}\n{end}")
+        if isothermal_start or models.self_heating != "off":
+            content = classical_start(content)
+        out.append((values["prefix"], content))
+    return out
 
 
 def genius_workers():
@@ -733,10 +770,10 @@ def genius_workers():
 
 
 class DeviceRun:
-    """The Genius tests of one case whose process has finished: queued and running [(kind, prefix, Job)]."""
+    """The Genius tests of one case whose process has finished: queued and running [(kind, prefix, Job)], and their decks."""
 
-    def __init__(self, case, queue):
-        self.case, self.queue, self.jobs = case, list(queue), []
+    def __init__(self, case, queue, decks=()):
+        self.case, self.queue, self.jobs, self.decks = case, list(queue), [], list(decks)
 
 
 class StudyJob:
@@ -784,15 +821,16 @@ class StudyJob:
             if self.batch["flow"] and self.project.get("measurements"):
                 self.evaluate_responses(case)
             return
-        queue = []
+        queue, case_decks = [], []
         for kind, prefix, content, deck, tif in runs:
+            case_decks.append(content)
             destination = current / "electrical" / prefix if self.batch["flow"] else current / "electrical"
             folder, job_batch = prepare_batch(deck, content, "Genius", [{}], [tif], destination=destination)
             queue.append((kind, prefix, Job(folder, job_batch)))
-        self.add_device(case, queue)
+        self.add_device(case, queue, case_decks)
 
-    def add_device(self, case, queue):
-        self.devices.append(DeviceRun(case, queue))
+    def add_device(self, case, queue, decks=()):
+        self.devices.append(DeviceRun(case, queue, decks))
         self.start_tests()
 
     def start_tests(self):
@@ -840,6 +878,11 @@ class StudyJob:
         statuses = [response["run_status"] for response in case["responses"].values()]
         case.update(status="Canceled" if self.canceling or "Canceled" in statuses else
                     "Failed" if "Failed" in statuses else "Completed", phase="done")
+        if self.batch["flow"] and not self.canceling:
+            # each deck of a temps= test names its group
+            metas = (specification(line) for deck in run.decks for line in deck.splitlines())
+            groups = {meta["temps_of"]: meta["temperatures"] for meta in metas if "temps_of" in meta}
+            thermal.summaries(self.folder / case["name"] / "electrical", groups, case["responses"])
         if self.batch["flow"] and not self.canceling and self.project.get("measurements"):
             self.evaluate_responses(case)
         self.devices.remove(run)
@@ -870,8 +913,11 @@ class StudyJob:
         entries = test_entries(self.project)
         metrics = {MEASUREMENTS[0]: "curves", MEASUREMENTS[1]: "VT_V", MEASUREMENTS[2]: "BVDSS_V",
                    MEASUREMENTS[3]: "C_min_fF_um2", MEASUREMENTS[4]: "beta_max", MEASUREMENTS[5]: "VA_V",
-                   DIODE: "Vf_V", device_deck.CUSTOM: "run_status"}
-        columns = [(entry["values"]["prefix"], metrics[entry["kind"]]) for entry in entries]
+                   DIODE: "Vf_V", AC: "fT_Hz", time_tests.TRANSIENT: "I_peak_A", time_tests.SEE: "Q_coll_C",
+                   time_tests.OPTICAL: "QE", time_tests.INVERTER: "VM_V", reliability.HYSTERESIS: "window_mV",
+                   reliability.BTI: "dVT_mV", reliability.HCI: "life_ratio", reliability.TDDB: "t_ppm_E_s", device_deck.CUSTOM: "run_status"}
+        columns = [(prefix, metrics[entry["kind"]]) for entry in entries for prefix in thermal.prefixes(entry["values"])
+                   if not prefix.endswith(thermal.SUFFIX)]
         measurements = [entry["name"] for entry in self.project.get("measurements", [])]
         names = list(factors(factor_source(self.project))) if flow else ["dose"]
         if flow and any("device" in case["values"] for case in self.batch["cases"]):

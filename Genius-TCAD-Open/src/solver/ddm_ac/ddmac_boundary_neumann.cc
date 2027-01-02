@@ -21,6 +21,7 @@
 
 
 // Local includes
+#include "ddm_ac/ddmac_utils.h"
 #include "simulation_system.h"
 #include "semiconductor_region.h"
 #include "conductor_region.h"
@@ -60,6 +61,9 @@ void NeumannBC::DDMAC_Fill_Matrix_Vector( Mat A, Vec b, const Mat J, const Petsc
 
     region->DDMAC_Fill_Nodal_Matrix_Vector(fvm_node, A, b, J, omega, add_value_flag);
 
+    if( region->type() == SemiconductorRegion && this->flag("surface.recombination") )
+      DDMAC::add_surface_recombination(A, dynamic_cast<const SemiconductorSimulationRegion *>(region), fvm_node, T_external(), false);
+
     // process heat flow out of neumann boundary
     if(region->get_advanced_model()->enable_Tl())
     {
@@ -70,7 +74,7 @@ void NeumannBC::DDMAC_Fill_Matrix_Vector( Mat A, Vec b, const Mat J, const Petsc
       AutoDScalar T = fvm_node->node_data()->T();  T.setADValue(0, 1.0); // lattice temperature
 
       // add heat flux out of Neumann boundary to lattice temperature equatiuon
-      PetscScalar S  = fvm_node->outside_boundary_surface_area();
+      PetscScalar S  = cooled_area(fvm_node);
       AutoDScalar fT = Heat_Transfer*(T_external()-T)*S;
       PetscInt real_row = fvm_node->global_offset() + region->ebm_variable_offset(TEMPERATURE);
       PetscInt imag_row = fvm_node->global_offset() + region->ebm_n_variables() + region->ebm_variable_offset(TEMPERATURE) ;

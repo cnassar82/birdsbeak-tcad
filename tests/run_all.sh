@@ -5,7 +5,7 @@
 #
 # Runs the fast verification suite. --part runs only the named parts, which do not depend on each
 # other (CI runs them side by side): gui, suprem, mesh, process3d, fab, genius, decks.
-#   1. Wafer Fab unit tests (C-V, device models, per-device Genius files, measurement recipes, project reports, run guard, run status, transfer metrics)
+#   1. Wafer Fab unit tests (C-V, mask decks, dopant export, web viewer, device models, per-device Genius files, measurement recipes, project reports, run guard, run status, transfer metrics)
 #   2. SUPREM-IV fast physics & mesh regression tests (diffuse ramps, max.points, run to line / restart)
 #   3. Mask-deck rendering check for every device of the supported example flows (decks/examples.json)
 #   4. Reference JSON schema validation
@@ -63,11 +63,19 @@ for t in \
     suprem4/tests/test_transfer_metrics.py \
     suprem4/tests/test_suite_name.py \
     suprem4/tests/test_gds_edit.py \
+    suprem4/tests/test_maskdeck.py \
+    suprem4/tests/test_genius_dopant_export.py \
     suprem4/tests/test_fab.py
 do
     echo "  run  $t"
     "$PY" "$ROOT/$t"
 done
+if "$PY" -c 'import pytest' 2>/dev/null; then
+    echo "  run  suprem4/tests/test_viewer_web.py"
+    "$PY" -m pytest -q -p no:cacheprovider "$ROOT/suprem4/tests/test_viewer_web.py"
+else
+    echo "  skip suprem4/tests/test_viewer_web.py (pytest is not installed)"
+fi
 fi
 
 # TCAD_SUPREM4 may be a launcher (bin/suprem4) or a raw build executable (build/<dir>/src/suprem4):
@@ -157,12 +165,24 @@ echo "  run  suprem4/tests/test_genius_3d_prism.py (3D PRISM6_FVM + TIF3D + STI 
 BIRDSBEAK_PREFIX="$PREFIX" "$PY" "$ROOT/suprem4/tests/test_genius_3d_prism.py"
 echo "  run  suprem4/tests/test_genius_quantum.py (density gradient, HfO2, band-to-band tunneling)"
 BIRDSBEAK_PREFIX="$PREFIX" "$PY" "$ROOT/suprem4/tests/test_genius_quantum.py"
+echo "  run  suprem4/tests/test_genius_quantum_mos.py (density gradient in 2D MOS structures against Schroedinger-Poisson)"
+BIRDSBEAK_PREFIX="$PREFIX" "$PY" "$ROOT/suprem4/tests/test_genius_quantum_mos.py"
 echo "  run  suprem4/tests/test_genius_breakdown.py (impact ionization, curve tracer, breakdown voltage)"
 BIRDSBEAK_PREFIX="$PREFIX" "$PY" "$ROOT/suprem4/tests/test_genius_breakdown.py"
 echo "  run  suprem4/tests/test_genius_leakage.py (trap-assisted tunneling against a measured diode, leakage switches)"
 BIRDSBEAK_PREFIX="$PREFIX" "$PY" "$ROOT/suprem4/tests/test_genius_leakage.py"
+echo "  run  suprem4/tests/test_genius_nonlocal_tunneling.py (tunneling along a path: Kane's formula, measured diodes, tunnel transistor)"
+BIRDSBEAK_PREFIX="$PREFIX" "$PY" "$ROOT/suprem4/tests/test_genius_nonlocal_tunneling.py"
+echo "  run  suprem4/tests/test_genius_gate_current.py (tunneling against measured oxides, gate current in the solution)"
+BIRDSBEAK_PREFIX="$PREFIX" "$PY" "$ROOT/suprem4/tests/test_genius_gate_current.py"
 echo "  run  suprem4/tests/test_genius_assembly.py (assembly from tables against the reference)"
 BIRDSBEAK_PREFIX="$PREFIX" "$PY" "$ROOT/suprem4/tests/test_genius_assembly.py"
+echo "  run  suprem4/tests/test_genius_ac_mosfet.py (AC solver against DC slopes and theory)"
+BIRDSBEAK_PREFIX="$PREFIX" "$PY" "$ROOT/suprem4/tests/test_genius_ac_mosfet.py"
+echo "  run  suprem4/tests/test_genius_thermal_transient.py (self-heating, pulses, strikes, light, reverse recovery, inverter)"
+BIRDSBEAK_PREFIX="$PREFIX" "$PY" "$ROOT/suprem4/tests/test_genius_thermal_transient.py"
+echo "  run  suprem4/tests/test_genius_traps_reliability.py (traps in time, hysteresis, bias stress, hot carriers, oxide life)"
+BIRDSBEAK_PREFIX="$PREFIX" "$PY" "$ROOT/suprem4/tests/test_genius_traps_reliability.py"
 echo "  run  suprem4/tests/test_genius_surface_distance.py (distance to the silicon surface)"
 BIRDSBEAK_PREFIX="$PREFIX" "$PY" "$ROOT/suprem4/tests/test_genius_surface_distance.py"
 echo "  run  suprem4/tests/test_genius_stress.py (mechanical stress)"

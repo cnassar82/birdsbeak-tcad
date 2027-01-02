@@ -605,7 +605,7 @@ class FabAPI:
         return {"file": name}
 
     def h_fab_genius_form(self, q, b):
-        """The fields of a card form: what=test (kind, device_type, contacts), contact or physics (text)."""
+        """The fields of a card form: what=test (kind, device_type, contacts), contact, trap or physics (text)."""
         _modules()
         import genius_specs   # noqa: E402
         what = str(b.get("what") or "")
@@ -620,10 +620,12 @@ class FabAPI:
                     field["choices"] = [{"value": x, "label": x} for x in [*labels, "top", "backside", "internal"]]
                     field["free"] = True
             return {"title": "Contact", "fields": fields}
+        if what == "trap":
+            return {"title": "Traps", "fields": genius_specs.TRAP_FORM}
         if what == "physics":
             return {"title": "Physics models", "fields": genius_specs.physics_form(
                 genius_specs.file_physics(_text(b.get("text") or "")))}
-        raise ValueError("Ask for what=test, contact or physics.")
+        raise ValueError("Ask for what=test, contact, trap or physics.")
 
     def h_fab_genius_mesh3d(self, q, b):
         """The device mesh settings of a 3D device (its devices.json entry's "mesh3d" and width_um), or of a
@@ -664,9 +666,11 @@ class FabAPI:
             return {"card": genius_specs.test_card(str(b.get("kind") or ""), values)}
         if what == "contact":
             return {"card": genius_specs.contact_card(values)}
+        if what == "trap":
+            return {"card": genius_specs.trap_card(values)}
         if what == "physics":
             return {"card": genius_specs.physics_card(values)}
-        raise ValueError("Ask for what=test, contact or physics.")
+        raise ValueError("Ask for what=test, contact, trap or physics.")
 
     # ---- process wizards (process_cards: their fields and cards)
 

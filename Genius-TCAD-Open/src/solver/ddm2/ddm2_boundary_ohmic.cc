@@ -73,11 +73,12 @@ void OhmicContactBC::DDM2_Fill_Value(Vec x, Vec L)
 /*---------------------------------------------------------------------
  * do pre-process to function for DDML2 solver
  */
-void OhmicContactBC::DDM2_Function_Preprocess(PetscScalar * ,Vec f, std::vector<PetscInt> &src_row,
+void OhmicContactBC::DDM2_Function_Preprocess(PetscScalar * x,Vec f, std::vector<PetscInt> &src_row,
     std::vector<PetscInt> &dst_row, std::vector<PetscInt> &clear_row)
 {
 
   this->_current_buffer.clear();
+  _contact_heat.clear_function();
   this->_electron_current_buffer.clear();
   this->_hole_current_buffer.clear();
 
@@ -121,6 +122,7 @@ void OhmicContactBC::DDM2_Function_Preprocess(PetscScalar * ,Vec f, std::vector<
               PetscScalar I[2];
 
               VecGetValues(f, 2, ix, I);
+              read_contact_heat(fvm_nodes[i], regions[i], OhmicContactHeat::Layout::ddm2(), x, x[this->local_offset()], f);
 
               // the current = In - Ip;
               this->_electron_current_buffer.push_back(I[0]);
@@ -289,7 +291,7 @@ void OhmicContactBC::DDM2_Function(PetscScalar * x, Vec f, InsertMode &add_value
             if( node_on_boundary(*node_it) || has_associated_region(*node_it, VacuumRegion) )
             {
               // add heat flux out of boundary to lattice temperature equatiuon
-              y.push_back( Heat_Transfer*(T_external()-T)*fvm_nodes[i]->outside_boundary_surface_area() );
+              y.push_back( Heat_Transfer*(T_external()-T)*cooled_area(fvm_nodes[i]) );
               iy.push_back(fvm_nodes[i]->global_offset()+3);
             }
 
@@ -377,6 +379,7 @@ void OhmicContactBC::DDM2_Function(PetscScalar * x, Vec f, InsertMode &add_value
 #endif
 
   // prevent add zero length vector
+  _contact_heat.add_function(iy, y);
   if(iy.size())  VecSetValues(f, iy.size(), &iy[0], &y[0], ADD_VALUES);
 
   // the extra equation of ohmic boundary
@@ -470,10 +473,11 @@ void OhmicContactBC::DDM2_Function(PetscScalar * x, Vec f, InsertMode &add_value
 /*---------------------------------------------------------------------
  * do pre-process to jacobian matrix for DDML2 solver
  */
-void OhmicContactBC::DDM2_Jacobian_Preprocess(PetscScalar *,SparseMatrix<PetscScalar> *jac, std::vector<PetscInt> &src_row,  std::vector<PetscInt> &dst_row, std::vector<PetscInt> &clear_row)
+void OhmicContactBC::DDM2_Jacobian_Preprocess(PetscScalar * x,SparseMatrix<PetscScalar> *jac, std::vector<PetscInt> &src_row,  std::vector<PetscInt> &dst_row, std::vector<PetscInt> &clear_row)
 {
   _buffer_cols.clear();
   _buffer_jacobian_entries.clear();
+  _contact_heat.clear_jacobian();
 
   // for 2D mesh, z_width() is the device dimension in Z direction; for 3D mesh, z_width() is 1.0
   PetscScalar current_scale = this->z_width();
@@ -498,7 +502,7 @@ void OhmicContactBC::DDM2_Jacobian_Preprocess(PetscScalar *,SparseMatrix<PetscSc
 
       if ( region->type() == SemiconductorRegion)
       {
-        const FVM_NodeData * node_data = fvm_node->node_data();
+        read_contact_heat(fvm_node, region, OhmicContactHeat::Layout::ddm2(), x, x[this->local_offset()], jac);
 
         PetscScalar A1[4], A2[4];
         std::vector<PetscScalar> JM(4), JN(4);
@@ -636,6 +640,8 @@ void OhmicContactBC::DDM2_Jacobian(PetscScalar * x, SparseMatrix<PetscScalar> *j
   }
 
 
+  _contact_heat.add_jacobian(jac);
+
   // after that, we set Jacobian entries for ohmic boundary condition
   BoundaryCondition::const_node_iterator node_it;
   BoundaryCondition::const_node_iterator end_it = nodes_end();
@@ -757,7 +763,7 @@ void OhmicContactBC::DDM2_Jacobian(PetscScalar * x, SparseMatrix<PetscScalar> *j
             // if this ohmic bc is external boundary, set heat flux here
             if( node_on_boundary(*node_it) || has_associated_region(*node_it, VacuumRegion) )
             {
-              PetscScalar S  = fvm_nodes[i]->outside_boundary_surface_area();
+              PetscScalar S  = cooled_area(fvm_nodes[i]);
               AutoDScalar fT = Heat_Transfer*(T_external()-T)*S;
               jac->add_row(  row[3],  col.size(),  &col[0],  fT.getADValue() );
             }

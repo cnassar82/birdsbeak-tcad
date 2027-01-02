@@ -33,6 +33,7 @@
 #include "simulation_system.h"
 #include "field_source.h"
 #include "ddm_solver.h"
+#include "nonlocal_tunneling.h"
 #include "parallel.h"
 #include "MXMLUtil.h"
 
@@ -46,6 +47,7 @@ using PhysicalUnit::um;
 
 DDMSolverBase::DDMSolverBase(SimulationSystem & system): FVM_FlexNonlinearSolver(system)
 {
+  _nonlocal_tunneling = 0;
   _vandort = 0;    // built at the first snes_solve (2026-12-02, audit G1)
   ksp_rtol_solve = SolverSpecify::ksp_rtol;
   last_pnorm = std::numeric_limits<PetscReal>::max();
@@ -75,6 +77,7 @@ DDMSolverBase::DDMSolverBase(SimulationSystem & system): FVM_FlexNonlinearSolver
   function_norm             = 0.0;
   functions_norm.resize(9, 0.0);
   nonlinear_iteration       = 0;
+  idle_iterations           = 0;
 }
 
 // private headers: snes->numLinearSolveFailures, ksp->postsolve/postctx (audit GF1)
@@ -126,24 +129,56 @@ void DDMSolverBase::hook_ksp_post_solve()
 
 int DDMSolverBase::create_solver()
 {
-  // the Hurkx factor and trap-assisted tunneling are in the DDML1 and density-gradient equations only: do not solve without them
-  const SolverSpecify::SolverType type = this->solver_type();
-  if( type != SolverSpecify::DDML1 && type != SolverSpecify::DENSITY_GRADIENT &&
-      type != SolverSpecify::DDML1MIX && type != SolverSpecify::DDML1MIXA )
+  // solvers with the Hurkx factor and trap-assisted tunneling in their equations: do not solve without them
+  bool tunneling = false;
+  switch( this->solver_type() )
+  {
+    case SolverSpecify::DDML1    : case SolverSpecify::DDML1MIX : case SolverSpecify::DDML1MIXA :
+    case SolverSpecify::DDML2    : case SolverSpecify::DDML2MIX : case SolverSpecify::DDML2MIXA :
+    case SolverSpecify::EBML3    : case SolverSpecify::EBML3MIX : case SolverSpecify::EBML3MIXA :
+    case SolverSpecify::DENSITY_GRADIENT : tunneling = true; break;
+    default : break;
+  }
+  if( !tunneling )
     for(unsigned int n=0; n<_system.n_regions(); n++)
     {
       const SimulationRegion * region = _system.region(n);
-      if( region->type() == SemiconductorRegion && region->get_advanced_model()->BandBandHurkx )
+      if( region->type() != SemiconductorRegion ) continue;
+      const char * model = region->get_advanced_model()->BandBandHurkx ? "BBT=hurkx" :
+                           region->get_advanced_model()->TrapAssistedTunneling ? "TAT=hurkx" : 0;
+      if( !model ) continue;
+      MESSAGE<<"ERROR: Region "<<region->name()<<": "<<model<<" works with METHOD Type=DDML1, DDML2, EBML3 and QDDM only."<<std::endl; RECORD();
+      genius_error();
+    }
+
+  // tunneling along a path has its own matrix entries
+  delete _nonlocal_tunneling;
+  _nonlocal_tunneling = 0;
+  if( NonlocalTunneling::on(_system) )
+  {
+    const bool quantum = this->solver_type() == SolverSpecify::DENSITY_GRADIENT;
+    if( !quantum && this->solver_type() != SolverSpecify::DDML1 )
+    {
+      if( this->solver_type() != SolverSpecify::POISSON )
       {
-        MESSAGE<<"ERROR: Region "<<region->name()<<": BBT=hurkx works with METHOD Type=DDML1 and QDDM only. Use BBT=local with this solver."<<std::endl; RECORD();
-        genius_error();
-      }
-      if( region->type() == SemiconductorRegion && region->get_advanced_model()->TrapAssistedTunneling )
-      {
-        MESSAGE<<"ERROR: Region "<<region->name()<<": TAT=hurkx works with METHOD Type=DDML1 and QDDM only."<<std::endl; RECORD();
+        MESSAGE<<"ERROR: MODEL BBT=nonlocal and TAT=nonlocal work with METHOD Type=DDML1 and QDDM only."<<std::endl; RECORD();
         genius_error();
       }
     }
+    else _nonlocal_tunneling = new NonlocalTunneling(_system, quantum ? NonlocalTunneling::DG : NonlocalTunneling::DDML1);
+  }
+
+  // the contact inside a 1D base, which leaves the minority carriers alone
+  if( this->solver_type() != SolverSpecify::DDML1 && this->solver_type() != SolverSpecify::POISSON )
+    for(unsigned int n=0; n<_system.get_bcs()->n_bcs(); n++)
+    {
+      const BoundaryCondition * bc = _system.get_bcs()->get_bc(n);
+      if( !bc->has_flag("majority.only") || !bc->flag("majority.only") ) continue;
+      MESSAGE<<"ERROR: Contact "<<bc->label()<<": Majority.Only=true works with METHOD Type=DDML1 only."<<std::endl; RECORD();
+      genius_error();
+    }
+
+  set_thermal_resistance();
 
   set_nonlinear_solver_type ( SolverSpecify::NS );
   set_linear_solver_type    ( SolverSpecify::LS );
@@ -296,9 +331,38 @@ int DDMSolverBase::destroy_solver()
   // restore the van Dort band offsets and drop its node pointers with the solver (2026-12-02, audit G1)
   vandort_release();
 
+  delete _nonlocal_tunneling;
+  _nonlocal_tunneling = 0;
+
   return FVM_FlexNonlinearSolver::destroy_solver();
 }
 
+
+
+void DDMSolverBase::set_thermal_resistance()
+{
+  BoundaryConditionCollector * bcs = _system.get_bcs();
+  std::vector<BoundaryCondition *> sinks;
+  for(unsigned int n=0; n<bcs->n_bcs(); ++n)
+    if( bcs->get_bc(n)->has_scalar("thermal.res") ) sinks.push_back(bcs->get_bc(n));
+  if( sinks.empty() ) return;
+
+  for(unsigned int n=0; n<bcs->n_bcs(); ++n)
+    if( bcs->get_bc(n)->has_scalar("heat.transfer") ) bcs->get_bc(n)->scalar("heat.transfer") = 0.0;
+
+  for(size_t i=0; i<sinks.size(); ++i)
+  {
+    // spread over the boundary, so that the mean temperature of the boundary is that of the environment + power * resistance
+    BoundaryCondition * bc = sinks[i];
+    PetscScalar area = 0.0;
+    for(BoundaryCondition::const_node_iterator it = bc->nodes_begin(); it != bc->nodes_end(); ++it)
+      if( (*it)->processor_id() == Genius::processor_id() ) area += bc->cooled_area((*bc->region_node_begin(*it)).second.second)*bc->z_width();
+    Parallel::sum(area);
+    bc->scalar("heat.transfer") = 1.0/(bc->scalar("thermal.res")*area);
+    MESSAGE<<"Heat leaves through "<<bc->label()<<" ("<<bc->scalar("thermal.res")/(PhysicalUnit::K/PhysicalUnit::W)
+           <<" K/W); the other boundaries are adiabatic."<<std::endl; RECORD();
+  }
+}
 
 
 bool DDMSolverBase::heat_sink() const
@@ -385,36 +449,13 @@ PetscReal DDMSolverBase::common_model_voltage() const
  *    Shifts of the previous solver are reused as a starting guess only (keyed by region and node id, same system
  *    and node count); the first update of every bias point replaces them in full (relax 1).
  *  - not done: dEc/dEv are not in the Newton Jacobian (non-local coupling through the surface field; the outer
- *    fixed point is kept).
+ *    fixed point is kept).  The AC solver does need them: VanDort::derivative (2026-12-31).
  */
 #include <set>
 #include <cstdlib>
 #include "simulation_region.h"
 #include "semiconductor_region.h"
-
-struct DDMVanDortState
-{
-  // sa/sb: mesh node ids of the nearest interface side point (the side may live on another processor)
-  struct Node { FVM_Node * node; unsigned int sa; unsigned int sb; double t; double G; double base_c; double base_v; double shift; };
-  // faces of the elements this processor owns (their field is computed here)
-  struct Face { const Elem * elem; double n[3]; double w; std::vector<FVM_Node *> fnodes; };
-  // every processor's faces, same order on all processors (2026-12-17, MPI): weight and node ids
-  struct GFace { double w; std::vector<unsigned int> ids; };
-  bool on; bool lsq; int strict; double beta, lambda, tol, e0, kT; int maxit; double where_x, where_y;
-  unsigned int unconverged, solves;
-  std::vector<Node> nodes;
-  std::vector<Face> faces;
-  std::vector<GFace> gfaces;
-  // converged shifts of the last three DC sweep points (s.nodes order), newest first (2026-12-17)
-  std::vector<double> hist[3];
-  unsigned int n_hist = 0;
-  // [begin, end) of each region's own sides in faces; gfaces holds the regions in the same order, each region's
-  // sides gathered over all processors, so update must gather En region by region too (2026-12-17, audit G0.1)
-  std::vector<std::pair<unsigned int, unsigned int> > franges;
-  std::vector<FVM_Node *> surf;
-  DDMVanDortState(): on(false), lsq(false), strict(0), beta(4.1e-8), lambda(2.5e-7), tol(1e-3), e0(1e2), kT(0.025852), maxit(8),
-    where_x(0), where_y(0), unconverged(0), solves(0) {}
-};
+#include "van_dort.h"
 
 namespace
 {
@@ -611,6 +652,13 @@ namespace
     return sp;
   }
 
+  // dEg = factor |Es|^(2/3): eV (V/cm)^(-2/3)
+  double vandort_factor(const DDMVanDortState & s)
+  {
+    const double eps_si = 11.7 * 8.854187817e-14, q = 1.602176634e-19;   // F/cm, C
+    return 13.0 / 9.0 * s.beta * std::pow(eps_si / (q * 4.0 * s.kT), 1.0 / 3.0);
+  }
+
   // update the shifts from the solution in x; returns the largest change (eV)
   double vandort_update(DDMVanDortState & s, Vec x, Vec lx, VecScatter scatter, double relax)
   {
@@ -672,8 +720,7 @@ namespace
     }
     VecRestoreArray(lx, &lxx);
 
-    const double eps_si = 11.7 * 8.854187817e-14, q = 1.602176634e-19;   // F/cm, C
-    const double K = 13.0 / 9.0 * s.beta * std::pow(eps_si / (q * 4.0 * s.kT), 1.0 / 3.0);      // eV (V/cm)^(-2/3)
+    const double K = vandort_factor(s);
     double dmax = 0;
     for(unsigned int k = 0; k < s.nodes.size(); ++k)
     {
@@ -717,6 +764,114 @@ namespace
 }
 
 
+/* ----------------------------------------------------------------------------
+ * the shifts for the AC solver (2026-12-31). The DC solvers take them out of the band offsets when they end;
+ * here they are put back at the same operating point.
+ */
+DDMVanDortState * VanDort::begin(SimulationSystem & system, Vec x, Vec lx, VecScatter scatter)
+{
+  const char * on = getenv("GENIUS_VANDORT");
+  if(!on || atoi(on) == 0) return 0;
+  const VanDortWarm & warm = vandort_warm();
+  // the same answer on every processor: one of them may own no shifted node
+  unsigned int n_shift = (warm.sys == (const void *)&system && warm.n_nodes == count_nodes(system)) ? warm.shift.size() : 0;
+  Parallel::sum(n_shift);
+  const bool known = n_shift > 0;
+  DDMVanDortState * s = vandort_init(system);
+  // no DC solution of this run (e.g. an imported one): the shifts follow from its potential
+  if(!known) vandort_update(*s, x, lx, scatter, 1.0);
+  return s;
+}
+
+
+void VanDort::offset(DDMVanDortState & s, unsigned int k, double shift)
+{
+  DDMVanDortState::Node & v = s.nodes[k];
+  v.node->node_data()->dEcStrain() = v.base_c + shift * PhysicalUnit::eV;
+  v.node->node_data()->dEvStrain() = v.base_v - shift * PhysicalUnit::eV;
+}
+
+
+bool VanDort::derivative(const DDMVanDortState & s, const PetscScalar * lxx, std::vector<std::map<PetscInt, double> > & D)
+{
+  if(s.lsq) return false;
+  const double Vcm = PhysicalUnit::V / PhysicalUnit::cm;
+  // normal field of each side and its derivative to the element's potentials: En, count, columns, values.
+  // Gathered region by region, the order of s.gfaces (see vandort_update)
+  const unsigned int MAXN = 8, REC = 2 + 2*MAXN;
+  std::vector<double> rec;
+  for(unsigned int r = 0; r < s.franges.size(); ++r)
+  {
+    std::vector<double> part;
+    for(unsigned int k = s.franges[r].first; k < s.franges[r].second; ++k)
+    {
+      const DDMVanDortState::Face & f = s.faces[k];
+      const unsigned int nn = f.elem->n_nodes();
+      genius_assert(nn <= MAXN);
+      std::vector<double> q(REC, 0.0);
+      q[1] = nn;
+      for(unsigned int nd = 0; nd < nn; ++nd)
+      {
+        std::vector<PetscScalar> unit(nn, 0.0);
+        unit[nd] = 1.0;
+        const VectorValue<PetscScalar> E = - f.elem->gradient(unit);
+        const double c = E(0)*f.n[0] + E(1)*f.n[1] + E(2)*f.n[2];
+        const FVM_Node * node = f.elem->get_fvm_node(nd);
+        q[0] += c * lxx[node->local_offset()];
+        q[2+nd] = node->global_offset();
+        q[2+MAXN+nd] = c;
+      }
+      part.insert(part.end(), q.begin(), q.end());
+    }
+    Parallel::allgather(part);
+    rec.insert(rec.end(), part.begin(), part.end());
+  }
+  genius_assert(rec.size() == REC*s.gfaces.size());
+
+  struct Surface { double En, w; std::map<PetscInt, double> d; Surface(): En(0), w(0) {} };
+  std::map<unsigned int, Surface> surface;      // by mesh node
+  for(unsigned int k = 0; k < s.gfaces.size(); ++k)
+  {
+    const DDMVanDortState::GFace & g = s.gfaces[k];
+    const double * q = &rec[REC*k];
+    for(unsigned int i = 0; i < g.ids.size(); ++i)
+    {
+      Surface & a = surface[g.ids[i]];
+      a.En += g.w * q[0]; a.w += g.w;
+      for(unsigned int nd = 0; nd < (unsigned int)q[1]; ++nd) a.d[(PetscInt)q[2+nd]] += g.w * q[2+MAXN+nd];
+    }
+  }
+
+  const double K = vandort_factor(s);
+  D.assign(s.nodes.size(), std::map<PetscInt, double>());
+  for(unsigned int k = 0; k < s.nodes.size(); ++k)
+  {
+    const DDMVanDortState::Node & v = s.nodes[k];
+    const Surface * side[2] = { &surface[v.sa], &surface[v.sb] };
+    const double t[2] = { 1.0 - v.t, v.t };
+    double Es = 0;
+    for(int i = 0; i < 2; ++i) Es += t[i] * std::fabs(side[i]->En / side[i]->w) / Vcm;
+    const double dshift = 0.5 * K * v.G * 2.0*Es / (3.0 * std::pow(Es*Es + s.e0*s.e0, 2.0/3.0));
+    for(int i = 0; i < 2; ++i)
+    {
+      const double c = dshift * t[i] * (side[i]->En < 0 ? -1.0 : 1.0) / (side[i]->w * Vcm);
+      if(c == 0) continue;
+      for(std::map<PetscInt, double>::const_iterator it = side[i]->d.begin(); it != side[i]->d.end(); ++it)
+        D[k][it->first] += c * it->second;
+    }
+  }
+  return true;
+}
+
+
+void VanDort::end(DDMVanDortState * s)
+{
+  if(!s) return;
+  for(unsigned int k = 0; k < s->nodes.size(); ++k) offset(*s, k, 0.0);
+  delete s;
+}
+
+
 void DDMSolverBase::ksp_post_solve()
 {
   KSPConvergedReason r;
@@ -749,6 +904,7 @@ void DDMSolverBase::ksp_post_solve()
 DDMSolverBase::~DDMSolverBase()
 {
   vandort_release();
+  delete _nonlocal_tunneling;
 }
 
 
@@ -778,6 +934,13 @@ void DDMSolverBase::vandort_predict(PetscScalar w1, PetscScalar w2, PetscScalar 
     sh[k] = std::max(0.0, v);
   }
   vandort_set_shifts(s, sh);
+}
+
+
+void DDMSolverBase::vandort_last_point()
+{
+  if(!_vandort || !_vandort->on || !_vandort->n_hist) return;
+  vandort_set_shifts(*_vandort, _vandort->hist[0]);
 }
 
 
@@ -833,12 +996,107 @@ bool DDMSolverBase::keep_jacobian()
 }
 
 
+/**
+ * hands the time derivative of this step to the traps: a n_t + b n_t(last step) + c n_t(last but one), zero in steady state.
+ * They had a scheme and a clock of their own (2026-12-31): the charge in the traps and that of the carriers did not add up, and
+ * the terminal currents of a diode with traps missed each other by up to 0.3 %
+ */
+void DDMSolverBase::set_trap_time()
+{
+  double a = 0.0, b = 0.0, c = 0.0;
+  if( SolverSpecify::TimeDependent )
+  {
+    if( SolverSpecify::TS_type == SolverSpecify::BDF2 && !SolverSpecify::BDF2_LowerOrder )
+    {
+      const double h = SolverSpecify::dt_last + SolverSpecify::dt, r = SolverSpecify::dt_last/h;
+      a = (2-r)/(1-r)/h;
+      b = -1.0/(r*(1-r))/h;
+      c = (1-r)/r/h;
+    }
+    else
+    {
+      a = 1.0/SolverSpecify::dt;
+      b = -a;
+    }
+  }
+  for(unsigned int i=0; i<_system.n_regions(); ++i)
+    if( PMIS_Trap * trap = region_traps(_system.region(i)) ) trap->set_time(a, b, c);
+}
+
+
+PMIS_Trap * DDMSolverBase::region_traps(SimulationRegion * region)
+{
+  if( region->type() != SemiconductorRegion || !region->get_advanced_model()->Trap ) return 0;
+  return dynamic_cast<SemiconductorSimulationRegion *>(region)->material()->trap;
+}
+
+
+/**
+ * the local truncation error of the traps, next to LTE_norm() of the carriers: an occupancy may be wrong by 10 TS.rtol in one
+ * step. Where traps empty into a depleted region nothing else changes, and the steps grew past their time constant
+ */
+PetscReal DDMSolverBase::trap_LTE_norm()
+{
+  const double hn = SolverSpecify::dt, hn1 = SolverSpecify::dt_last, hn2 = SolverSpecify::dt_last_last;
+  double f, c0, c1, c2 = 0.0;
+  if( SolverSpecify::TS_type == SolverSpecify::BDF2 && !SolverSpecify::BDF2_LowerOrder )
+  {
+    f  = hn/(hn + hn1 + hn2);
+    c0 = 1 + hn*(hn + 2*hn1 + hn2)/(hn1*(hn1 + hn2));
+    c1 = -hn*(hn + hn1 + hn2)/(hn1*hn2);
+    c2 = hn*(hn + hn1)/(hn2*(hn1 + hn2));
+  }
+  else
+  {
+    f  = hn/(hn + hn1);
+    c0 = 1 + hn/hn1;
+    c1 = -hn/hn1;
+  }
+  PetscReal largest = 0.0;
+  for(unsigned int i=0; i<_system.n_regions(); ++i)
+  {
+    SimulationRegion * region = _system.region(i);
+    PMIS_Trap * trap = region_traps(region);
+    if( !trap ) continue;
+    // the traps of ghost nodes still have the occupancy of the last step, which looked like an error: more steps on two processes
+    Material::MaterialSemiconductor * mt = dynamic_cast<SemiconductorSimulationRegion *>(region)->material();
+    SimulationRegion::processor_node_iterator it = region->on_processor_nodes_begin();
+    const SimulationRegion::processor_node_iterator end = region->on_processor_nodes_end();
+    for(; it!=end; ++it)
+    {
+      mt->mapping((*it)->root_node(), (*it)->node_data(), SolverSpecify::clock);
+      largest = std::max(largest, PetscReal(trap->step_error(f, c0, c1, c2)));
+    }
+  }
+  Parallel::max(largest);
+  return largest/(10*SolverSpecify::TS_rtol);
+}
+
+
+/**
+ * @return true if the second order scheme would take a trap out of the range between empty and full
+ */
+bool DDMSolverBase::traps_need_lower_order()
+{
+  const double r = SolverSpecify::dt_last/(SolverSpecify::dt_last + SolverSpecify::dt);
+  unsigned int bad = 0;
+  for(unsigned int i=0; i<_system.n_regions(); ++i)
+    if( PMIS_Trap * trap = region_traps(_system.region(i)) )
+      if( !trap->second_order_ok((1-r)*(1-r)) ) bad++;
+  Parallel::sum(bad);
+  return bad != 0;
+}
+
+
 void DDMSolverBase::snes_solve()
 {
   START_LOG("snes_solve()", "DDMSolverBase");
 
   // a new bias point starts with a new Jacobian
   _jacobian_state = JacobianState();
+
+  // the traps follow the carriers' time scheme
+  set_trap_time();
 
   // van Dort state of this solver (2026-12-02, audit G1); shifts at entry = last accepted bias point
   if(!_vandort) _vandort = vandort_init(_system);
@@ -1121,7 +1379,7 @@ int DDMSolverBase::solve_dcsweep()
     VecDuplicate ( x,&xs3 );
 
     // main loop
-    for ( SolverSpecify::DC_Cycles=0;  (Vscan*SolverSpecify::VStep) <= SolverSpecify::VStop*SolverSpecify::VStep* ( 1.0+1e-7 ); )
+    for ( SolverSpecify::DC_Cycles=0;  (Vscan-SolverSpecify::VStop)*SolverSpecify::VStep <= 1e-7*std::abs(SolverSpecify::VStop*SolverSpecify::VStep); )
     {
       // show current vscan value
       MESSAGE << "DC Scan: V("  << SolverSpecify::Electrode_VScan[0];
@@ -1273,6 +1531,9 @@ int DDMSolverBase::solve_dcsweep()
       }
     }
 
+    // the AC solver takes the shifts from here (2026-12-31)
+    vandort_last_point();
+
     VecDestroy ( PetscDestroyObject(xs1) );
     VecDestroy ( PetscDestroyObject(xs2) );
     VecDestroy ( PetscDestroyObject(xs3) );
@@ -1299,7 +1560,7 @@ int DDMSolverBase::solve_dcsweep()
     VecDuplicate ( x,&xs3 );
 
     // main loop
-    for ( SolverSpecify::DC_Cycles=0;  (Iscan*SolverSpecify::IStep) <= SolverSpecify::IStop*SolverSpecify::IStep* ( 1.0+1e-7 ); )
+    for ( SolverSpecify::DC_Cycles=0;  (Iscan-SolverSpecify::IStop)*SolverSpecify::IStep <= 1e-7*std::abs(SolverSpecify::IStop*SolverSpecify::IStep); )
     {
       // show current iscan value
       MESSAGE << "DC Scan: I("  << SolverSpecify::Electrode_IScan[0];
@@ -1766,6 +2027,9 @@ int DDMSolverBase::solve_iv_trace()
   const PetscScalar Iref = 1e-5*PhysicalUnit::A;
   const PetscScalar Ifloor = 1e-18*PhysicalUnit::A;
   const PetscScalar Inoise = 1e-9*PhysicalUnit::A;    // below it a negative dI/dV on a flat curve is leakage noise
+  // below it no load: V/I would be 1e14 Ohm and more, and turn the current's rounding error into volts (Newton jumped
+  // between two states with a lattice temperature). The growth limit of a step is enough on a curve that only rises.
+  const PetscScalar Iload = 1e-13*PhysicalUnit::A;
 
   // slope of the curve (dimensionless) at the last accepted point and at the new one, and as angles
   PetscScalar g=0;
@@ -1926,6 +2190,7 @@ int DDMSolverBase::solve_iv_trace()
         conductance = std::max(0.0, conductance - (Potential != 0.0 ? std::abs(I/Potential) : conductance));
       if (std::abs(I) < Inoise && conductance < 0.0 && std::abs(slope) < 60*degree)
         conductance = 0.0;
+      if (std::abs(I) < Iload) conductance = std::min(0.0, conductance);
       g_new = Vref/Iunit*conductance;
       Rload_new = Vref/Iunit*g_new;
       slope_new = atan(g_new);
@@ -2189,7 +2454,7 @@ int DDMSolverBase::solve_transient()
          ( ( SolverSpecify::TS_type==SolverSpecify::BDF1 && SolverSpecify::T_Cycles>=2 ) ||
            ( SolverSpecify::TS_type==SolverSpecify::BDF2 && SolverSpecify::T_Cycles>=3 ) ) )
     {
-      PetscReal r = this->LTE_norm() + 1e-10;
+      PetscReal r = std::max(this->LTE_norm(), this->trap_LTE_norm()) + 1e-10;
 
       if ( SolverSpecify::TS_type==SolverSpecify::BDF1 )
         r = std::pow ( r, PetscReal ( -1.0/2 ) );
@@ -2308,7 +2573,7 @@ int DDMSolverBase::solve_transient()
 
     //check if BDF2 can be used?
     if ( SolverSpecify::TS_type==SolverSpecify::BDF2 )
-      SolverSpecify::BDF2_LowerOrder = this->BDF2_positive_defined();
+      SolverSpecify::BDF2_LowerOrder = this->BDF2_positive_defined() || this->traps_need_lower_order();
 
     // use by auto step control and predict
     if( SolverSpecify::AutoStep  || SolverSpecify::Predict )
@@ -2504,6 +2769,7 @@ void DDMSolverBase::petsc_snes_convergence_test ( PetscInt its, PetscReal , Pets
   if ( !its )
   {
     snes->ttol = fnorm*snes->rtol;
+    idle_iterations = 0;
 
     MESSAGE<<" "<<" n ";
     MESSAGE<<"| Eq(V) | "<<"| Eq(n) | "<<"| Eq(p) | ";
@@ -2583,6 +2849,21 @@ void DDMSolverBase::petsc_snes_convergence_test ( PetscInt its, PetscReal , Pets
                    hole_energy_equation_norm  < SolverSpecify::hole_energy_abs_toler     &&
                    elec_quantum_equation_norm < SolverSpecify::elec_quantum_abs_toler    &&
                    hole_quantum_equation_norm < SolverSpecify::hole_quantum_abs_toler;
+
+  // At the rounding floor (an accumulation layer on a 0.3 nm mesh has 6e-13 A of it, above the limit of 5e-13 A) Newton
+  // repeats updates of 1e-12 and never meets the limits. The solution does not move any more: take it.
+  const double floor = 100*toler_relax;
+  bool idle = its && pnorm < 1e-9 &&
+              poisson_norm               < floor*SolverSpecify::poisson_abs_toler         &&
+              elec_continuity_norm       < floor*SolverSpecify::elec_continuity_abs_toler &&
+              hole_continuity_norm       < floor*SolverSpecify::hole_continuity_abs_toler &&
+              electrode_norm             < floor*SolverSpecify::electrode_abs_toler       &&
+              heat_equation_norm         < floor*SolverSpecify::heat_equation_abs_toler   &&
+              elec_energy_equation_norm  < floor*SolverSpecify::elec_energy_abs_toler     &&
+              hole_energy_equation_norm  < floor*SolverSpecify::hole_energy_abs_toler     &&
+              elec_quantum_equation_norm < floor*SolverSpecify::elec_quantum_abs_toler    &&
+              hole_quantum_equation_norm < floor*SolverSpecify::hole_quantum_abs_toler;
+  idle_iterations = idle ? idle_iterations + 1 : 0;
 
   bool div = pnorm > 1e5 ||
              poisson_norm > SolverSpecify::divergence_factor*SolverSpecify::poisson_abs_toler ||
@@ -2675,6 +2956,11 @@ void DDMSolverBase::petsc_snes_convergence_test ( PetscInt its, PetscReal , Pets
       // check for relative convergence, should have at least one iteration here
       else if ( its && pnorm < SolverSpecify::relative_toler && conv)
       {
+        *reason = SNES_CONVERGED_SNORM_RELATIVE;
+      }
+      else if ( idle_iterations >= 5 )
+      {
+        MESSAGE<<"------> five updates below 1e-9: the residual is rounding error, solution accepted\n"; RECORD();
         *reason = SNES_CONVERGED_SNORM_RELATIVE;
       }
     }

@@ -24,6 +24,7 @@
 #include <numeric>
 #include <vector>
 
+#include "ddm_ac/ddmac_utils.h"
 #include "asinh.hpp" // for asinh
 
 // Local includes
@@ -242,118 +243,10 @@ void IF_Metal_OhmicBC::DDMAC_Fill_Matrix_Vector( Mat A, Vec b, const Mat J, cons
     if(resistance_region->get_advanced_model()->enable_Tl())
       resistance_region->DDMAC_Fill_Nodal_Matrix_Vector(resistance_node, TEMPERATURE, A, b, J, omega, add_value_flag);
 
-    // add ohmic current to resistance region
-    {
-      std::vector< std::vector<PetscInt> >    cols_re, cols_im;
-      std::vector< std::vector<PetscScalar> > current_jacobian_re, current_jacobian_im;
-
-      std::vector<PetscScalar> A1(semiconductor_n_node_var), A2(semiconductor_n_node_var);
-      std::vector<PetscScalar> BJ1(semiconductor_n_node_var), BJ2(semiconductor_n_node_var), BJ3(semiconductor_n_node_var), BJ4(semiconductor_n_node_var);
-      // get derivative item of obmic electrode current from Jacobian matrx
-      MatGetValues(J, 1, &row_re[node_n_offset], semiconductor_n_node_var, &row_re[0], &A1[0]);
-      MatGetValues(J, 1, &row_re[node_p_offset], semiconductor_n_node_var, &row_re[0], &A2[0]);
-
-      // build AC matrix items
-      for(unsigned int nv=0; nv<semiconductor_n_node_var; ++nv)
-      {
-        BJ1[nv] =  -(A1[nv]-A2[nv]); // (real , real )
-        BJ2[nv] =  0; // (real , image)
-        BJ3[nv] =  0; // (image, real )
-        BJ4[nv] =  -(A1[nv]-A2[nv]); // (image, image)
-      }
-
-      // the real equation location of ohmic bc in matrix entry
-      cols_re.push_back(row_re);
-      current_jacobian_re.push_back(BJ1);
-      cols_re.push_back(row_im);
-      current_jacobian_re.push_back(BJ2);
-
-      // the image equation location of ohmic bc in matrix entry
-      cols_im.push_back(row_re);
-      current_jacobian_im.push_back(BJ3);
-      cols_im.push_back(row_im);
-      current_jacobian_im.push_back(BJ4);
-
-      FVM_Node::fvm_neighbor_node_iterator nb_it = semiconductor_node->neighbor_node_begin();
-      for(; nb_it != semiconductor_node->neighbor_node_end(); ++nb_it)
-      {
-        const FVM_Node *nb_node = (*nb_it).first;
-        std::vector<PetscInt>    nb_col_re(semiconductor_n_node_var), nb_col_im(semiconductor_n_node_var);
-        for(unsigned int i=0; i<semiconductor_n_node_var; ++i)
-        {
-          nb_col_re[i] = nb_node->global_offset() + i;
-          nb_col_im[i] = nb_node->global_offset() + semiconductor_n_node_var + i;
-        }
-
-        MatGetValues(J, 1, &row_re[node_n_offset], semiconductor_n_node_var, &nb_col_re[0], &A1[0]);
-        MatGetValues(J, 1, &row_re[node_p_offset], semiconductor_n_node_var, &nb_col_re[0], &A2[0]);
-
-        for(unsigned int nv=0; nv<semiconductor_n_node_var; ++nv)
-        {
-          BJ1[nv] =  -(A1[nv]-A2[nv]); // (real , real )
-          BJ2[nv] =  0; // (real , image)
-          BJ3[nv] =  0; // (image, real )
-          BJ4[nv] =  -(A1[nv]-A2[nv]); // (image, image)
-        }
-
-        // the real equation location of ohmic bc in matrix entry
-        cols_re.push_back(nb_col_re);
-        current_jacobian_re.push_back(BJ1);
-        cols_re.push_back(nb_col_im);
-        current_jacobian_re.push_back(BJ2);
-
-        // the image equation location of ohmic bc in matrix entry
-        cols_im.push_back(nb_col_re);
-        current_jacobian_im.push_back(BJ3);
-        cols_im.push_back(nb_col_im);
-        current_jacobian_im.push_back(BJ4);
-      }
-
-      for(unsigned int n=0; n<cols_re.size(); ++n)
-        MatSetValues(A, 1, &resistance_node_psi_offset_re, cols_re[n].size(), &(cols_re[n])[0], &(current_jacobian_re[n])[0], ADD_VALUES);
-
-      for(unsigned int n=0; n<cols_im.size(); ++n)
-        MatSetValues(A, 1, &resistance_node_psi_offset_im, cols_im[n].size(), &(cols_im[n])[0], &(current_jacobian_im[n])[0], ADD_VALUES);
-    }
-
-    // compute displacement current
-    {
-      FVM_Node::fvm_neighbor_node_iterator nb_it = semiconductor_node->neighbor_node_begin();
-      for(; nb_it != semiconductor_node->neighbor_node_end(); ++nb_it)
-      {
-        const FVM_Node *nb_node = (*nb_it).first;
-
-        // the psi of this node
-        AutoDScalar  V = semiconductor_node_data->psi(); V.setADValue(0, 1.0);
-        // the psi of neighbor node
-        AutoDScalar V_nb = nb_node->node_data()->psi(); V_nb.setADValue(1, 1.0);
-
-        // distance from nb node to this node
-        PetscScalar distance = (*(semiconductor_node->root_node()) - *(nb_node->root_node())).size();
-
-        // area of out surface of control volume related with neighbor node
-        PetscScalar cv_boundary = semiconductor_node->cv_surface_area(nb_node);
-        AutoDScalar D = semiconductor_node_data->eps()*(V-V_nb)/distance;
-
-        // the 1/dt is replaced by j*omega.
-        std::complex <PetscScalar> dJdisp_dV  = -cv_boundary*D.getADValue(0)*j*omega;
-        std::complex <PetscScalar> dJdisp_dVn = -cv_boundary*D.getADValue(1)*j*omega;
-
-        // V
-        MatSetValue(A, resistance_node_psi_offset_re, semiconductor_node->global_offset(), dJdisp_dV.real(), ADD_VALUES);
-        MatSetValue(A, resistance_node_psi_offset_re, semiconductor_node->global_offset()+semiconductor_region->ebm_n_variables(), -dJdisp_dV.imag(), ADD_VALUES);
-
-        MatSetValue(A, resistance_node_psi_offset_im, semiconductor_node->global_offset(), dJdisp_dV.imag(), ADD_VALUES);
-        MatSetValue(A, resistance_node_psi_offset_im, semiconductor_node->global_offset()+semiconductor_region->ebm_n_variables(),  dJdisp_dV.real(), ADD_VALUES);
-
-        // V_nb
-        MatSetValue(A, resistance_node_psi_offset_re, nb_node->global_offset(), dJdisp_dVn.real(), ADD_VALUES);
-        MatSetValue(A, resistance_node_psi_offset_re, nb_node->global_offset()+semiconductor_region->ebm_n_variables(), -dJdisp_dVn.imag(), ADD_VALUES);
-
-        MatSetValue(A, resistance_node_psi_offset_im, nb_node->global_offset(), dJdisp_dVn.imag(), ADD_VALUES);
-        MatSetValue(A, resistance_node_psi_offset_im, nb_node->global_offset()+semiconductor_region->ebm_n_variables(),  dJdisp_dVn.real(), ADD_VALUES);
-      }
-    }
+    // add ohmic current to resistance region: conduction (electron flux minus hole flux) and displacement
+    DDMAC::add_row(J, row_re[node_n_offset], row_im[node_n_offset], A, resistance_node_psi_offset_re, resistance_node_psi_offset_im, -1.0);
+    DDMAC::add_row(J, row_re[node_p_offset], row_im[node_p_offset], A, resistance_node_psi_offset_re, resistance_node_psi_offset_im,  1.0);
+    DDMAC::add_electric_flux(A, resistance_node_psi_offset_re, resistance_node_psi_offset_im, semiconductor_region, semiconductor_node, -j*omega);
 
     // if we have extra regions associated with this node?
 
@@ -365,6 +258,9 @@ void IF_Metal_OhmicBC::DDMAC_Fill_Matrix_Vector( Mat A, Vec b, const Mat J, cons
 
       // the psi of insulator region equals to metal region
       region->DDMAC_Force_equal(fvm_node, POTENTIAL, A, add_value_flag, resistance_region, resistance_node);
+      // and its displacement current flows into the metal
+      if(region->type() == InsulatorRegion)
+        DDMAC::add_electric_flux(A, resistance_node_psi_offset_re, resistance_node_psi_offset_im, region, fvm_node, -j*omega);
 
       if(region->get_advanced_model()->enable_Tl())
       {
@@ -378,7 +274,7 @@ void IF_Metal_OhmicBC::DDMAC_Fill_Matrix_Vector( Mat A, Vec b, const Mat J, cons
 
 }
 
-void IF_Metal_OhmicBC::DDMAC_Update_Solution(const PetscScalar * lxx, const Mat, const PetscScalar omega)
+void IF_Metal_OhmicBC::DDMAC_Update_Solution(const PetscScalar * lxx, const PetscScalar *, const PetscScalar omega)
 {}
 
 

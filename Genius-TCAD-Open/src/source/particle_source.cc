@@ -54,7 +54,10 @@ using PhysicalUnit::g;
 
 void Particle_Source::carrier_generation(double t)
 {
-  double ct = 0.5*(carrier_generation_t(t+0.5*SolverSpecify::dt) + carrier_generation_t(t-0.5*SolverSpecify::dt));
+  // mean over the time step that ends at t, so that the steps together generate exactly the charge of the particle
+  const double dt = SolverSpecify::TimeDependent ? SolverSpecify::dt : 0.0;
+  const double from = std::max(t-dt, _t0);
+  const double ct = dt > 0.0 && t > from ? 0.5*sqrt(3.1415926536)*_t_char*(Erf((t-_t_max)/_t_char) - Erf((from-_t_max)/_t_char))/dt : 0.0;
 
   for(unsigned int n=0; n<_system.n_regions(); n++)
   {
@@ -351,7 +354,7 @@ Particle_Source_Analytic::Particle_Source_Analytic(SimulationSystem &system, con
   _length = c.get_real("length", 50.0)*um;
 
   if( c.is_parameter_exist("dedx") )
-    _dEdx = c.get_real("let", 8.0)*1e6*eV/um;
+    _dEdx = c.get_real("dedx", 8.0)*1e6*eV/um;
   else if ( c.is_parameter_exist("let") )
     _dEdx = c.get_real("let", 35.0)*1e6*eV*cm*cm/(g/1e3)*(2.32*g/(cm*cm*cm));
   else
@@ -449,6 +452,7 @@ void Particle_Source_Analytic::update_source()
   if(track_energy > 0.0)
   {
     double alpha = total_energy/track_energy; //used for keep energy conservation
+    double pairs = 0.0;
 
     std::map<const FVM_Node *, double>::const_iterator it = track_energy_density.begin();
     for(; it != track_energy_density.end(); ++it)
@@ -463,7 +467,10 @@ void Particle_Source_Analytic::update_source()
       double _quan_eff = quan_eff(region);
 
       _fvm_node_particle_deposit[fvm_node] += alpha*energy_density/_quan_eff/(_t_char/2.0*sqrt(pi)*(1+Erf((_t_max-_t0)/_t_char)));
+      pairs += alpha*energy_density/_quan_eff*fvm_node->volume()*z_width;
     }
+    Parallel::sum(pairs);
+    MESSAGE<<"  Particle creates " << pairs*PhysicalUnit::e/PhysicalUnit::C << " C of electrons and of holes in the semiconductors." <<std::endl; RECORD();
   }
 
 }

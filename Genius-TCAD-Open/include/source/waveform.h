@@ -250,11 +250,13 @@ public:
   {
     int cycles = (t-_td)/_pr;
 
+    double ta1 = cycles*_pr + _td;
     double ta2 = _tr + cycles*_pr + _td;
     double ta3 = _tr + _pw + cycles*_pr + _td;
     double ta4 = _tr + _pw + _tf + cycles*_pr + _td;
     double ta5 = 0  + (cycles+1)*_pr + _td;
 
+    if( t<ta1 && t+dt>ta1 && ta1-t>=dt_min ) { dt = ta1-t; return; }
     if( t<ta2 && t+dt>ta2 && ta2-t>=dt_min ) { dt = ta2-t; return; }
     if( t<ta3 && t+dt>ta3 && ta3-t>=dt_min ) { dt = ta3-t; return; }
     if( t<ta4 && t+dt>ta4 && ta4-t>=dt_min ) { dt = ta4-t; return; }

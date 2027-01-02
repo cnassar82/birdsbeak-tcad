@@ -38,6 +38,7 @@ ELECTRICAL = (
     ("BVDSS_V", "BVDSS", "V", 1.0),
     ("C_max_fF_um2", "C max", "fF/µm²", 1.0),
     ("C_min_fF_um2", "C min", "fF/µm²", 1.0),
+    ("C_min_ac_fF_um2", "C min (AC)", "fF/µm²", 1.0),
     ("V_mg_V", "V mg", "V", 1.0),
     ("V_inv_V", "V inv", "V", 1.0),
     ("Vf_V", "Vf", "V", 1.0),
@@ -49,6 +50,50 @@ ELECTRICAL = (
     ("NF", "NF", "", 1.0),
     ("NE", "NE", "", 1.0),
     ("VA_V", "VA", "V", 1.0),
+    ("fT_Hz", "fT", "GHz", 1e-9),
+    ("fmax_Hz", "fmax", "GHz", 1e-9),
+    ("gm_S", "gm (AC)", "µS/µm", 1e6),
+    ("Cgg_F", "Cgg", "fF/µm", 1e15),
+    ("Cgd_F", "Cgd", "fF/µm", 1e15),
+    ("Tmax_K", "T max", "K", 1.0),
+    ("DeltaT_K", "ΔT", "K", 1.0),
+    ("dVT_dT_mV_K", "dVT/dT", "mV/K", 1.0),
+    ("dVT_lin_dT_mV_K", "dVT lin/dT", "mV/K", 1.0),
+    ("dVf_dT_mV_K", "dVf/dT", "mV/K", 1.0),
+    ("Ea_eV", "Ea", "eV", 1.0),
+    ("I_on_A", "I on (pulse)", "µA/µm", 1e6),
+    ("Q_drive_C", "Q gate", "fC/µm", 1e15),
+    ("t_on_s", "t on", "ps", 1e12),
+    ("t_off_s", "t off", "ps", 1e12),
+    ("t_rise_s", "t rise", "ps", 1e12),
+    ("t_fall_s", "t fall", "ps", 1e12),
+    ("Q_rr_C", "Q rr", "fC/µm", 1e15),
+    ("t_rr_s", "t rr", "ps", 1e12),
+    ("I_peak_A", "I peak", "µA", 1e6),          # of the simulated device: one strike has no width
+    ("FWHM_s", "FWHM", "ps", 1e12),
+    ("Q_coll_C", "Q collected", "fC", 1e15),
+    ("Q_created_C", "Q created", "fC", 1e15),
+    ("responsivity_A_W", "Responsivity", "A/W", 1.0),
+    ("QE", "QE", "", 1.0),
+    ("VM_V", "VM", "V", 1.0),
+    ("gain_max", "Gain", "", 1.0),
+    ("NML_V", "NML", "V", 1.0),
+    ("NMH_V", "NMH", "V", 1.0),
+    ("tpHL_s", "tpHL", "ps", 1e12),
+    ("tpLH_s", "tpLH", "ps", 1e12),
+    ("window_mV", "VT window", "mV", 1.0),
+    ("dVT_mV", "ΔVT (10 y)", "mV", 1.0),
+    ("dIdsat_pct", "ΔIdsat (10 y)", "%", 1.0),
+    ("dIdsat_rev_pct", "ΔIdsat rev (10 y)", "%", 1.0),
+    ("dNf_cm2", "ΔNf (10 y)", "cm⁻²", 1.0),
+    ("dNit_cm2", "ΔNit (10 y)", "cm⁻²", 1.0),
+    ("life_ratio", "Hot carriers: life at the supply / at the stress", "", 1.0),
+    ("lifetime_s", "Life", "s", 1.0),
+    ("E_ox_MV_cm", "E ox", "MV/cm", 1.0),
+    ("t_ppm_E_s", "Oxide life (E model)", "s", 1.0),
+    ("t_ppm_1E_s", "Oxide life (1/E model)", "s", 1.0),
+    ("V10y_E_V", "V for 10 y (E)", "V", 1.0),
+    ("V10y_1E_V", "V for 10 y (1/E)", "V", 1.0),
 )
 _CACHE: dict = {}
 _LOCK = threading.Lock()
@@ -275,9 +320,9 @@ def table(deck: Path, text: str, tree: dict) -> dict:
                 several = len(kinds[test["kind"]]) > 1
                 found = metrics(test["result"], per_um)
                 missing = failure(test["kind"], test["result"])
-                if missing:
+                if missing and test["kind"] == "BVDSS" and "BVDSS_V" not in test["result"]:
                     found.append(("BVDSS_V", "BVDSS", "V", None))
-                for metric, label, unit, value in found:
+                for index, (metric, label, unit, value) in enumerate(found):
                     column = f"elec:{prefix if several else test['kind']}:{metric}"
                     used_electrical.setdefault(column, (f"{label} ({prefix})" if several else label, unit,
                                                         ELECTRICAL.index(next(e for e in ELECTRICAL if e[0] == metric))))
@@ -285,6 +330,12 @@ def table(deck: Path, text: str, tree: dict) -> dict:
                         row_notes[column] = missing
                     else:
                         values[column] = value
+                        if missing and index == 0:
+                            row_notes[column] = missing
+                if missing and not found:
+                    column = f"elec:{prefix if several else test['kind']}:status"
+                    used_electrical.setdefault(column, (f"{test['kind']} ({prefix})" if several else test["kind"], "", len(ELECTRICAL)))
+                    row_notes[column] = missing
         rows.append({"wafer": number, "values": values, "notes": row_notes})
     for column, (label, unit, order) in sorted(used_electrical.items(), key=lambda item: (item[1][2], item[0])):
         columns.append({"id": column, "label": label, "unit": unit, "group": "Electrical"})

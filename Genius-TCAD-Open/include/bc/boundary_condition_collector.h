@@ -330,6 +330,11 @@ private:
 
   int Set_BC_NeumannBoundary(const Parser::Card &c);
 
+  /**
+   * Thermal.Res= of a BOUNDARY card: the heat of the device leaves here, through this resistance to the environment (K/W)
+   */
+  int Set_Thermal_Resistance(const Parser::Card &c);
+
   int Set_BC_OhmicContact(const Parser::Card &c);
 
   int Set_BC_IF_Metal_Ohmic(const Parser::Card &c);

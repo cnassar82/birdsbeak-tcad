@@ -254,8 +254,8 @@ void SemiconductorSimulationRegion::DG_Function(PetscScalar * x, Vec f, InsertMo
 
         psi_vertex[nd] = V;
         //fermi potential
-        phin_vertex[nd] = V - Vt*log(n/fvm_node_data->ni());
-        phip_vertex[nd] = V + Vt*log(p/fvm_node_data->ni());
+        phin_vertex[nd] = V - Vt*log(n/fvm_node_data->ni()) - fvm_node_data->dEcStrain()/e;
+        phip_vertex[nd] = V + Vt*log(p/fvm_node_data->ni()) - fvm_node_data->dEvStrain()/e;
       }
 
       // compute the gradient
@@ -512,8 +512,18 @@ void SemiconductorSimulationRegion::DG_Function(PetscScalar * x, Vec f, InsertMo
         PetscScalar eps = 0.5*(n1_data->eps()+n2_data->eps()); // eps at mid point of the edge
 
         // S-G current along the edge
-        PetscScalar Jn =  mun*In(Vt,(Ec2-Ec1)/e,n1,n2,length);
-        PetscScalar Jp =  mup*Ip(Vt,(Ev2-Ev1)/e,p1,p2,length);
+        // With Fermi statistics the band edges of the fluxes carry the degeneracy factor, as in DDML1: without it the carriers
+        // drifted at high density and the quasi-Fermi levels were not flat in equilibrium (2026-12-31)
+        PetscScalar Ec1_f = Ec1, Ec2_f = Ec2, Ev1_f = Ev1, Ev2_f = Ev2;
+        if(get_advanced_model()->Fermi)
+        {
+          Ec1_f = Ec1 - kb*T*log(gamma_f(fabs(n1)/n1_data->Nc()));
+          Ec2_f = Ec2 - kb*T*log(gamma_f(fabs(n2)/n2_data->Nc()));
+          Ev1_f = Ev1 + kb*T*log(gamma_f(fabs(p1)/n1_data->Nv()));
+          Ev2_f = Ev2 + kb*T*log(gamma_f(fabs(p2)/n2_data->Nv()));
+        }
+        PetscScalar Jn =  mun*In(Vt,(Ec2_f-Ec1_f)/e,n1,n2,length);
+        PetscScalar Jp =  mup*Ip(Vt,(Ev2_f-Ev1_f)/e,p1,p2,length);
 
         Jn_edge.push_back(Jn);
         Jp_edge.push_back(Jp);
@@ -681,8 +691,8 @@ void SemiconductorSimulationRegion::DG_Function(PetscScalar * x, Vec f, InsertMo
               IIp = mt->gen->HoleGenRate(T,E.size(),Eg);
               break;
             case ModelSpecify::ESide:
-              IIn = mt->gen->ElecGenRate(T,fabs(Ec2-Ec1)/e/length,Eg);
-              IIp = mt->gen->HoleGenRate(T,fabs(Ev2-Ev1)/e/length,Eg);
+              IIn = mt->gen->ElecGenRate(T,fabs(Ec2_f-Ec1_f)/e/length,Eg);
+              IIp = mt->gen->HoleGenRate(T,fabs(Ev2_f-Ev1_f)/e/length,Eg);
               break;
             case ModelSpecify::GradQf:
               IIn = mt->gen->ElecGenRate(T,Jnv.size(),Eg);
@@ -946,8 +956,8 @@ void SemiconductorSimulationRegion::DG_Jacobian(PetscScalar * x, SparseMatrix<Pe
 
         psi_vertex.push_back  ( V );
         //fermi potential
-        phin_vertex.push_back ( V - Vt*log(n/fvm_node_data->ni()) );
-        phip_vertex.push_back ( V + Vt*log(p/fvm_node_data->ni()) );
+        phin_vertex.push_back ( V - Vt*log(n/fvm_node_data->ni()) - fvm_node_data->dEcStrain()/e );
+        phip_vertex.push_back ( V + Vt*log(p/fvm_node_data->ni()) - fvm_node_data->dEvStrain()/e );
       }
 
       // compute the gradient
@@ -974,7 +984,11 @@ void SemiconductorSimulationRegion::DG_Jacobian(PetscScalar * x, SparseMatrix<Pe
         mt->set_ad_num(adtl::AutoDScalar::numdir);
         for(unsigned int c=0; c<3; ++c)
           for(unsigned int k=old_numdir; k<adtl::AutoDScalar::numdir; ++k)
+          {
             E(c).setADValue(k, 0.0);
+            Jnv(c).setADValue(k, 0.0);
+            Jpv(c).setADValue(k, 0.0);
+          }
 
         VectorValue<AutoDScalar> E_insul(0.0,0.0,0.0);
         const Elem * elem_insul;
@@ -1224,8 +1238,18 @@ void SemiconductorSimulationRegion::DG_Jacobian(PetscScalar * x, SparseMatrix<Pe
         PetscScalar eps = 0.5*(n1_data->eps()+n2_data->eps()); // eps at mid point of the edge
 
         // S-G current along the edge
-        AutoDScalar Jn =  mun*In(Vt,(Ec2-Ec1)/e,n1,n2,length);
-        AutoDScalar Jp =  mup*Ip(Vt,(Ev2-Ev1)/e,p1,p2,length);
+        // With Fermi statistics the band edges of the fluxes carry the degeneracy factor, as in DDML1: without it the carriers
+        // drifted at high density and the quasi-Fermi levels were not flat in equilibrium (2026-12-31)
+        AutoDScalar Ec1_f = Ec1, Ec2_f = Ec2, Ev1_f = Ev1, Ev2_f = Ev2;
+        if(get_advanced_model()->Fermi)
+        {
+          Ec1_f = Ec1 - kb*T*log(gamma_f(fabs(n1)/n1_data->Nc()));
+          Ec2_f = Ec2 - kb*T*log(gamma_f(fabs(n2)/n2_data->Nc()));
+          Ev1_f = Ev1 + kb*T*log(gamma_f(fabs(p1)/n1_data->Nv()));
+          Ev2_f = Ev2 + kb*T*log(gamma_f(fabs(p2)/n2_data->Nv()));
+        }
+        AutoDScalar Jn =  mun*In(Vt,(Ec2_f-Ec1_f)/e,n1,n2,length);
+        AutoDScalar Jp =  mup*Ip(Vt,(Ev2_f-Ev1_f)/e,p1,p2,length);
 
 
 #if defined(HAVE_FENV_H) && defined(DEBUG)
@@ -1385,8 +1409,8 @@ void SemiconductorSimulationRegion::DG_Jacobian(PetscScalar * x, SparseMatrix<Pe
             IIp = mt->gen->HoleGenRate(T,E.size(),Eg);
             break;
           case ModelSpecify::ESide:
-            IIn = mt->gen->ElecGenRate(T,fabs(Ec2-Ec1)/e/length,Eg);
-            IIp = mt->gen->HoleGenRate(T,fabs(Ev2-Ev1)/e/length,Eg);
+            IIn = mt->gen->ElecGenRate(T,fabs(Ec2_f-Ec1_f)/e/length,Eg);
+            IIp = mt->gen->HoleGenRate(T,fabs(Ev2_f-Ev1_f)/e/length,Eg);
             break;
           case ModelSpecify::GradQf:
             IIn = mt->gen->ElecGenRate(T,Jnv.size(),Eg);
@@ -1494,10 +1518,6 @@ void SemiconductorSimulationRegion::DG_Jacobian(PetscScalar * x, SparseMatrix<Pe
 
       jac->add_row(  index[1],  n_variables,  &index[0],  GElec.getADValue() );
       jac->add_row(  index[2],  n_variables,  &index[0],  GHole.getADValue() );
-
-      AutoDScalar EcEi = 0.5*node_data->Eg() - kb*T*log(node_data->Nc()/node_data->Nv());
-      AutoDScalar EiEv = 0.5*node_data->Eg() + kb*T*log(node_data->Nc()/node_data->Nv());
-
     }
 
   }
@@ -1698,13 +1718,13 @@ void SemiconductorSimulationRegion::DG_Update_Solution(PetscScalar *lxx)
     const PetscScalar Ev_flux = (qp_offset != invalid_uint) ? node_data->Eqv() : node_data->Ev() + node_data->dEvStrain();
     if(get_advanced_model()->Fermi)
     {
-      node_data->qFn() = Ec_flux + inv_fermi_half(fabs(n/node_data->Nc()))*kb*T;
-      node_data->qFp() = Ev_flux - inv_fermi_half(fabs(p/node_data->Nv()))*kb*T;
+      node_data->qFn() = Ec_flux + inv_fermi_half(std::max(fabs(n/node_data->Nc()), 1e-300))*kb*T;
+      node_data->qFp() = Ev_flux - inv_fermi_half(std::max(fabs(p/node_data->Nv()), 1e-300))*kb*T;
     }
     else
     {
-      node_data->qFn() = Ec_flux + log(fabs(n/node_data->Nc()))*kb*T;
-      node_data->qFp() = Ev_flux - log(fabs(p/node_data->Nv()))*kb*T;
+      node_data->qFn() = Ec_flux + log(std::max(fabs(n/node_data->Nc()), 1e-300))*kb*T;
+      node_data->qFp() = Ev_flux - log(std::max(fabs(p/node_data->Nv()), 1e-300))*kb*T;
     }
 
     node_data->Recomb() = mt->band->Recomb(p, n, T);
@@ -1716,8 +1736,11 @@ void SemiconductorSimulationRegion::DG_Update_Solution(PetscScalar *lxx)
     {
       // update traps
       mt->mapping(fvm_node->root_node(), node_data, SolverSpecify::clock);
-      mt->trap->Update(true, p, n, node_data->ni(), T_external());
-      mt->trap->Update(false, p, n, node_data->ni(), T_external());
+      // with the intrinsic density and the temperature of the equations: without them a heavily doped or heated node
+      // started the next time step from another occupancy (2026-12-31)
+      const PetscScalar nie = mt->band->nie(p, n, T);
+      mt->trap->Update(true, p, n, nie, T);
+      mt->trap->Update(false, p, n, nie, T);
     }
   }
 

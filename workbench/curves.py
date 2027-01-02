@@ -86,7 +86,8 @@ def read_table(path):
                 if body:
                     comment_lines.append(body)
 
-    delim = _detect_delimiter(path, raw_lines)
+    # Genius separates by spaces, with a tab after the frequency of an AC table
+    delim = None if genius_columns else _detect_delimiter(path, raw_lines)
 
     if delim is not None:
         data_lines = [ln for ln in raw_lines if ln.strip() and not ln.lstrip().startswith("#")]

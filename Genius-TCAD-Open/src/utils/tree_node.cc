@@ -692,6 +692,20 @@ const Elem * TreeNode<N>::hit_element(const Point & p, const Point & dir) const
   }
 }
 
+/// where the line p + t*dir passes the triangle abc. One parallel to it is not hit: its rim belongs to other faces too
+static bool ray_triangle(const Point & p, const Point & dir, const Point & a, const Point & b, const Point & c, double & t)
+{
+  const Point e1 = b - a, e2 = c - a, h = dir.cross(e2);
+  const double det = e1.dot(h);
+  if (std::abs(det) < 1e-9*e1.size()*e2.size()) return false;
+  const Point s = p - a, q = s.cross(e1);
+  const double u = s.dot(h)/det, v = dir.dot(q)/det, eps = 1e-9;
+  if (u < -eps || v < -eps || u + v > 1.0 + eps) return false;
+  t = e2.dot(q)/det;
+  return true;
+}
+
+
 template <unsigned int N>
 bool TreeNode<N>::hit_domain(const Point & p, const Point & dir, std::pair<double, double> & t) const
 {
@@ -700,6 +714,25 @@ bool TreeNode<N>::hit_domain(const Point & p, const Point & dir, std::pair<doubl
     bool hit = false;
     for (std::vector<const Elem*>::const_iterator pos=elements.begin(); pos != elements.end(); ++pos)
     {
+      if ((*pos)->dim() == 3)
+      {
+        // a 3D cell has no ray_hit: the ray enters and leaves the mesh through the outer faces (Open_TCAD, 2026-12-31)
+        for (unsigned int s=0; s<(*pos)->n_sides(); ++s)
+        {
+          if ((*pos)->neighbor(s) != NULL) continue;
+          AutoPtr<Elem> face = (*pos)->build_side(s);
+          for (unsigned int k=2; k<face->n_vertices(); ++k)
+          {
+            double at;
+            if (!ray_triangle(p, dir, face->point(0), face->point(k-1), face->point(k), at)) continue;
+            hit = true;
+            t.first  = std::min(t.first, at);
+            t.second = std::max(t.second, at);
+          }
+        }
+        continue;
+      }
+
       IntersectionResult result;
       (*pos)->ray_hit(p, dir, result);
       if(result.state!=Missed)

@@ -93,7 +93,7 @@ void NeumannBC::DDM2_Function(PetscScalar * x, Vec f, InsertMode &add_value_flag
         }
 
         // add heat flux out of Neumann boundary to lattice temperature equatiuon
-        PetscScalar fT = Heat_Transfer*(T_external()-T)*boundary_area;
+        PetscScalar fT = Heat_Transfer*(T_external()-T)*cooled_area(fvm_node);
         VecSetValue(f, fvm_node->global_offset()+3, fT, ADD_VALUES);
 
         break;
@@ -105,8 +105,7 @@ void NeumannBC::DDM2_Function(PetscScalar * x, Vec f, InsertMode &add_value_flag
         // process governing equation of T, which should consider heat exchange to environment
         PetscScalar T = x[fvm_node->local_offset()+1];  // lattice temperature
         // add heat flux out of Neumann boundary to lattice temperature equatiuon
-        PetscScalar boundary_area  = fvm_node->outside_boundary_surface_area();
-        PetscScalar fT = Heat_Transfer*(T_external()-T)*boundary_area;
+        PetscScalar fT = Heat_Transfer*(T_external()-T)*cooled_area(fvm_node);
         VecSetValue(f, fvm_node->global_offset()+1, fT, ADD_VALUES);
 
         break;
@@ -183,7 +182,7 @@ void NeumannBC::DDM2_Jacobian(PetscScalar * x, SparseMatrix<PetscScalar> *jac, I
         }
 
         // add heat flux out of Neumann boundary to lattice temperature equatiuon
-        AutoDScalar fT = Heat_Transfer*(T_external()-T)*boundary_area;
+        AutoDScalar fT = Heat_Transfer*(T_external()-T)*cooled_area(fvm_node);
         jac->add( index[3],  index[3],  fT.getADValue(3) );
 
         break;
@@ -199,8 +198,7 @@ void NeumannBC::DDM2_Jacobian(PetscScalar * x, SparseMatrix<PetscScalar> *jac, I
         AutoDScalar T = x[fvm_node->local_offset()+1];  T.setADValue(0, 1.0); // lattice temperature
 
         // add heat flux out of Neumann boundary to lattice temperature equatiuon
-        PetscScalar boundary_area  = fvm_node->outside_boundary_surface_area();
-        AutoDScalar fT = Heat_Transfer*(T_external()-T)*boundary_area;
+        AutoDScalar fT = Heat_Transfer*(T_external()-T)*cooled_area(fvm_node);
 
         jac->add( fvm_node->global_offset()+1,  fvm_node->global_offset()+1,  fT.getADValue(0) );
 

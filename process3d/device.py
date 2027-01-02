@@ -889,7 +889,7 @@ def write_genius_deck(path, tif_name, regions, contacts, *, contact_res=0.0, qf=
     truncation (default "always" clips negative couplings); "no" for tet meshes, whose
     signed duals are consistent only unclipped (1 % on a Delaunay resistor).
     electrodes: metal gate regions, at work_function (eV). quantum: density-gradient electrons
-    (True) or holes ("holes") in silicon (Type=QDDM) instead of the van Dort correction. bbt: band-to-band tunneling,
+    (True), holes ("holes") or both ("both") in silicon (Type=QDDM) instead of the van Dort correction. bbt: band-to-band tunneling,
     "local" (the field alone) or "hurkx" (with the carrier factor).
     channel: the crystal direction of x (110 or 100) on a (100) wafer, for a mesh with stress.
     nint: the interface charge that scatters the channel carriers in IALM, cm^-2 (None: Genius' default).
@@ -924,7 +924,7 @@ def write_genius_deck(path, tif_name, regions, contacts, *, contact_res=0.0, qf=
     # following meshes keep ESurface on (2D physics; on and off agree there).
     for s in semis:
         lines.append(f"MODEL Region={s} Fermi=false" + ("" if esurface else " ESurface=false")
-                     + (f" DG.{'Hole' if quantum == 'holes' else 'Elec'}=true" if quantum and s == "silicon" else "")
+                     + ({"holes": " DG.Hole=true", "both": " DG.Elec=true DG.Hole=true"}.get(quantum, " DG.Elec=true") if quantum and s == "silicon" else "")
                      + (f" BBT={bbt}" if bbt != "off" and s == "silicon" else ""))
     if quantum:      # start from the classical solution (as workbench/electrical.quantum_start)
         lines += ["", "METHOD Type=Poisson NS=Basic LS=GMRES PC=ASMILU2 MaxIteration=100", "SOLVE Type=EQUILIBRIUM",
@@ -991,8 +991,8 @@ def main(argv=None):
     ap.add_argument("--active-mask", default=DeviceSpec.active_mask,
                     help="the mask drawn over the active silicon (a fin mask)")
     ap.add_argument("--work-function", type=float, default=4.6, help="metal gate work function, eV")
-    ap.add_argument("--quantum", nargs="?", const="electrons", choices=("electrons", "holes"), default=None,
-                    help="density-gradient electrons (default) or holes (Genius QDDM) in silicon")
+    ap.add_argument("--quantum", nargs="?", const="electrons", choices=("electrons", "holes", "both"), default=None,
+                    help="density-gradient electrons (default), holes or both (Genius QDDM) in silicon")
     ap.add_argument("--bbt", choices=("off", "local", "hurkx"), default="off",
                     help="band-to-band tunneling in silicon: the field alone, or with the Hurkx carrier factor")
     ap.add_argument("--half-z", action="store_true",

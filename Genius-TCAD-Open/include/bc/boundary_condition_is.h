@@ -23,8 +23,12 @@
 #define __boundary_condition_is_h__
 
 
+#include "advanced_model.h"
 #include "boundary_condition.h"
 
+
+struct AgingLaw;
+struct HotSource;
 
 /**
  * The insulator-to-semiconductor interface
@@ -115,48 +119,130 @@ private:
 
   void _find_mos_channel_elem();
 
+public:
+
+  /**
+   * the current between one node of the channel and the gate opposite to it (src/solver/ddm_common/gate_current.cc)
+   */
+  struct GateFlow
+  {
+    /// position of the unknowns at a node: that of the solver
+    enum Layout { DDML1, DDML2, DG, EBM3 };
+
+    /// an unknown the current depends on
+    struct Column
+    {
+      const SimulationRegion * region; const FVM_Node * node; SolutionVariable var; unsigned int offset;
+      Column(const SimulationRegion * r, const FVM_Node * n, SolutionVariable v, unsigned int o) : region(r), node(n), var(v), offset(o) {}
+    };
+
+    /// a number with its derivatives to the columns (a shorter vector: zeros)
+    struct Value
+    {
+      double v; std::vector<double> d;
+      Value(double a=0.0) : v(a) {}
+      Value(const AutoDScalar & a) : v(a.getValue()), d(a.getADValue(), a.getADValue() + adtl::AutoDScalar::numdir) {}
+      Value operator+(const Value & b) const;
+      Value operator*(const Value & b) const;
+      Value operator*(double a) const;
+    };
+
+    /// one entry of the small-signal matrix: rows and columns of the real and the imaginary part, or the electrode
+    struct AcTerm { BoundaryCondition * electrode; PetscInt row, row_im, col, col_im; double d; };
+
+    /// what the equation of an unknown gains
+    struct Row { const SimulationRegion * region; const FVM_Node * node; unsigned int offset; Value f; };
+
+    std::vector<Column> cols;
+    std::vector<Row> rows;
+    /// currents from an electrode into the device
+    std::vector< std::pair<BoundaryCondition *, Value> > electrodes;
+    /// current densities of the three tunneling channels
+    PetscScalar J_CBET, J_VBHT, J_VBET;
+    /// field of the insulator, positive: V(gate) > V(channel)
+    PetscScalar E;
+
+    GateFlow() : J_CBET(0.0), J_VBHT(0.0), J_VBET(0.0), E(0.0) {}
+    void add(const SimulationRegion * region, const FVM_Node * node, unsigned int offset, const Value & f);
+  };
+
+  /**
+   * derivatives of the self-consistent gate current at the stored DC solution, for the AC solver. \p shifts: derivative
+   * of the van Dort shift (eV) of a node to the potentials, by global column
+   */
+  void gate_current_ac(const std::map<const FVM_Node *, std::map<PetscInt, double> > & shifts, std::vector<GateFlow::AcTerm> & terms) const;
+
+  /**
+   * a node of the interface under stress, and its damage (src/solver/ddm_common/aging.cc)
+   */
+  struct AgingNode
+  {
+    const Node * node;
+    double area, t;              // of the interface; to the nearest gate, 0: none
+    bool below;                  // this gate stands straight above
+    double E, n, p;              // field of the insulator at the semiconductor, positive: towards it; carriers
+    double F, K;                 // field that heated the carriers which arrive [V/cm]; these carriers [A/cm]
+    double charge;               // interface charge without the damage
+    double Nf, Nit;              // damage, cm^-2
+  };
+
+  /// a gate faces this interface, through any insulators
+  bool has_gate() const { return _gate_above_total > 0; }
+  const std::vector<AgingNode> & aging_nodes() const { return _aging; }
+  void aging_stress(const std::vector<HotSource> & sources, const double reach);
+  void aging_damage(const AgingLaw & law);
+
+private:
+
+  /**
+   * a node of this interface and the nearest point of a gate
+   */
+  struct GateTarget
+  {
+    struct GatePoint { const Node * node; double weight; BoundaryCondition * electrode; };
+    const Node * node;
+    SimulationRegion * region;           // of the gate's nodes; the insulator's for a gate drawn as a line
+    BoundaryCondition * bc;              // of the gate's surface
+    std::vector<GatePoint> points;       // nodes of the surface element and their weights; electrode: node of a contact
+    double t;                            // distance
+  };
+
+  /// distance of the nearest gate through any insulators; below: the gate stands straight above the node
+  struct GateAbove { double t; bool below; };
+
+  std::vector<GateTarget> _gate_target;            // near enough for a gate current, and through this insulator alone
+  std::map<const Node *, GateAbove> _gate_above;   // of all nodes with a gate, also far ones
+  std::vector<AgingNode> _aging;
+
+  /// field of the insulator at a node of the semiconductor, from the flux that the node gets out of the insulators
+  double _insulator_field(const Node * node) const;
+
+  std::vector<int> _aging_levels;        // of the traps in the semiconductor
+  std::set<const SimulationRegion *> _gate_regions;
+  unsigned int _gate_target_total;       // of all processors
+  unsigned int _gate_above_total;
+  unsigned int _stacked_total;           // nodes straight below gates that lie behind a second insulator
+  bool _gate_warned;
+
+  /// the mechanisms that are switched on. @return false: none
+  bool _gate_current_on(AdvancedModel & model) const;
+
+  void _gate_flow(const GateTarget & target, const AdvancedModel & model, const PetscScalar * x, GateFlow::Layout layout,
+                  bool derivative, GateFlow & flow) const;
+
   /**
    * gate current as post processor
    */
-  void _gate_current();
-
-
-  /**
-   * extra dofs due to gate current calculation
-   */
-  //void _gate_current_reserve() ;
+  void _gate_current(GateFlow::Layout layout);
 
   /**
-   * gate current self consistance method
+   * gate current as part of the equations
    */
-  void _gate_current_function(PetscScalar * , Vec , InsertMode &);
+  void _gate_current_function(PetscScalar * , Vec , InsertMode &, GateFlow::Layout layout);
+  void _gate_current_jacobian(PetscScalar * , SparseMatrix<PetscScalar> *, InsertMode &, GateFlow::Layout layout);
 
-
-  /**
-   * gate current self consistance method
-   */
-  void _gate_current_jacobian(PetscScalar * , SparseMatrix<PetscScalar> *, InsertMode &);
-
-private:
-  /**
-   * struct for the nearest point in gate region
-   */
-  struct NearestPoint
-  {
-    SimulationRegion * region;
-    BoundaryCondition * bc;
-    const Elem * elem;
-    unsigned int side;
-    Point p;
-  };
-
-  std::multimap<const Node *, NearestPoint>  _node_nearest_point_map;
-
-  /**
-   * record the target fvm node in gate region
-   * NOTE these fvm_node may not on processor!
-   */
-  std::vector<const FVM_Node *> _gate_target_fvm_node;
+  /// prints the largest error of the derivatives against central differences
+  void _gate_current_check(PetscScalar * x, const AdvancedModel & model, GateFlow::Layout layout) const;
 
   void _find_nearest_points_in_gate_region();
 
@@ -247,7 +333,10 @@ public:
    * post process of level 1 DDM equation.
    */
   virtual void DDM1_Post_Process()
-  { this->_gate_current(); }
+  { this->_gate_current(GateFlow::DDML1); }
+
+  virtual void DG_Post_Process()
+  { this->_gate_current(GateFlow::DG); }
 
 
 
@@ -310,7 +399,7 @@ public:
    * post process of level 2 DDM equation.
    */
   virtual void DDM2_Post_Process()
-  { this->_gate_current(); }
+  { this->_gate_current(GateFlow::DDML2); }
 
   //////////////////////////////////////////////////////////////////////////////////
   //----------------Function and Jacobian evaluate for EBM   ---------------------//
@@ -340,7 +429,7 @@ public:
    * post process of EBM3 equation.
    */
   virtual void EBM3_Post_Process()
-  { this->_gate_current(); }
+  { this->_gate_current(GateFlow::EBM3); }
 
 
   //////////////////////////////////////////////////////////////////////////////////

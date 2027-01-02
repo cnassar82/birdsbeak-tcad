@@ -227,7 +227,7 @@ public:
   /**
    * update solution value for ddm ac solver
    */
-  virtual void DDMAC_Update_Solution(const PetscScalar * lxx , const Mat, const PetscScalar omega );
+  virtual void DDMAC_Update_Solution(const PetscScalar * lxx , const PetscScalar *, const PetscScalar omega );
 
 #endif
 

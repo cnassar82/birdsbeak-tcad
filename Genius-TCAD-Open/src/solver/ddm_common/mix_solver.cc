@@ -761,7 +761,7 @@ int MixSolverBase::solve_dcsweep()
     VecDuplicate(x,&xs3);
 
     // main loop
-    for(SolverSpecify::DC_Cycles=0;  Vscan*SolverSpecify::VStep < SolverSpecify::VStop*SolverSpecify::VStep*(1.0+1e-7);)
+    for(SolverSpecify::DC_Cycles=0;  (Vscan-SolverSpecify::VStop)*SolverSpecify::VStep <= 1e-7*std::abs(SolverSpecify::VStop*SolverSpecify::VStep);)
     {
       // show current vscan value
       MESSAGE << "DC Scan: "  << vsrc << " = " << Vscan/PhysicalUnit::V  <<" V" << '\n'
@@ -932,7 +932,7 @@ int MixSolverBase::solve_dcsweep()
     VecDuplicate(x,&xs3);
 
     // main loop
-    for(SolverSpecify::DC_Cycles=0;  Iscan*SolverSpecify::IStep < SolverSpecify::IStop*SolverSpecify::IStep*(1.0+1e-7);)
+    for(SolverSpecify::DC_Cycles=0;  (Iscan-SolverSpecify::IStop)*SolverSpecify::IStep <= 1e-7*std::abs(SolverSpecify::IStop*SolverSpecify::IStep);)
     {
       // show current iscan value
       MESSAGE << "DC Scan: "  << isrc << " = " << Iscan/PhysicalUnit::A  <<" A" << '\n'

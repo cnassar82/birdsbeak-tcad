@@ -23,20 +23,26 @@ import genius_specs  # noqa: E402
 import tcad_paths  # noqa: E402
 from electrical import classical_start  # noqa: E402
 from make_genius_contacts import ContactSpec, find_body_edges, parse_suprem  # noqa: E402
+from suprem_env import suprem_env  # noqa: E402
+from test_genius_3d_prism import find_genius  # noqa: E402
 
-SUPREM4 = ROOT / "suprem4/bin/suprem4"
+
+def find_suprem() -> Path:
+    """TCAD_SUPREM4, else the installation under test (BIRDSBEAK_PREFIX), else the build of this checkout: a checkout may have none"""
+    installed = Path(os.environ.get("BIRDSBEAK_PREFIX") or "/nonexistent") / "bin/suprem4"
+    return installed if not os.environ.get("TCAD_SUPREM4") and installed.is_file() else tcad_paths.suprem4()
 
 
 def run_suprem(deck: str, work: Path) -> None:
     p = work / "process.in"
     p.write_text(deck, encoding="utf-8")
-    res = subprocess.run([str(SUPREM4), str(p)], cwd=work, capture_output=True, text=True, timeout=120)
+    exe = find_suprem()
+    res = subprocess.run([str(exe), str(p)], cwd=work, capture_output=True, text=True, timeout=120, env=suprem_env(exe))
     assert res.returncode == 0, f"SUPREM-IV failed:\n{res.stdout}\n{res.stderr}"
 
 
 def run_genius(inp: Path) -> str:
-    gbin, gdir = tcad_paths.genius()
-    assert gbin and gbin.is_file(), "Genius binary not found"
+    gbin, gdir = find_genius()
     env = dict(os.environ, GENIUS_DIR=str(gdir), HWLOC_COMPONENTS="-gl",
                OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1")
     res = subprocess.run([str(gbin), "-i", inp.name], cwd=inp.parent, capture_output=True, text=True, timeout=60, env=env)

@@ -272,7 +272,7 @@ void SolderPadBC::DDMAC_Fill_Matrix_Vector( Mat A, Vec b, const Mat J, const Pet
 /*---------------------------------------------------------------------
  * update electrode IV
  */
-void SolderPadBC::DDMAC_Update_Solution(const PetscScalar * lxx, const Mat, const PetscScalar omega)
+void SolderPadBC::DDMAC_Update_Solution(const PetscScalar * lxx, const PetscScalar *, const PetscScalar omega)
 {
   std::complex<PetscScalar> Vac(lxx[this->local_offset()], lxx[this->local_offset()+1]);
   std::complex<PetscScalar> Iac(0.0, 0.0);

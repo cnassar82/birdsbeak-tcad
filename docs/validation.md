@@ -38,11 +38,11 @@ Material-aware Mmg2d coarsening enforces strict dopant-inventory conservation ($
 
 ## 7. Measured Silicon End-to-End Benchmark (UCB CMOS 161)
 
-The [UCB CMOS 161 example report](examples/ucbcmos161.html) compares the shipped deck, run end to end in Wafer Fab with v0.5 (28 December 2026), against measured SRP profiles, sheet resistances ($R_s$), quasi-static gate $C$–$V$, $I_D$–$V_G$, $I_D$–$V_D$, $V_t(L)$, Table 8 parameters, and UCB's Appendix F BSIM3v3 SPICE card. For the full calibration history, see `suprem4/doc/ucb161_key_findings_20261225.md` and `suprem4/doc/ucb_cmos161_benchmark.md`.
+The [UCB CMOS 161 example report](examples/ucbcmos161.html) compares the shipped deck, run end to end in Wafer Fab with v0.7 (2 January 2027), against measured SRP profiles, sheet resistances ($R_s$), quasi-static gate $C$–$V$, $I_D$–$V_G$, $I_D$–$V_D$, $V_t(L)$, Table 8 parameters, and UCB's Appendix F BSIM3v3 SPICE card. For the full calibration history, see `suprem4/doc/ucb161_key_findings_20261225.md` and `suprem4/doc/ucb_cmos161_benchmark.md`.
 
 **What was fitted versus checked:** The printed gate length (`0.43 µm` for `0.40 µm` drawn), interface scattering charge (`nint=3e11`), series resistance (`contact_res`), and electrical width (`2.29 / 2.07 µm`) were fitted to the linear transfer curves. The phosphorus interface trap capacity (`trap.max=1.4e14`) was fitted to the PMOS threshold, and the NMOS threshold was watched when selecting Fair & Tsai's published boron segregation (`Seg.0=89.7, Seg.E=0.64`). Output curves, saturation currents, subthreshold swing, and sheet resistances were **not** fitted, and nothing was refitted after introducing the v0.48 wet oxidation rate or the v0.49 dense-block LU solver.
 
-Current v0.5 results at $L = 0.4\,\mu\text{m}$ (plus $L = 1$ and $2\,\mu\text{m}$ roll-off):
+Current v0.7 results at $L = 0.4\,\mu\text{m}$ (plus $L = 1$ and $2\,\mu\text{m}$ roll-off):
 
 | Metric | NMOS | PMOS |
 |---|---|---|
@@ -53,7 +53,7 @@ Current v0.5 results at $L = 0.4\,\mu\text{m}$ (plus $L = 1$ and $2\,\mu\text{m}
 | $I_D$ at 3.3 V drain and $\lvert V_G\rvert$ = 1 / 2 / 3.3 V (Figs. 11–12) | +78 / +7 / +6 % | −20 / −21 / −17 % |
 | Subthreshold swing (Table 8) | 86 (85) mV/dec | 84 (90) mV/dec |
 | $K = \mu C_{ox}$ (Table 8) | 81 (68) µA/V² | 28 (28) µA/V² |
-| $\lvert V_t\rvert$ error at $L$ = 1 / 2 µm (Fig. 18) | −51 / −22 mV | +20 / +8 mV |
+| $\lvert V_t\rvert$ error at $L$ = 1 / 2 µm (Fig. 18) | −51 / −22 mV | +18 / +8 mV |
 
 The NMOS thresholds in UCB's Fig. 15 and Table 8 were measured on a 2.5 µm wide transistor. According to UCB's BSIM3 card, narrow-width LOCOS encroachment raises $V_t$ by 30 to 37 mV, an effect a 2D channel cross-section cannot capture; removing `K3`/`K3b` from the card yields the wide-device row above. Keep in mind that UCB's own NMOS wafers vary by up to 70 mV in $V_t$ across Figs. 12, 15, and Table 8, and the measured PMOS currents in Fig. 11 and Fig. 17 disagree by more than 10 %.
 
@@ -61,13 +61,13 @@ The NMOS thresholds in UCB's Fig. 15 and Table 8 were measured on a 2.5 µm wide
 
 - The p-well holds **25 % more boron** than the measured SRP between 0.25 and 2.45 µm (UCB's own TSUPREM-4 profile holds 50 % more). The n-well agrees within **3 %** in integrated dose.
 - Sheet resistances remain high for N+ S/D (`58` vs. `40 Ω/sq`) and n-well (`989` vs. `770 Ω/sq`); P+ S/D is within 8 % (`74` vs. `80 Ω/sq`).
-- NMOS $V_t$ rolls off by **57 mV** from $L = 2$ to $0.4\,\mu\text{m}$, whereas Berkeley's measured wafers remain nearly flat.
-- Gate $C$–$V$ matches accumulation within 2 % (`4.22` vs. `4.14 fF/µm²`) and inversion within 2 % (`3.71` vs. `3.63 fF/µm²` at 2.8 V), but turns on **0.21–0.31 V early** on the rising inversion edge. In 1D checks with the same doping, simulating at 1 MHz (the measurement frequency is not stated in UCB's report) closes this shift to within 14 mV.
+- NMOS $V_t$ rolls off by **56 mV** from $L = 2$ to $0.4\,\mu\text{m}$, whereas Berkeley's measured wafers remain nearly flat.
+- Gate $C$–$V$ matches accumulation within 2 % (`4.22` vs. `4.14 fF/µm²`) and inversion within 2 % (`3.71` vs. `3.63 fF/µm²` at 2.8 V), but turns on **0.21–0.31 V early** on the rising inversion edge. The measured gate is 100 µm long, so its channel fills slowly from the source and drain. A 2D simulation of such a gate at 1 MHz (`test cv freq=1e6`) puts the edge within 14 mV of the measurement between 2.0 and 2.8 fF/µm². UCB's report does not state the measurement frequency, and the edge depends on it: 0.67 V at 300 kHz, 0.81 V at 1 MHz and 1.13 V at 3 MHz (measured 0.80 V, at 2.0 fF/µm²). Details: `suprem4/doc/genius_ac_20261231.md`.
 - Simulated off-state leakage (`~9e-14 A/µm`) lies far below the measured junction leakage (`1.2e-11 A/µm`). The deck leaves trap-assisted tunneling off (`physics tat=on`), and it has not been rerun with it.
 
 ## 8. Device Mesh, Mobility & Cross-Process Transfer (UCB CMOS 180)
 
-**Device mesh (`regrid device`).** Genius solves on a dedicated device mesh with a structured 1 nm first silicon row beneath thin gate dielectrics (and matching rows inside polysilicon gates when `poly_depletion=on`; see [Device Simulation](device-simulation.md#the-device-mesh)). Across four different process meshes of the same 0.4 µm NMOS, linear transconductance varied by 114 % on raw process meshes versus 2 % on the structured device mesh. Halving the first row to 0.5 nm shifts $K$ by 1.3 % and $V_t$ by 4 mV.
+**Device mesh (`regrid device`).** Genius solves on a dedicated device mesh with a structured first silicon row of 0.2 to 1 nm (from the channel doping) beneath thin gate dielectrics (and matching rows inside polysilicon gates when `poly_depletion=on`; see [Device Simulation](device-simulation.md#the-device-mesh)). Across four different process meshes of the same 0.4 µm NMOS, linear transconductance varied by 114 % on raw process meshes versus 2 % on the structured device mesh. Halving the first row to 0.5 nm shifts $K$ by 1.3 % and $V_t$ by 4 mV.
 
 **IALM mobility calibration.** Surface phonon and surface-roughness terms retain their published Darwish et al. (1997) values (`DN.LUC=3.58e18`, `DP.LUC=4.1e15`), paired with published Canali (1975) high-field velocity saturation (`Genius-TCAD-Open/src/material/Si/Si_mob_IALM.cc`: `BETAN=1.109`, `VSATN0=2.48e7`; `BETAP=1.213`, `VSATP0=1.94e7`) and Slotboom/Klaassen bandgap narrowing in `PolySi`. Rather than refitting bulk or roughness constants, only the interface scattering charge (`nint=`, default `2.0e11` cm⁻²) is fitted per process alongside series resistance (`contact_res`) and electrical width:
 
@@ -75,7 +75,7 @@ The NMOS thresholds in UCB's Fig. 15 and Table 8 were measured on a 2.5 µm wide
 |---|---|---|
 | UCB CMOS150 ($L = 1.2\,\mu\text{m}$) | `2e10` | Linear current within −1 to +3 % (NMOS) and +2 to +12 % (PMOS) at equal gate drive |
 | UCB CMOS161 ($L = 0.4$–$2.0\,\mu\text{m}$) | `3e11` | Fitted in 1D to gate $C$–$V$ + channel resistance; 2D $L = 1\,\mu\text{m}$ linear current within 1 % (NMOS) and −9 to −3 % (PMOS) at equal overdrive |
-| RIT Sub-CMOS ($L = 2.0\,\mu\text{m}$) | `6e11` | Fitted alongside `qf=8.5e10`, `contact_res=3200`; NMOS $V_t = 0.743$ vs. `0.750 V`, linear RMS `0.6%` |
+| RIT Sub-CMOS ($L = 2.0\,\mu\text{m}$) | `6e11` | Fitted alongside `qf=8.5e10`, `contact_res=3200`; NMOS $V_t = 0.744$ vs. `0.750 V`, linear RMS `0.6%` |
 
 **Cross-process check on UCB CMOS 180.** The [UCB CMOS 180 report](examples/ucbcmos180.html) (run with v0.5 on 28 December 2026) carries over CMOS161's process settings, `nint=3e11`, and electrical width unchanged, adding CMOS180's measured contact resistance plus CMOS161's extra series resistance. Simulating the drawn `0.30 µm` gate yielded roughly $2\times$ too much current, while UCB's SEM photos, DIBL, and body effect point to a `0.40 µm` printed gate. Because the deck therefore sets `grow=0.05` on `POLY` to simulate `0.40 µm`, treat this comparison as a cross-process transfer check rather than a blind test:
 
@@ -104,7 +104,7 @@ For context, here is the historical mesh-sensitivity spread measured across late
 | UCB CMOS180 | 10 mV | 4 % | 6 % |
 | UCB CMOS180 STI | 4 mV | 7 % | 2 % |
 
-Since v0.45, every channel interface and poly-gate boundary receives a structured 1 nm first row. On `rit_advcmos100`, current spread across process meshes dropped from up to 20 % down to $\le 3\%$ (though halving the first row to 0.5 nm still lowers NMOS current by 7 to 9 %). On RIT Sub-CMOS PMOS (where a buried-channel boron threshold implant shifts $V_t$ by $\ge 70\,\text{mV}$ per $10^{11}\,\text{cm}^{-2}$), switching to `method keep.grid` with a single explicit `regrid` after field oxidation reduced PMOS $V_t$ grid spread from 86 / 62 mV down to 33 / 20 mV at 1 / 2 µm (see [Meshing Strategy](meshing.md#keep-the-grid-method-keepgrid)).
+Since v0.45, every channel interface and poly-gate boundary receives a structured 1 nm first row. On `rit_advcmos100`, current spread across process meshes dropped from up to 20 % down to $\le 3\%$ (though halving the first row to 0.5 nm still lowered NMOS current by 7 to 9 %; after v0.6.0 its first row is 0.2 nm, see [Meshing](meshing.md#the-first-row-follows-the-channel-doping)). On RIT Sub-CMOS PMOS (where a buried-channel boron threshold implant shifts $V_t$ by $\ge 70\,\text{mV}$ per $10^{11}\,\text{cm}^{-2}$), switching to `method keep.grid` with a single explicit `regrid` after field oxidation reduced PMOS $V_t$ grid spread from 86 / 62 mV down to 33 / 20 mV at 1 / 2 µm (see [Meshing Strategy](meshing.md#keep-the-grid-method-keepgrid)).
 
 ## 10. Silicides and Schottky Contacts
 
@@ -135,9 +135,11 @@ All five silicide materials ($\text{TiSi}_2$, $\text{CoSi}$, $\text{CoSi}_2$, $\
 - $\text{CoSi}$'s growth prefactor is only lower-bounded and its 0.68 eV barrier is an unchecked handbook value; dopant diffusivities in $\text{CoSi}$, $\text{NiSi}$, and $\text{NiSi}_2$ are estimates.
 - Snowplow push-out (7 nm decay length) was calibrated only on As in $\text{NiSi}$ and reused for other dopants and Co silicides.
 
-## 11. Trap-Assisted Tunneling
+## 11. Tunneling in Junctions
 
-`physics tat=on` (Hurkx 1992) against published diode currents. "Fitted" values were adjusted to that data set; "predicted" ones were not. Details: `suprem4/doc/tat_leakage_20261231.md`; test: `suprem4/tests/test_genius_leakage.py`.
+### Local models
+
+`physics tat=hurkx` (Hurkx 1992) against published diode currents. "Fitted" values were adjusted to that data set; "predicted" ones were not. Details: `suprem4/doc/tat_leakage_20261231.md`; test: `suprem4/tests/test_genius_leakage.py`.
 
 | Data | Simulated / measured | Status |
 |---|---|---|
@@ -149,3 +151,89 @@ All five silicide materials ($\text{TiSi}_2$, $\text{CoSi}$, $\text{CoSi}_2$, $\
 | Diodes at $1.5$ and $3.6\times10^{18}$ (same paper, AB3, AB1), with band-to-band tunneling | up to 2200 and 13 times (`bbt=hurkx`), 35000 and 8200 times (`bbt=local`) too high | **Fails**: default band-to-band constants with an abrupt junction |
 
 Without tunneling, SRH alone is 10 to over 100 times too low on the 295 K diode.
+
+### Tunneling along a path
+
+`physics bbt=nonlocal tat=nonlocal`. No tunneling constant was fitted; the doping and lifetimes of the two Klaassen diodes were fitted earlier, with the local model (295 K below 1.9 V, 294 K below 0.4 V). Details: `suprem4/doc/nonlocal_tunneling_20261231.md`; test: `suprem4/tests/test_genius_nonlocal_tunneling.py`.
+
+| Check | Simulated / measured (or theory) | Status |
+|---|---|---|
+| Kane's formula in a uniform field, 1–4 MV/cm | 0.993–1.004 | Theory |
+| Reverse diode, 295–392 K, 1.1–3.3 V (Klaassen 1991, Fig. 4) | 0.57–1.26 | Predicted above 1.9 V |
+| Same diode at 3.3 V, `bbt=local bbt_constants=indirect` | 1.11–1.26 | Predicted |
+| Forward diode, 294 K, 0.1–0.6 V (Fig. 3) | 0.52–0.91 | Doping and lifetime fitted with the local model |
+| Same diode at 96 K, 0.4–0.6 V | 0.05–0.21 | Predicted, **too low**; `tat=hurkx` does not solve |
+| Reverse diode, 1–5 V, stated doping $2.5\times10^{17}$ (arXiv:1712.03011, AB5) | 1.1–0.25 | Lifetime fitted |
+| Diodes at $1.5$ and $3.6\times10^{18}$ (same paper, AB3, AB1) | up to 1000 and 39 times too high | **Fails** with an abrupt junction; the real profile is not published |
+| Silicon tunnel transistor: best swing | 46 mV/decade (thermal limit: 60) | No measurement compared |
+
+## 12. Gate Tunneling
+
+`physics gate_tunneling=direct` against published currents through $\text{SiO}_2$. One factor was fitted (0.46 on the hole current); the tunneling mass and gap were chosen once for all oxides with these data in view. Details: `suprem4/doc/gate_tunneling_validation.md`; test: `suprem4/tests/test_genius_gate_current.py`.
+
+| Data | Oxide | Simulated / measured |
+|---|---|---|
+| Electrons, NMOS inversion, 1–2.4 V (N. Yang 1999) | 1.46–2.0 nm | 0.45–1.02 |
+| Electrons, accumulation, 2–5 MV/cm (Wu 1999) | 2.5 nm | 0.95–1.75 |
+| Electrons, 9 MV/cm (Nagano 1994) | 5.26 nm | 1.46 (`fn`: 1.44) |
+| Holes, PMOS inversion, 1–2.5 V (K.-N. Yang 2000) | 1.85 and 2.16 nm | 0.48–1.96 |
+| Valence electrons of the gate, 2–2.5 V (K.-N. Yang 2000) | 1.85 and 2.16 nm | 0.22–1.28 |
+| Electrons, a second laboratory (Register 1999) | 2.2 and 2.5 nm | 0.18–0.94 |
+| Electrons (Nagano 1994) | 3.25 nm | **0.013–0.1: fails** |
+| Holes, PMOS inversion, below 1 V | 1.85 and 2.16 nm | **up to 25: fails** |
+| Holes, 1–1.5 V, not used in the fit | 1.23 nm | **3.1–5.2: too high** |
+
+v0.6.0 was 18 to 47 times too high on the first data set, and gave no current for polysilicon gates. Hot-carrier gate current, $\text{HfO}_2$, and nitride have not been compared with measurements.
+
+## 13. Density Gradient
+
+`physics quantum=on` in 2D MOS capacitors against a Schrödinger–Poisson solution, nothing fitted: the gate voltage needed beyond the classical solution at the same electron density. Details: `suprem4/doc/density_gradient_2d_20261231.md`; test: `suprem4/tests/test_genius_quantum_mos.py`.
+
+| Channel doping, oxide | Electrons (cm⁻²) | Schrödinger–Poisson | `quantum=on` | `vandort=on` |
+|---|---|---|---|---|
+| $10^{17}$, 1.5 nm | $10^{12}$ / $10^{13}$ | 43 / 131 mV | 44 / 135 mV | 51 / 157 mV |
+| $5\times10^{17}$, 3 nm | $10^{12}$ / $10^{13}$ | 75 / 148 mV | 73 / 151 mV | 88 / 189 mV |
+| $2\times10^{18}$, 3 nm | $10^{12}$ / $10^{13}$ | 138 / 188 mV | 137 / 191 mV | 152 / 264 mV |
+
+- These are values on 0.1 nm rows. On a 1 nm first row, the standard at light doping, the van Dort shift is smaller (92 instead of 189 mV at $10^{13}\,\text{cm}^{-2}$ in the second case), so devices with `quantum=` get 0.25 nm rows.
+- Processed 0.4 µm (UCB CMOS 161) and 0.13 µm (RIT 100 nm) transistors, NMOS and PMOS, solve without step cuts. On 0.25 nm rows their currents are within 1 % of those on 0.1 nm rows. Classical and van Dort currents on the 0.13 µm NMOS still fall by 5 to 8 % with that last refinement.
+- **Not verified:** the voltage shift of holes, and transistor currents against measurements. The shipped decks were calibrated with `vandort=on` or classical models; with `quantum=on` the 0.13 µm NMOS carries 0.4 times its calibrated classical saturation current.
+
+## 14. Self-Heating and Tests in Time
+
+`physics self_heating=`, `test transient`, `test see`, `test optical` and `test inverter` have **not been compared with measurements**. They were checked against conservation laws, analytic values, and other solutions. Details: `suprem4/doc/genius_thermal_transient_20261231.md`; test: `suprem4/tests/test_genius_thermal_transient.py`.
+
+| Check | Expected | Simulated |
+|---|---|---|
+| Backside temperature rise, $P \cdot R_{th}$ | 17.369 K | 17.369 K |
+| Current long after a voltage edge over the DC current | 1 | 1.00000 |
+| Sum of all terminal currents over the largest, during a pulse / a strike | 0 | 5e-11 / 2e-8 |
+| Charge created by a strike over LET · length / 3.6 eV | 1 | 1.0001 |
+| Charge collected, two choices of time step | equal | 0.9708 / 0.9708 |
+| Inverter output against its load line | equal | within 1 µV |
+| The same transistor in 2D and 3D: temperature rise | equal | 29.8 K / 29.4 K |
+| The same transistor in 2D and 3D: gate charge | equal | 5.231 / 5.227 fC/µm |
+
+## 15. Traps, Hysteresis and Ageing
+
+Traps and hysteresis agree with theory and have not been compared with measurements. The ageing laws were fitted to published samples, which differ widely from one laboratory to the next: use your own constants for a real process. Details: `suprem4/doc/traps_reliability_20261231.md`; test: `suprem4/tests/test_genius_traps_reliability.py`.
+
+| Check | Expected | Simulated |
+|---|---|---|
+| Charge of a trap level, at equilibrium and forward bias | Fermi, Shockley–Read–Hall | within 0.12 % of the density |
+| Rate of emptying / filling over theory | 1 | 1.0000 / 0.995–0.999 |
+| Hysteresis window of $5\times10^{11}$ cm⁻² traps in 5 nm oxide: slow, middling, fast gate | 0, 116 mV, falling | 0.1, 115, 25 mV |
+| $V_T$ shift of $1.34\times10^{11}$ cm⁻² fixed charge, negative stress | −31.1 mV | −30.9 mV |
+| $V_T$ shift of $1.40\times10^{11}$ cm⁻² trapped electrons, positive stress | +32.4 mV | +32.2 mV |
+| Oxide field of 6 nm equivalent oxide, as SiO2/HfO2 and as SiO2 | equal | 6.589 / 6.589 MV/cm |
+
+| Comparison with measurements | Kind | Result |
+|---|---|---|
+| Negative bias stress, six sets on 2.2–2.7 nm oxide | fitted | rms factor 1.8; single sets 0.5 to 3.8 times the measurement |
+| Hot-carrier loss of saturation current, 0.7 µm NMOS, 10 stresses | fitted | rms factor 1.19; growth from 5.5 to 7.5 V 3.6 times, as measured |
+| Mobility lost to new interface traps, one NMOS (`IALM`) | fitted | within 3 % at five carrier densities, 18 % at the lowest |
+| The same technology at 0.8 µm | blind | right on average, rms factor 1.22 |
+| Another technology, 8 nm oxide | constants blind; the form of the law was chosen knowing it | **1.0 to 1.9 times the measurement** |
+| A third technology, 17.5 nm oxide, 0.8 µm, 1000 s and more | blind | **0.2 to 0.4 of the measured loss** |
+| Oxide life, 22 nm oxide at 125–400 °C | fitted | rms factor 1.8 (E model), 2.2 (1/E model) |
+| Oxide life, second laboratory at 25–200 °C | blind | 6 times (E) and 4 times (1/E) shorter than measured; scatter factor 3 and 10 |

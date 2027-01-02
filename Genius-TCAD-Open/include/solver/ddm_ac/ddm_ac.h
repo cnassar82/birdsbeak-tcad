@@ -23,10 +23,13 @@
 #ifndef __ddm_ac_solver_h__
 #define __ddm_ac_solver_h__
 
+#include "boundary_condition_is.h"
 #include "enum_petsc_type.h"
 #include "fvm_linear_solver.h"
 #include "petscksp.h"
 #include "solver_specify.h"
+
+struct DDMVanDortState;
 
 /**
  * The AC small signal solver contex.
@@ -203,7 +206,7 @@ private:
   Vec            ls;
 
   /**
-   * the Jacobian matrix
+   * the Jacobian matrix of the regions at the DC solution, once for the real and once for the imaginary part
    */
   Mat            J_;
 
@@ -234,6 +237,39 @@ private:
    * flag to show if A_ is created
    */
   bool           _first_create;
+
+  /**
+   * true without lattice and carrier temperature equations
+   */
+  bool isothermal() const;
+
+  /**
+   * fills J_ from the DC Jacobian \p Jac, which has the rows and columns of the real part only
+   */
+  void build_jacobian(Mat Jac);
+
+  /**
+   * adds the response of the van Dort shifts to J_. \p lss is the DC solution, local
+   */
+  void add_vandort_derivative(DDMVanDortState & vd, PetscScalar * lss);
+
+  /// adds the derivatives of the tunneling along a path (MODEL BBT=nonlocal) to J_, with those of the van Dort shifts
+  void add_nonlocal_tunneling(const PetscScalar * lss);
+
+  /**
+   * derivative of each van Dort shift to the potentials, for the gate current
+   */
+  std::map<const FVM_Node *, std::map<PetscInt, double> > vandort_shifts;
+
+  /**
+   * the self-consistent gate currents: entries of the matrix and of the electrodes' currents
+   */
+  std::vector<InsulatorSemiconductorInterfaceBC::GateFlow::AcTerm> gate_terms;
+
+  /**
+   * adds the gate currents to the reported small-signal currents of their electrodes
+   */
+  void add_gate_current();
 
   /**
    * building the Matrix A, RHS vector b under certain freq omega

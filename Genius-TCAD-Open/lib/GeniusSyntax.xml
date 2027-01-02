@@ -1,5 +1,63 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Genius-syntax>
+  <command name="AGING">
+    <description></description>
+    <parameter name="type" type="enum" default="stress">
+      <description></description>
+      <enum>stress</enum>
+      <enum>damage</enum>
+    </parameter>
+    <parameter name="out.prefix" type="string" default="">
+      <description></description>
+    </parameter>
+    <parameter name="field" type="enum" default="negative">
+      <description></description>
+      <enum>negative</enum>
+      <enum>positive</enum>
+    </parameter>
+    <parameter name="nf" type="num" default="0">
+      <description></description>
+    </parameter>
+    <parameter name="nf.power" type="num" default="1.5">
+      <description></description>
+    </parameter>
+    <parameter name="nit" type="num" default="0">
+      <description></description>
+    </parameter>
+    <parameter name="nit.power" type="num" default="1.5">
+      <description></description>
+    </parameter>
+    <parameter name="nit.tox" type="num" default="0">
+      <description></description>
+    </parameter>
+    <parameter name="hc.rate" type="num" default="0">
+      <description></description>
+    </parameter>
+    <parameter name="hc.power" type="num" default="0.22">
+      <description></description>
+    </parameter>
+    <parameter name="hc.energy" type="num" default="3.7">
+      <description></description>
+    </parameter>
+    <parameter name="hc.lambdan" type="num" default="4.9e-7">
+      <description></description>
+    </parameter>
+    <parameter name="hc.lambdap" type="num" default="2.965e-7">
+      <description></description>
+    </parameter>
+    <parameter name="hc.reach" type="num" default="9e-7">
+      <description></description>
+    </parameter>
+    <parameter name="hc.relax" type="num" default="6.5e-6">
+      <description></description>
+    </parameter>
+    <parameter name="hc.max" type="num" default="1e13">
+      <description></description>
+    </parameter>
+    <parameter name="hc.peak" type="num" default="0">
+      <description></description>
+    </parameter>
+  </command>
   <command name="ATTACH">
     <description></description>
     <parameter name="contact" type="string" default="">
@@ -123,6 +181,9 @@
     </parameter>
     <parameter name="thickness" type="num" default="1e-08">
       <description></description>
+    </parameter>
+    <parameter name="thermal.res" type="num" default="0">
+      <description>All heat of the device leaves through this boundary, by this thermal resistance (K/W); the other boundaries are adiabatic</description>
     </parameter>
     <parameter name="type" type="enum" default="ohmiccontact">
       <description></description>
@@ -1441,12 +1502,14 @@
       <enum>hurkx</enum>
       <enum>local</enum>
       <enum>no</enum>
+      <enum>nonlocal</enum>
     </parameter>
     <parameter name="bbt" type="enum" default="no">
       <description></description>
       <enum>hurkx</enum>
       <enum>local</enum>
       <enum>no</enum>
+      <enum>nonlocal</enum>
     </parameter>
     <parameter name="carrier" type="enum" default="pn">
       <description></description>
@@ -1553,6 +1616,7 @@
       <description></description>
       <enum>hurkx</enum>
       <enum>no</enum>
+      <enum>nonlocal</enum>
     </parameter>
     <parameter name="trap" type="bool" default="false">
       <description></description>
@@ -2314,6 +2378,9 @@
     <description></description>
     <parameter name="e" type="num[]" element="3" default="0 0 1">
       <description></description>
+    </parameter>
+    <parameter name="envelop" type="string" default="">
+      <description>The ENVELOP card with the light's course in time</description>
     </parameter>
     <parameter name="e.phi" type="num" default="90">
       <description></description>

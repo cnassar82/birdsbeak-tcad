@@ -1209,19 +1209,36 @@ private:
   // [band to band Tunneling]
   PetscScalar  A_BTBT;
   PetscScalar  B_BTBT;
+  // non-local band-to-band tunneling, through a phonon
+  PetscScalar  A_NLBT;
+  PetscScalar  B_NLBT;
+  PetscScalar  R_NLBT;
+  PetscScalar  E_NLBT;
   void   BBTunneling_Init()
   {
     A_BTBT = 3.500000E+21*sqrt(e*V)/cm/s/V/V;
     B_BTBT = 2.250000E+07*V/cm/std::pow(e*V,PetscScalar(1.5));
+    // Hurkx, Klaassen and Knuvers, IEEE Trans. Electron Devices 39, 331 (1992)
+    A_NLBT = 4.000000E+14/cm/cm/cm/s;
+    B_NLBT = 1.900000E+07*V/cm;
+    R_NLBT = 1.0;
+    E_NLBT = 3.700000E-02*eV;
 #ifdef __CALIBRATE__
     parameter_map.insert(para_item("A.BTBT",    PARA("A.BTBT",    "The prefactor in Kane's model of band-to-band tunneling .", "eV^(-1/2) cm^-1 s^-1 V^-2", sqrt(e*V)/cm/s/V/V, &A_BTBT)) );
     parameter_map.insert(para_item("B.BTBT",    PARA("B.BTBT",    "The prefactor in the exponential factor of Kane's model of band-to-band tunneling .", "V cm^-1 eV^-(2/3)", V/cm/std::pow(e*V,PetscScalar(1.5)), &B_BTBT)) );
+    parameter_map.insert(para_item("A.NLBT",    PARA("A.NLBT",    "BBT=nonlocal: A in the uniform field rate A (F/(1 V/cm))^2.5 exp(-B/F) at 300 K .", "cm^-3 s^-1", 1/cm/cm/cm/s, &A_NLBT)) );
+    parameter_map.insert(para_item("B.NLBT",    PARA("B.NLBT",    "BBT=nonlocal: B in the uniform field rate at 300 K .", "V cm^-1", V/cm, &B_NLBT)) );
+    parameter_map.insert(para_item("R.NLBT",    PARA("R.NLBT",    "BBT=nonlocal: tunneling mass of the valence band over that of the conduction band .", "-", 1.0, &R_NLBT)) );
+    parameter_map.insert(para_item("E.NLBT",    PARA("E.NLBT",    "BBT=nonlocal: energy of the phonon .", "eV", eV, &E_NLBT)) );
 #endif
 
   }
 public:
   //----------------------------------------------------------------
   // band to band Tunneling
+  bool BB_Tunneling_Nonlocal(PetscScalar &A, PetscScalar &B, PetscScalar &ratio, PetscScalar &phonon)
+  { A = A_NLBT; B = B_NLBT; ratio = R_NLBT; phonon = E_NLBT; return true; }
+
   PetscScalar BB_Tunneling(const PetscScalar &Tl, const PetscScalar &E)
   {
     return A_BTBT*E*E/sqrt(Eg(Tl))*exp(-B_BTBT*std::pow(Eg(Tl),PetscScalar(1.5))/(E+1*V/cm));

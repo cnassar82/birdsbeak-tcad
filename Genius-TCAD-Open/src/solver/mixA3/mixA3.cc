@@ -25,6 +25,7 @@
 #include "spice_ckt.h"
 #include "parallel.h"
 #include "petsc_utils.h"
+#include "ebm3/ebm_temperature_limit.h"
 
 
 using PhysicalUnit::kb;
@@ -349,6 +350,18 @@ potential_damping_end:
     }
   }
 
+  // limit the step of the temperatures
+  for(unsigned int n=0; n<_system.n_regions(); n++)
+  {
+    const SimulationRegion * region = _system.region(n);
+    if( region->type() != SemiconductorRegion ) continue;
+
+    SimulationRegion::const_processor_node_iterator it = region->on_processor_nodes_begin();
+    SimulationRegion::const_processor_node_iterator it_end = region->on_processor_nodes_end();
+    for(; it!=it_end; ++it)
+      ebm_limit_temperature(region, *it, T_external, xx, [xx,yy](unsigned int i) { return xx[i]-yy[i]; }, ww, true);
+  }
+
   *changed_w = PETSC_TRUE;
 
   VecRestoreArray(x, &xx);
@@ -395,12 +408,8 @@ void MixA3Solver::check_positive_density(Vec x, Vec y, Vec w, PetscBool *changed
     const SimulationRegion * region = _system.region(n);
     if( region->type() != SemiconductorRegion ) continue;
 
-    unsigned int node_psi_offset = region->ebm_variable_offset(POTENTIAL);
     unsigned int node_n_offset   = region->ebm_variable_offset(ELECTRON);
     unsigned int node_p_offset   = region->ebm_variable_offset(HOLE);
-    unsigned int node_Tl_offset  = region->ebm_variable_offset(TEMPERATURE);
-    unsigned int node_Tn_offset  = region->ebm_variable_offset(E_TEMP);
-    unsigned int node_Tp_offset  = region->ebm_variable_offset(H_TEMP);
 
     SimulationRegion::const_processor_node_iterator it = region->on_processor_nodes_begin();
     SimulationRegion::const_processor_node_iterator it_end = region->on_processor_nodes_end();
@@ -422,34 +431,7 @@ void MixA3Solver::check_positive_density(Vec x, Vec y, Vec w, PetscBool *changed
         ww[local_offset + node_p_offset] = onePerCMC;
       }
 
-      // limit lattice temperature to env temperature - 50k
-      if(region->get_advanced_model()->enable_Tl())
-      {
-        if ( ww[local_offset+node_Tl_offset] < T_external - 50*K )
-        { ww[local_offset+node_Tl_offset] = T_external - 50*K;  changed_flag=1;}
-      }
-      // electrode temperature should not below 90% of lattice temperature
-      if(region->get_advanced_model()->enable_Tn())
-      {
-        PetscScalar n0=xx[local_offset+node_n_offset];
-        PetscScalar n1=ww[local_offset+node_n_offset];
-        PetscScalar T0=xx[local_offset+node_Tn_offset]/n0;
-        PetscScalar T1=T0*(1-std::min(n1/n0,2.0)) + ww[local_offset+node_Tn_offset]/n0;
-        if (T1 < 0.9*T_external)
-          T1 = 0.9*T_external;
-        ww[local_offset+node_Tn_offset] = T1*n1;
-      }
-      // hole temperature should not below 90% of lattice temperature
-      if(region->get_advanced_model()->enable_Tp())
-      {
-        PetscScalar p0=xx[local_offset+node_p_offset];
-        PetscScalar p1=ww[local_offset+node_p_offset];
-        PetscScalar T0=xx[local_offset+node_Tp_offset]/p0;
-        PetscScalar T1=T0*(1-std::min(p1/p0,2.0)) + ww[local_offset+node_Tp_offset]/p0;
-        if (T1 < 0.9*T_external)
-          T1 = 0.9*T_external;
-        ww[local_offset+node_Tp_offset] = T1*p1;
-      }
+      ebm_limit_temperature(region, fvm_node, T_external, xx, [xx,yy](unsigned int i) { return xx[i]-yy[i]; }, ww, true);
 
     }
   }
@@ -484,9 +466,6 @@ void MixA3Solver::projection_positive_density_check(Vec x, Vec xo)
 
     unsigned int node_n_offset   = region->ebm_variable_offset(ELECTRON);
     unsigned int node_p_offset   = region->ebm_variable_offset(HOLE);
-    unsigned int node_Tl_offset  = region->ebm_variable_offset(TEMPERATURE);
-    unsigned int node_Tn_offset  = region->ebm_variable_offset(E_TEMP);
-    unsigned int node_Tp_offset  = region->ebm_variable_offset(H_TEMP);
 
     SimulationRegion::const_processor_node_iterator it = region->on_processor_nodes_begin();
     SimulationRegion::const_processor_node_iterator it_end = region->on_processor_nodes_end();
@@ -496,6 +475,8 @@ void MixA3Solver::projection_positive_density_check(Vec x, Vec xo)
 
       unsigned int local_offset = fvm_node->local_offset();
 
+      const PetscScalar n_raw = xx[local_offset+node_n_offset], p_raw = xx[local_offset+node_p_offset];
+
       //prevent negative carrier density
       if ( xx[local_offset+node_n_offset] < onePerCMC )
         xx[local_offset+node_n_offset]= onePerCMC;
@@ -503,36 +484,8 @@ void MixA3Solver::projection_positive_density_check(Vec x, Vec xo)
       if ( xx[local_offset+node_p_offset] < onePerCMC )
         xx[local_offset+node_p_offset]= onePerCMC;
 
-      // limit lattice temperature to env temperature - 50k
-      if(region->get_advanced_model()->enable_Tl())
-      {
-        if ( xx[local_offset+node_Tl_offset] < T_external - 50*K )
-          xx[local_offset+node_Tl_offset] = T_external - 50*K;
-      }
-
-      // electrode temperature should not below 90% of lattice temperature
-      if(region->get_advanced_model()->enable_Tn())
-      {
-        PetscScalar n0=oo[local_offset+node_n_offset];
-        PetscScalar n1=xx[local_offset+node_n_offset];
-        PetscScalar T0=oo[local_offset+node_Tn_offset]/n0;
-        PetscScalar T1=T0*(1-std::min(n1/n0,2.0)) + xx[local_offset+node_Tn_offset]/n0;
-        if (T1 < 0.9*T_external)
-          T1 = 0.9*T_external;
-        xx[local_offset+node_Tn_offset] = T1*n1;
-      }
-
-      // hole temperature should not below 90% of lattice temperature
-      if(region->get_advanced_model()->enable_Tp())
-      {
-        PetscScalar p0=oo[local_offset+node_p_offset];
-        PetscScalar p1=xx[local_offset+node_p_offset];
-        PetscScalar T0=oo[local_offset+node_Tp_offset]/p0;
-        PetscScalar T1=T0*(1-std::min(p1/p0,2.0)) + xx[local_offset+node_Tp_offset]/p0;
-        if (T1 < 0.9*T_external)
-          T1 = 0.9*T_external;
-        xx[local_offset+node_Tp_offset] = T1*p1;
-      }
+      ebm_limit_temperature(region, fvm_node, T_external, oo, [&](unsigned int i)
+                            { return i==local_offset+node_n_offset ? n_raw : i==local_offset+node_p_offset ? p_raw : xx[i]; }, xx, false);
     }
   }
 
@@ -1011,6 +964,7 @@ void MixA3Solver::build_petsc_sens_residual(Vec x, Vec r)
     else
       bc->EBM3_Function(lxx, r, add_value_flag);
   }
+  insulator_displacement(lxx, r);
 
 #if defined(HAVE_FENV_H) && defined(DEBUG)
   genius_assert( !fetestexcept(FE_INVALID) );
@@ -1114,6 +1068,7 @@ void MixA3Solver::build_petsc_sens_jacobian(Vec x, Mat *, Mat *)
     else
       bc->EBM3_Jacobian(lxx, Jac, add_value_flag);
   }
+  insulator_displacement(lxx, NULL, Jac);
 
 
 #if defined(HAVE_FENV_H) && defined(DEBUG)

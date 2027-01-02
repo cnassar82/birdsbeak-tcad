@@ -5,7 +5,7 @@ Single mask-driven process deck based on Lynn Fuller's RIT PMOS 150 course slide
 - **Technology:** 150 mm p-channel metal-gate (aluminum) MOSFET on n-type (100) silicon (5–15 Ω·cm).
 - **Device in `layout/devices.json`:** `pmos_l20` (the measured 200 × 20 µm transistor).
 - **Reference data (`reference/rit_pmos150.json`):** Measured 200 × 20 µm PMOS $I_D$–$V_D$ and $I_D$–$V_G$ curves (p. 76, $V_T = -1.0785$ V linear extrapolation), RIT Athena S/D profile and junction depth (~2.0 µm, p. 56, RIT simulation), furnace oxide thickness targets (6500 / 4000 / 8000 / 700 Å, pp. 15, 38–39, 54), and nominal P⁺ sheet resistance target (~100 Ω/sq, `SHORT_CAD_PMOS150.pdf` p. 14). *(Note: the CDE ResMap wafer map on pp. 7, 48 and groove-and-stain image on p. 46 of `PMOS150.pdf` are generic demonstration/textbook figures, not PMOS150 measurements.)*
-- **Result (v0.46):** gate oxide `699.7 Å` vs `700 Å` target; $V_T = -1.067\text{ V}$ vs `-1.079 V` measured (`+11.9 mV`), peak $g_m = 17.6\text{ µS}$ vs `17.0 µS` (`+3.5%`), linear and saturation $|I_D|$ within `2–12%` of measured curves across $V_{GS} = -2\ldots-10\text{ V}$; S/D $R_s = 110.8\text{ }\Omega/\text{sq}$.
+- **Result (v0.7):** gate oxide `699.9 Å` vs `700 Å` target; $V_T = -1.064\text{ V}$ vs `-1.079 V` measured (`+14 mV`), peak $g_m = 17.7\text{ µS}$ vs `17.0 µS` (`+4%`); mean error of $|I_D|$ against the measured $I_D$–$V_D$ curves `-8` to `+4%` across $V_{GS} = -2\ldots-10\text{ V}$; S/D $R_s = 116\text{ }\Omega/\text{sq}$ (target ~100). Since v0.48 the wet oxidation rate is fitted to other RIT oxides: masking oxide `+0.4%`, field oxide `-6%`, oxide over the source/drain `-17%` from target.
 
 ## How to run
 

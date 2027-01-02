@@ -25,6 +25,7 @@
 #include "dg/dg.h"
 #include "parallel.h"
 #include "petsc_utils.h"
+#include "nonlocal_tunneling.h"
 #include "mat_analysis.h"
 
 using PhysicalUnit::kb;
@@ -891,6 +892,7 @@ void DGSolver::build_petsc_sens_residual(Vec x, Vec r)
     SimulationRegion * region = _system.region(n);
     region->DG_Function(lxx, r, add_value_flag);
   }
+  if( _nonlocal_tunneling ) _nonlocal_tunneling->function(lxx, r);
 
 #if defined(HAVE_FENV_H) && defined(DEBUG)
   genius_assert( !fetestexcept(FE_INVALID) );
@@ -928,6 +930,7 @@ void DGSolver::build_petsc_sens_residual(Vec x, Vec r)
     BoundaryCondition * bc = _system.get_bcs()->get_bc(b);
     bc->DG_Function(lxx, r, add_value_flag);
   }
+  insulator_displacement(lxx, r);
 
 
 #if defined(HAVE_FENV_H) && defined(DEBUG)
@@ -982,6 +985,7 @@ void DGSolver::build_petsc_sens_jacobian(Vec x, Mat *, Mat *)
     SimulationRegion * region = _system.region(n);
     region->DG_Jacobian(lxx, Jac, add_value_flag);
   }
+  if( _nonlocal_tunneling ) _nonlocal_tunneling->jacobian(lxx, Jac);
 
 
 #if defined(HAVE_FENV_H) && defined(DEBUG)
@@ -1036,6 +1040,7 @@ void DGSolver::build_petsc_sens_jacobian(Vec x, Mat *, Mat *)
     BoundaryCondition * bc = _system.get_bcs()->get_bc(b);
     bc->DG_Jacobian(lxx, Jac, add_value_flag);
   }
+  insulator_displacement(lxx, NULL, Jac);
 
   STOP_LOG("DGSolver_Jacobian(B)", "DGSolver");
 

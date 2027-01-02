@@ -1,7 +1,7 @@
 """Prepare explicitly assigned SUPREM4 contacts for the existing Genius exporter."""
 
 from dataclasses import asdict, dataclass, fields, replace
-from math import isfinite
+from math import exp, isfinite
 from pathlib import Path
 import re
 import shutil
@@ -9,6 +9,7 @@ import sys
 import tempfile
 
 from electrical import IDENTIFIER
+import thermal
 from runner import ROOT
 
 VIEWER_DIR = str(ROOT / "suprem_viewer")
@@ -16,9 +17,10 @@ if VIEWER_DIR not in sys.path:
     sys.path.insert(0, VIEWER_DIR)
 
 from make_genius_contacts import (  # noqa: E402
-    SILICIDE_TIF_MATERIALS, SUPREM_MATERIAL_TO_TIF, build_edges, insulator_interfaces, write_deck, write_tif,
+    SILICIDE_TIF_MATERIALS, SUPREM_MATERIAL_TO_TIF, ContactSpec, build_edges, insulator_interfaces, write_deck, write_tif,
 )
 
+HEAT_SINK = "heat sink"            # the kind of a boundary that only takes heat (thermal.add_thermal gives it its resistance)
 TERMINALS = {
     "MOSFET": (("Source", "ohmic"), ("Drain", "ohmic"), ("Gate", "gate"), ("Body", "ohmic")),
     "Diode": (("Anode", "ohmic"), ("Cathode", "ohmic")),
@@ -57,14 +59,79 @@ def conductor_regions(triangles, regions, conductors=CONDUCTORS):
     return found
 
 
-BBT_MODELS = ("off", "local", "hurkx")
+BBT_MODELS = ("off", "local", "hurkx", "nonlocal")
+BBT_CONSTANTS = ("genius", "indirect")
+TAT_MODELS = ("off", "hurkx", "nonlocal")
+# Kane's constants for phonon-assisted tunneling in silicon, 4e14 F^2.5 exp(-1.9e7 V/cm / F) (Hurkx, Klaassen, Knuvers 1992),
+# in Genius' form A / sqrt(Eg) F^P exp(-B Eg^1.5 / F) with Eg = 1.124 eV
+BBT_INDIRECT = "real<A.BTBT>=4.241e14 real<B.BTBT>=1.594e7 real<P.BTBT>=2.5"
 GATE_TUNNELING = ("off", "direct", "fn")
 SRH_OFF = 1e30       # lifetime (s) that turns Shockley-Read-Hall off
-QUANTUM_MODELS = ("off", "on", "holes")
+QUANTUM_MODELS = ("off", "on", "holes", "both")
 MOBILITY_MODELS = ("Genius default", "IALM", "Lucent", "Philips", "Lombardi", "HP", "Constant")
 # A deck line "# @env NAME=VALUE" sets NAME in that Genius job's environment (runner.deck_environment);
 # Genius reads some model switches, such as the van Dort quantum correction, from its environment.
 ENV_DIRECTIVE = "# @env"
+
+
+@dataclass(frozen=True)
+class TrapCard:
+    """One `trap` card of a device file: traps in the silicon (bulk) or at its insulator interfaces."""
+    type: str = "interface"
+    charge: str = "acceptor"     # acceptor: negative when occupied; donor: positive when empty
+    density: float = 0.0         # level: cm^-3 or cm^-2; tail: at the band edge, per eV
+    energy: float = 0.0          # level: eV from midgap, positive towards the conduction band
+    sigma: float = 1e-15         # capture cross section for electrons and holes, cm^2
+    sigma_n: float | None = None
+    sigma_p: float | None = None
+    shape: str = "level"         # tail: density exp(-(distance from the band edge)/width): acceptors below the
+    width: float = 0.05          #       conduction band, donors above the valence band
+
+    def check(self):
+        if self.type not in ("bulk", "interface"):
+            raise ValueError("trap type= is bulk or interface.")
+        if self.charge not in ("acceptor", "donor"):
+            raise ValueError("trap charge= is acceptor or donor.")
+        if self.shape not in ("level", "tail"):
+            raise ValueError("trap shape= is level or tail.")
+        if not isfinite(self.density) or not 0 < self.density <= (1e21 if self.type == "bulk" else 1e15):
+            raise ValueError("trap needs density= above 0: cm^-3 up to 1e21 in the bulk, cm^-2 up to 1e15 at interfaces (shape=tail: per eV).")
+        if not isfinite(self.energy) or abs(self.energy) > 0.56:
+            raise ValueError("trap energy= is in eV from midgap, between -0.56 (valence band) and 0.56 (conduction band).")
+        if not isfinite(self.width) or not 0.005 <= self.width <= 0.5:
+            raise ValueError("trap width= is the decay of a tail in eV, between 0.005 and 0.5.")
+        for sigma in (self.sigma, self.sigma_n, self.sigma_p):
+            if sigma is not None and (not isfinite(sigma) or not 0 <= sigma <= 1e-10):
+                raise ValueError("trap sigma= is a capture cross section between 0 and 1e-10 cm^2.")
+        if not any(self.sigmas()):       # Genius would leave the trap out with no more than a warning
+            raise ValueError("trap sigma= is 0 for electrons and for holes: such a trap is never filled. Give one of them a cross section.")
+
+    def sigmas(self):
+        """(for electrons, for holes)"""
+        return tuple(self.sigma if value is None else value for value in (self.sigma_n, self.sigma_p))
+
+    def levels(self):
+        """[(energy, density)]: a level, or a tail as up to TRAP_LEVELS levels, each with its share at its mean energy."""
+        if self.shape == "level":
+            return [(self.energy, self.density)]
+        end = min(8 * self.width, 0.56)
+        step, out = end / TRAP_LEVELS, []
+        for k in range(TRAP_LEVELS):
+            a, b = k * step / self.width, (k + 1) * step / self.width
+            share = exp(-a) - exp(-b)
+            depth = self.width * ((a + 1) * exp(-a) - (b + 1) * exp(-b)) / share
+            out.append(((0.56 - depth) * (1 if self.charge == "acceptor" else -1), self.density * self.width * share))
+        return out
+
+    def cards(self, region, interfaces):
+        """The Genius cards in one silicon region."""
+        where = ([f"string<Type>=Interface string<interface>={name}" for name in own_interfaces(region, interfaces)]
+                 if self.type == "interface" else ["string<Type>=Bulk"])
+        density = "IF.Density" if self.type == "interface" else "Bulk.Density"
+        electrons, holes = self.sigmas()
+        return [f"PMI Region={region} Type=Trap {place} string<chargetype>={self.charge.capitalize()} double<energy>={energy:.4f} "
+                f"double<{density}>={value:.5g} double<sigman>={electrons:g} double<sigmap>={holes:g}"
+                for place in where for energy, value in self.levels()]
 
 
 @dataclass(frozen=True)
@@ -97,16 +164,18 @@ class DeviceModels:
     # belongs to the process: set the same value on the NMOS and the PMOS of one process. It changes only the
     # mobility, not the electrostatics (that is qf and dit). None = Genius' default; 0 = no such scattering.
     nint: float | None = None
-    # off; on = density-gradient electrons, holes = holes, in silicon (Genius Type=QDDM; replaces the van
-    # Dort correction). The carrier of the channel is the one that needs it. Thin
+    # off; on = density-gradient electrons, holes = holes, both = both, in silicon (Genius Type=QDDM; replaces the van
+    # Dort correction). The carrier of the channel is the one that needs it; both also covers accumulation. Thin
     # fins and films, where both surfaces confine the carriers (2026-12-22, 6-14 nm slabs against
     # Schroedinger-Poisson).
     quantum: str = "off"
     # Band-to-band tunneling (gate-induced drain leakage): local = the field alone, A F^P exp(-B/F);
     # hurkx = the same times Hurkx's carrier factor (no net tunneling in equilibrium). The factor can lower
     # the leakage 100x (10 nm FinFET, 2026-12-22), so A and B fitted without it need local. Parameters:
-    # Genius' Si defaults unless the file has a PMI Type=Band card (A.BTBT, B.BTBT, P.BTBT).
+    # Genius' Si defaults unless the file has a PMI Type=Band card (A.BTBT, B.BTBT, P.BTBT) or bbt_constants = indirect.
+    # nonlocal = along the path from the valence to the conduction band, holes and electrons at its two ends (2D; 2026-12-31).
     bbt: str = "off"
+    bbt_constants: str = "genius"    # of local and hurkx: genius = its direct-gap formula; indirect = BBT_INDIRECT
     # Resistive silicide mode (TiSi2, CoSi2, NiSi, NiSi2): keep silicide regions as Genius Resistance
     # regions with their real bulk conductivity (15 uOhm*cm CoSi2/NiSi, 45 uOhm*cm NiSi2, 16 uOhm*cm C54 TiSi2)
     # and enable GLOBAL ResistiveMetal=true instead of collapsing silicide into an ideal Elec electrode.
@@ -123,23 +192,35 @@ class DeviceModels:
     srh: bool = True             # Shockley-Read-Hall recombination and generation at midgap traps
     srh_tau: float = 1e-7        # its lifetime at low doping (s, both carriers): tau / (1 + N / 5e16 cm^-3)
     auger: bool = True
-    # Trap-assisted tunneling: the field shortens the SRH lifetimes (Hurkx 1992; Genius TAT=hurkx, 2026-12-31)
-    tat: bool = False
+    # Trap-assisted tunneling. hurkx = the field shortens the SRH lifetimes (Hurkx 1992; on means this one); nonlocal = the
+    # traps exchange carriers with the bands along paths (2D, slower, also below 250 K). 2026-12-31
+    tat: str = "off"
     impact: bool = False         # impact ionization (Valdinoci) in every test; a test's impact= turns it on for that test
     surface_recomb: float = 0.0  # recombination velocity of the silicon surface under insulators (cm/s, both carriers)
-    # Current through the gate insulator. direct = tunneling at every oxide voltage, Fowler-Nordheim included;
-    # fn = the Fowler-Nordheim formula alone; hot_carrier = lucky electrons and holes from the channel.
+    # Current through the gate insulator, solved together with the device: it leaves the channel and enters the gate.
+    # direct = tunneling at every oxide voltage, Fowler-Nordheim included; fn = the Fowler-Nordheim formula alone;
+    # hot_carrier = lucky electrons and holes from the channel. Data: suprem4/doc/gate_tunneling_validation.md
     gate_tunneling: str = "off"
     hot_carrier: bool = False
+    # The ambient temperature (K), and self-heating (thermal.py): off = the whole device stays at temp; lattice = with the
+    # heat equation; energy = with the carrier temperatures too. rth: thermal resistance from the simulated backside to the
+    # ambient, K um/W (for 1 um of width); 0 = the backside stays at temp.
+    temp: float = 300.0
+    self_heating: str = "off"
+    rth: float = 0.0
+    traps: tuple = ()            # the `trap` cards of the device file (TrapCard), besides dit
 
     def __post_init__(self):
+        object.__setattr__(self, "traps", tuple(trap if isinstance(trap, TrapCard) else TrapCard(**trap) for trap in self.traps))
         if isinstance(self.quantum, bool):          # projects saved before holes were an option
             object.__setattr__(self, "quantum", "on" if self.quantum else "off")     # the class is frozen
+        if isinstance(self.tat, bool) or self.tat == "on":
+            object.__setattr__(self, "tat", "hurkx" if self.tat else "off")
 
     @property
     def density_gradient(self) -> str:
         """The MODEL parameter of the density-gradient carrier, or an empty string."""
-        return {"on": "DG.Elec=true", "holes": "DG.Hole=true"}.get(self.quantum, "")
+        return {"on": "DG.Elec=true", "holes": "DG.Hole=true", "both": "DG.Elec=true DG.Hole=true"}.get(self.quantum, "")
 
     @property
     def schottky_options(self) -> str:
@@ -159,6 +240,12 @@ class DeviceModels:
             raise ValueError(f"Unknown mobility model {self.mobility}.")
         if self.bbt not in BBT_MODELS:
             raise ValueError(f"bbt= is one of {', '.join(BBT_MODELS)}.")
+        if self.bbt_constants not in BBT_CONSTANTS:
+            raise ValueError(f"bbt_constants= is one of {', '.join(BBT_CONSTANTS)}.")
+        if self.bbt_constants != "genius" and self.bbt not in ("local", "hurkx"):
+            raise ValueError("bbt_constants=indirect belongs to bbt=local and bbt=hurkx (bbt=nonlocal has these constants already).")
+        if self.tat not in TAT_MODELS:
+            raise ValueError(f"tat= is one of {', '.join(TAT_MODELS)}.")
         if not isfinite(self.qf) or abs(self.qf) > 1e14:
             raise ValueError("Enter an interface charge between -1e14 and 1e14 cm^-2.")
         if not isfinite(self.poly_active_max) or not 0 <= self.poly_active_max <= 1e22:
@@ -169,16 +256,17 @@ class DeviceModels:
             raise ValueError("Enter an interface trap density between 0 and 1e14 cm^-2 eV^-1.")
         if self.gate_tunneling not in GATE_TUNNELING:
             raise ValueError(f"gate_tunneling= is one of {', '.join(GATE_TUNNELING)}.")
-        if self.poly_depletion and (self.gate_tunneling != "off" or self.hot_carrier):
-            # with the poly solved as a semiconductor, Genius computes no current through the oxide (checked 2026-12-31)
-            raise ValueError("gate_tunneling= and hot_carrier=on need the ideal gate electrode: with poly_depletion=on "
-                             "Genius adds no gate current. Turn one of them off.")
         if not isfinite(self.srh_tau) or not 1e-15 <= self.srh_tau <= 1:
             raise ValueError("Enter an SRH lifetime (srh_tau) between 1e-15 and 1 s.")
         if not isfinite(self.surface_recomb) or not 0 <= self.surface_recomb <= 1e8:
             raise ValueError("Enter a surface recombination velocity between 0 (off) and 1e8 cm/s.")
-        if self.tat and not self.srh:
-            raise ValueError("tat=on shortens the SRH lifetimes: it needs srh=on.")
+        if self.tat != "off" and not self.srh:
+            raise ValueError(f"tat={self.tat} acts on the SRH traps: it needs srh=on.")
+        if "nonlocal" in (self.bbt, self.tat) and self.self_heating != "off":
+            raise ValueError("bbt=nonlocal and tat=nonlocal do not work with self_heating=. Use bbt=hurkx and tat=hurkx there.")
+        thermal.check(self)
+        for trap in self.traps:
+            trap.check()
         if self.nint is not None:
             if not isfinite(self.nint) or not 0 <= self.nint <= 1e14:
                 raise ValueError("Enter a scattering charge (nint) between 0 and 1e14 cm^-2.")
@@ -321,6 +409,10 @@ TRAP_LEVELS = 12   # 0.1 eV apart over the Si gap, the midgap at the boundary be
 OXYNITRIDE_PERMITTIVITY = 6.5   # relative permittivity of SUPREM OxNi (mat_id=5) in Genius SiO2 PMI
 
 
+def own_interfaces(region, interfaces):
+    return [name for name in interfaces if name.startswith(f"{region}_to_") or name.endswith(f"_to_{region}")]
+
+
 def trap_lines(region, interfaces, dit):
     """Genius PMI trap cards for a uniform Dit (cm^-2 eV^-1) on each insulator interface of a Si region.
     Energies are from midgap (Genius Et); the upper half is acceptor-like, the lower half donor-like, so
@@ -328,9 +420,8 @@ def trap_lines(region, interfaces, dit):
     if not dit > 0:
         return []
     step = 1.12 / TRAP_LEVELS
-    own = [name for name in interfaces if name.startswith(f"{region}_to_") or name.endswith(f"_to_{region}")]
     lines = []
-    for name in own:
+    for name in own_interfaces(region, interfaces):
         for k in range(TRAP_LEVELS):
             energy = -0.56 + (k + 0.5) * step
             kind = "Acceptor" if energy > 0 else "Donor"
@@ -349,26 +440,32 @@ def leakage_cards(region, interfaces, models):
         band += [f"real<TAUN0>={tau:g}", f"real<TAUP0>={tau:g}"]
     if not models.auger:
         band += ["real<AUGN>=0", "real<AUGP>=0"]
+    if models.bbt_constants == "indirect":
+        band.append(BBT_INDIRECT)
     if models.surface_recomb > 0:
         band += [f"real<STAUN>={models.surface_recomb:g}", f"real<STAUP>={models.surface_recomb:g}"]
     cards = trap_lines(region, interfaces, models.dit)
+    for trap in models.traps:
+        cards += trap.cards(region, interfaces)
     if band:
         cards.append(f"PMI Region={region} Type=Band Model=Default {' '.join(band)}")
     if models.impact:
         cards.append(f"PMI Region={region} Type=Impact Model=Valdinoci")
-    words = ["Trap=true"] if models.dit > 0 else []
+    words = ["Trap=true"] if models.dit > 0 or models.traps else []
     if models.density_gradient:
         words.append(models.density_gradient)
     if models.bbt != "off":
         words.append(f"BBT={models.bbt}")
-    if models.tat:
-        words.append("TAT=hurkx")
+    if models.tat != "off":
+        words.append(f"TAT={models.tat}")
     if models.impact:
         words += ["II=Local", "II.Force=GradQf"]
     if models.gate_tunneling != "off":
         words.append({"direct": "Dir.Tunneling=true", "fn": "FN.Tunneling=true"}[models.gate_tunneling])
     if models.hot_carrier:
         words.append("HotCarrier=true")
+    if models.gate_tunneling != "off" or models.hot_carrier:
+        words.append("Tunneling.SelfConsistent=true")
     return cards, words
 
 
@@ -466,16 +563,12 @@ def write_model_deck(deck, tif, triangles, contacts, models, regions=None):
             elif contact.kind == "schottky":
                 lines.append(f"BOUNDARY Type=SchottkyContact ID={contact.name} "
                              f"WorkFunction={contact.work_function:g} Res=0 Cap=0 Ind=0{models.schottky_options}")
+            elif contact.kind == HEAT_SINK:
+                lines.append(f"BOUNDARY Type=Neumann ID={contact.name}")
             elif contact.majority_only:
                 lines.append(f"BOUNDARY Type=OhmicContact ID={contact.name} Majority.Only=true Res=0 Cap=0 Ind=0")
             else:
                 lines.append(f"BOUNDARY Type={contact.genius_type} ID={contact.name} Res=0 Cap=0 Ind=0")
-    if models.gate_tunneling != "off" or models.hot_carrier:
-        # Genius looks for the electrode opposite the channel among the conductor regions (checked 2026-12-31)
-        for contact in contacts:
-            if contact.kind == "gate" and contact.target != "region":
-                raise ValueError(f"gate_tunneling= and hot_carrier=on need contact {contact.name} on a gate conductor drawn "
-                                 "in the structure, without silicide_resistive=on: on a line of the mesh Genius adds no gate current.")
     for iface in dict.fromkeys(sil_schottky_ifaces):
         lines.append(f"BOUNDARY Type=MetalSchottkyInterface ID={iface}{models.schottky_options}")
     for sil_name, wf in sil_affinities.items():
@@ -500,6 +593,24 @@ def write_model_deck(deck, tif, triangles, contacts, models, regions=None):
     lines += ["", f"METHOD Type={'QDDM' if models.density_gradient else 'DDML1'} NS=Basic LS=MUMPS {method}", "SOLVE Type=EQUILIBRIUM", "",
               f"EXPORT VTKFile={Path(tif).stem}_equilibrium.vtu", "", "END"]
     Path(deck).write_text("\n".join(lines) + "\n")
+
+
+def add_heat_sink(nodes, triangles, contacts):
+    """The contacts with the bottom of the mesh as a heat sink, where no contact lies on it: an SOI or glass substrate."""
+    _, numbers, owners = build_edges(triangles)
+    bottom = max(node.y for node in nodes.values())
+    edges = {}
+    for edge, shared in owners.items():
+        if len(shared) == 1 and all(abs(nodes[node].y - bottom) <= 1e-6 for node in edge):
+            edges.setdefault(next(iter(shared)), []).append(numbers[edge])
+    taken = {number for contact in contacts for number in contact.edges or ()}
+    if any(taken & set(found) for found in edges.values()):
+        return contacts
+    # one boundary belongs to one region: the one with the longest part of the bottom
+    by_number = {number: edge for edge, number in numbers.items()}
+    def length(found):
+        return sum(abs(nodes[by_number[k][0]].x - nodes[by_number[k][1]].x) for k in found)
+    return [*contacts, ContactSpec(thermal.HEAT_SINK, HEAT_SINK, "boundary", edges=sorted(max(edges.values(), key=length)))]
 
 
 def export_device(destination, source, nodes, triangles, regions, codes, rows, contacts, models=None):
@@ -552,6 +663,8 @@ def export_device(destination, source, nodes, triangles, regions, codes, rows, c
             else:
                 converted.append(contact)
         contacts = converted
+    if models is not None and models.self_heating != "off":
+        contacts = add_heat_sink(nodes, triangles, contacts)
     folder = Path(tempfile.mkdtemp(prefix=f"{source.stem}-device-", dir=destination))
     tif = folder / "device.tif"
     deck = folder / "device.inp"

@@ -132,6 +132,8 @@ private:
   PetscScalar NINT;         // shared interface charge density (cm^-2); 0 = off
   PetscScalar NINT_N;       // optional electron-specific override (cm^-2)
   PetscScalar NINT_P;       // optional hole-specific override (cm^-2)
+  PetscScalar AGED_N;       // scattering charge per interface trap created by ageing, electrons
+  PetscScalar AGED_P;       // ... holes
   PetscScalar D1N_COUL;     // electron Coulomb constant (1/(V*s))
   PetscScalar D1P_COUL;     // hole Coulomb constant (1/(V*s))
   PetscScalar CSCRN_COUL;   // electron carrier screening density (cm^-3)
@@ -437,14 +439,16 @@ private:
       if(ET_ratio == 1.0)
       {
         inv_mu_sr = 1.0 / DP_LUC;
-        const PetscScalar r = AP_LUC + FP_LUC * std::fabs(n + p) / std::pow(N_total, EXP9_LUC);
+        const PetscScalar r = std::min(AP_LUC + FP_LUC * std::fabs(n + p) / std::pow(N_total, EXP9_LUC), AP_LUC + 1.0);
         dinv_sr_dET = inv_mu_sr * (r / E1);
       }
       else
       {
         const PetscScalar inv_N9 = 1.0 / std::pow(N_total, EXP9_LUC);
-        const PetscScalar r = AP_LUC + FP_LUC * std::fabs(n + p) * inv_N9;
-        const PetscScalar dr_dnp = FP_LUC * sgn_val(n + p) * inv_N9;
+        // Newton iterates can hold 1e24 carriers per cm^3: the power then overflowed. Real densities add less than 0.3.
+        PetscScalar r = AP_LUC + FP_LUC * std::fabs(n + p) * inv_N9;
+        PetscScalar dr_dnp = FP_LUC * sgn_val(n + p) * inv_N9;
+        if(r > AP_LUC + 1.0) { r = AP_LUC + 1.0; dr_dnp = 0.0; }
         const PetscScalar pow_sr = std::pow(ET_ratio, r);
         inv_mu_sr = pow_sr / DP_LUC;
         dinv_sr_dET = inv_mu_sr * (r / ET);
@@ -460,14 +464,12 @@ private:
   PetscScalar ElecInvMobCoulomb_iso(PetscScalar p, PetscScalar n, PetscScalar &dinv_dp, PetscScalar &dinv_dn) const
   {
     dinv_dp = 0.0; dinv_dn = 0.0;
-    const PetscScalar nint = (NINT_N > 0.0) ? NINT_N : NINT;
+    const PetscScalar nint = ElecScatterCharge();
     if(nint <= 0.0) return 0.0;
-    const PetscScalar w = (ReadDopingNd() > ReadDopingNa()) ? ACC_COUL : 1.0;
-    if(w <= 0.0) return 0.0;
     const PetscScalar f = SurfaceDecay(LCOUL);
     if(f <= 0.0) return 0.0;
     const PetscScalar c = std::fabs(n) + std::fabs(p) + N1;
-    const PetscScalar num = w * f * (nint / D1N_COUL) * t_gammac;
+    const PetscScalar num = f * (nint / D1N_COUL) * t_gammac;
     PetscScalar scr, dscr_dc;
     if(ALPHAC == 1.0)
     {
@@ -492,14 +494,12 @@ private:
   PetscScalar HoleInvMobCoulomb_iso(PetscScalar p, PetscScalar n, PetscScalar &dinv_dp, PetscScalar &dinv_dn) const
   {
     dinv_dp = 0.0; dinv_dn = 0.0;
-    const PetscScalar nint = (NINT_P > 0.0) ? NINT_P : NINT;
+    const PetscScalar nint = HoleScatterCharge();
     if(nint <= 0.0) return 0.0;
-    const PetscScalar w = (ReadDopingNa() > ReadDopingNd()) ? ACC_COUL : 1.0;
-    if(w <= 0.0) return 0.0;
     const PetscScalar f = SurfaceDecay(LCOUL);
     if(f <= 0.0) return 0.0;
     const PetscScalar c = std::fabs(n) + std::fabs(p) + N1;
-    const PetscScalar num = w * f * (nint / D1P_COUL) * t_gammac;
+    const PetscScalar num = f * (nint / D1P_COUL) * t_gammac;
     PetscScalar scr, dscr_dc;
     if(ALPHAC == 1.0)
     {
@@ -607,10 +607,16 @@ private:
     // CMOS161 2e11, RIT Sub-CMOS 8e11 cm^-2, each from the linear region with the measured series resistance and
     // width (2026-12-23). Set it per process (NINT; nint= on the physics card of a Genius file). The default is for
     // processes without data. The earlier 9.5e11 stood in for resistance and width the decks left out.
-    // Needs a 1 nm first silicon row (regrid device).
+    // Needs a thin first silicon row: regrid device makes it 0.2 to 1 nm, by the doping.
     NINT       = 2.0e11*std::pow(cm,-2);
     NINT_N     = 0.0*std::pow(cm,-2);
     NINT_P     = 0.0*std::pow(cm,-2);
+    // Interface traps that ageing created (AGING card), as a share of the traps of the whole gap. Electrons: from the change
+    // of 1/mu per trap in a uniformly stressed NMOS, Matsuoka et al., J. Appl. Phys. 78, 3252 (1995), stress from the gate;
+    // stress from the channel gives 0.01. Holes: no data, the same share. Fixed charge from ageing counts as the traps that hold
+    // as much charge. ACC.COUL does not weigh them: it is a correction of NINT alone.
+    AGED_N     = 0.04;
+    AGED_P     = 0.04;
     D1N_COUL   = 2.0e14/(V*s);
     D1P_COUL   = 1.07e14/(V*s);
     CSCRN_COUL = 1.0e20*std::pow(cm,-3);
@@ -673,6 +679,8 @@ private:
     parameter_map.insert(para_item("NINT",       PARA("NINT",       "", "cm^-2", std::pow(cm,-2), &NINT)) );
     parameter_map.insert(para_item("NINT.N",     PARA("NINT.N",     "", "cm^-2", std::pow(cm,-2), &NINT_N)) );
     parameter_map.insert(para_item("NINT.P",     PARA("NINT.P",     "", "cm^-2", std::pow(cm,-2), &NINT_P)) );
+    parameter_map.insert(para_item("AGED.N",     PARA("AGED.N",     "", "-", 1.0, &AGED_N)) );
+    parameter_map.insert(para_item("AGED.P",     PARA("AGED.P",     "", "-", 1.0, &AGED_P)) );
     parameter_map.insert(para_item("D1N.COUL",   PARA("D1N.COUL",   "", "1/(V*s)", 1.0/(V*s), &D1N_COUL)) );
     parameter_map.insert(para_item("D1P.COUL",   PARA("D1P.COUL",   "", "1/(V*s)", 1.0/(V*s), &D1P_COUL)) );
     parameter_map.insert(para_item("CSCRN.COUL", PARA("CSCRN.COUL", "", "cm^-3", std::pow(cm,-3), &CSCRN_COUL)) );
@@ -689,6 +697,18 @@ private:
     parameter_map.insert(para_item("VSATN.A",    PARA("VSATN.A",    "", "-", 1.0, &VSATN_A)) );
     parameter_map.insert(para_item("VSATP.A",    PARA("VSATP.A",    "", "-", 1.0, &VSATP_A)) );
 #endif
+  }
+
+  // the charge at the nearest point of the surface that scatters: that of the process, and what ageing added (AGING card)
+  PetscScalar ElecScatterCharge() const
+  {
+    const PetscScalar w = (ReadDopingNd() > ReadDopingNa()) ? ACC_COUL : 1.0;
+    return w*(NINT_N > 0.0 ? NINT_N : NINT) + AGED_N*ReadAgedTraps();
+  }
+  PetscScalar HoleScatterCharge() const
+  {
+    const PetscScalar w = (ReadDopingNa() > ReadDopingNd()) ? ACC_COUL : 1.0;
+    return w*(NINT_P > 0.0 ? NINT_P : NINT) + AGED_P*ReadAgedTraps();
   }
 
   PetscScalar SurfaceDecay(PetscScalar l_decay) const
@@ -826,6 +846,7 @@ private:
     PetscScalar ET = fabs(Et)+E1;
     PetscScalar mu_ac = BP_LUC/ET + CP_LUC*std::pow(N_total,EXP4_LUC)*std::pow(Tl/T300,-KP_LUC)*std::pow(ET,PetscScalar(-1.0/3.0));
     PetscScalar r = AP_LUC + FP_LUC*fabs(n+p)/std::pow(N_total,EXP9_LUC);
+    if(r > AP_LUC + 1.0) r = AP_LUC + 1.0;
     PetscScalar mu_sr = DP_LUC*std::pow(ET/E1,-r);
     PetscScalar w_sr = (ReadDopingNa() > ReadDopingNd()) ? ACC_SR : 1.0;
     return f*(1.0/mu_ac + w_sr/mu_sr);
@@ -838,6 +859,7 @@ private:
     AutoDScalar ET = fabs(Et)+E1;
     AutoDScalar mu_ac = BP_LUC/ET + CP_LUC*std::pow(N_total,EXP4_LUC)*adtl::pow(Tl/T300,-KP_LUC)*adtl::pow(ET,PetscScalar(-1.0/3.0));
     AutoDScalar r = AP_LUC + FP_LUC*fabs(n+p)/std::pow(N_total,EXP9_LUC);
+    if(r > AP_LUC + 1.0) r = AP_LUC + 1.0;
     AutoDScalar mu_sr = DP_LUC*adtl::pow(ET/E1,-r);
     PetscScalar w_sr = (ReadDopingNa() > ReadDopingNd()) ? ACC_SR : 1.0;
     return f*(1.0/mu_ac + w_sr/mu_sr);
@@ -847,52 +869,44 @@ private:
   // Interface-charge Coulomb inverse mobility (1/mu_coul)
   PetscScalar ElecInvMobCoulomb(const PetscScalar &p,const PetscScalar &n,const PetscScalar &Tl) const
   {
-    PetscScalar nint = (NINT_N > 0.0) ? NINT_N : NINT;
+    PetscScalar nint = ElecScatterCharge();
     if(nint <= 0.0) return 0.0;
-    PetscScalar w = (ReadDopingNd() > ReadDopingNa()) ? ACC_COUL : 1.0;
-    if(w <= 0.0) return 0.0;
     PetscScalar f = SurfaceDecay(LCOUL);
     if(f <= 0.0) return 0.0;
     PetscScalar c = fabs(n) + fabs(p) + N1;
     PetscScalar scr = 1.0 + std::pow(c/CSCRN_COUL, ALPHAC);
-    return w * f * (nint / D1N_COUL) * std::pow(Tl/T300, -GAMMAC) / scr;
+    return f * (nint / D1N_COUL) * std::pow(Tl/T300, -GAMMAC) / scr;
   }
   AutoDScalar ElecInvMobCoulomb(const AutoDScalar &p,const AutoDScalar &n,const AutoDScalar &Tl) const
   {
-    PetscScalar nint = (NINT_N > 0.0) ? NINT_N : NINT;
+    PetscScalar nint = ElecScatterCharge();
     if(nint <= 0.0) return AutoDScalar(0.0);
-    PetscScalar w = (ReadDopingNd() > ReadDopingNa()) ? ACC_COUL : 1.0;
-    if(w <= 0.0) return AutoDScalar(0.0);
     PetscScalar f = SurfaceDecay(LCOUL);
     if(f <= 0.0) return AutoDScalar(0.0);
     AutoDScalar c = fabs(n) + fabs(p) + N1;
     AutoDScalar scr = 1.0 + adtl::pow(c/CSCRN_COUL, ALPHAC);
-    return w * f * (nint / D1N_COUL) * adtl::pow(Tl/T300, -GAMMAC) / scr;
+    return f * (nint / D1N_COUL) * adtl::pow(Tl/T300, -GAMMAC) / scr;
   }
 
   PetscScalar HoleInvMobCoulomb(const PetscScalar &p,const PetscScalar &n,const PetscScalar &Tl) const
   {
-    PetscScalar nint = (NINT_P > 0.0) ? NINT_P : NINT;
+    PetscScalar nint = HoleScatterCharge();
     if(nint <= 0.0) return 0.0;
-    PetscScalar w = (ReadDopingNa() > ReadDopingNd()) ? ACC_COUL : 1.0;
-    if(w <= 0.0) return 0.0;
     PetscScalar f = SurfaceDecay(LCOUL);
     if(f <= 0.0) return 0.0;
     PetscScalar c = fabs(n) + fabs(p) + N1;
     PetscScalar scr = 1.0 + std::pow(c/CSCRP_COUL, ALPHAC);
-    return w * f * (nint / D1P_COUL) * std::pow(Tl/T300, -GAMMAC) / scr;
+    return f * (nint / D1P_COUL) * std::pow(Tl/T300, -GAMMAC) / scr;
   }
   AutoDScalar HoleInvMobCoulomb(const AutoDScalar &p,const AutoDScalar &n,const AutoDScalar &Tl) const
   {
-    PetscScalar nint = (NINT_P > 0.0) ? NINT_P : NINT;
+    PetscScalar nint = HoleScatterCharge();
     if(nint <= 0.0) return AutoDScalar(0.0);
-    PetscScalar w = (ReadDopingNa() > ReadDopingNd()) ? ACC_COUL : 1.0;
-    if(w <= 0.0) return AutoDScalar(0.0);
     PetscScalar f = SurfaceDecay(LCOUL);
     if(f <= 0.0) return AutoDScalar(0.0);
     AutoDScalar c = fabs(n) + fabs(p) + N1;
     AutoDScalar scr = 1.0 + adtl::pow(c/CSCRP_COUL, ALPHAC);
-    return w * f * (nint / D1P_COUL) * adtl::pow(Tl/T300, -GAMMAC) / scr;
+    return f * (nint / D1P_COUL) * adtl::pow(Tl/T300, -GAMMAC) / scr;
   }
 
 public:
@@ -1137,6 +1151,7 @@ public:
     c[SR] = AN_LUC + c[SR_N9] * anp;  c[SR_NP] = c[SR_N9] * snp;
     if(c[SR] > 2.62) { c[SR] = 2.62; c[SR_NP] = 0.0; }
     h[SR] = AP_LUC + h[SR_N9] * anp;  h[SR_NP] = h[SR_N9] * snp;
+    if(h[SR] > AP_LUC + 1.0) { h[SR] = AP_LUC + 1.0; h[SR_NP] = 0.0; }
   }
 
   /// what the four mobilities of an edge share: |Ep|, its sign and logarithm; sign of Et (0: none), then of |Et| + E1

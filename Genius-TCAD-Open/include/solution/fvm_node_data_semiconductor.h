@@ -312,6 +312,11 @@ class FVM_Semiconductor_NodeData : public FVM_NodeData
       _Nit_,
 
       /**
+       * interface traps created by ageing at the nearest point of the surface, they scatter the carriers
+       */
+      _aged_traps_,
+
+      /**
        * last enum number
        */
       ScalarDataCount
@@ -1249,6 +1254,18 @@ class FVM_Semiconductor_NodeData : public FVM_NodeData
      */
     virtual PetscScalar &       interface_charge()
     { return _data_storage->scalar ( _Nit_, _offset ); }
+
+    /**
+     * @return the density of the interface traps created by ageing at the nearest point of the surface
+     */
+    virtual PetscScalar         aged_traps()          const
+    { return _data_storage->scalar ( _aged_traps_, _offset ); }
+
+    /**
+     * @return the writable reference to the density of the interface traps created by ageing
+     */
+    virtual PetscScalar &       aged_traps()
+    { return _data_storage->scalar ( _aged_traps_, _offset ); }
 
 
 

@@ -200,7 +200,7 @@ void InsulatorSemiconductorInterfaceBC::EBM3_Function(PetscScalar * x, Vec f, In
             }
             if (sregion->get_advanced_model()->enable_Tp())
             {
-              PetscScalar Hp = 1.5*kb*Tn*GSurf;
+              PetscScalar Hp = 1.5*kb*Tp*GSurf;
               VecSetValue(f, fvm_nodes[i]->global_offset()+node_Tp_offset, Hp, ADD_VALUES);
             }
             if (sregion->get_advanced_model()->enable_Tl())
@@ -233,13 +233,13 @@ void InsulatorSemiconductorInterfaceBC::EBM3_Function(PetscScalar * x, Vec f, In
             VecSetValue(f, fvm_nodes[i]->global_offset()+node_p_offset, -TrapHole, ADD_VALUES);
 
             if(sregion->get_advanced_model()->enable_Tn())
-              VecSetValue(f, fvm_nodes[i]->global_offset()+node_Tn_offset, -1.5*kb*Tn*TrapHole, ADD_VALUES);
+              VecSetValue(f, fvm_nodes[i]->global_offset()+node_Tn_offset, -1.5*kb*Tn*TrapElec, ADD_VALUES);
             if(sregion->get_advanced_model()->enable_Tp())
               VecSetValue(f, fvm_nodes[i]->global_offset()+node_Tp_offset, -1.5*kb*Tp*TrapHole, ADD_VALUES);
             if(sregion->get_advanced_model()->enable_Tl())
             {
-              PetscScalar EcEi = 0.5*Eg - kb*T*log(node_data->Nc()/node_data->Nv());
-              PetscScalar EiEv = 0.5*Eg + kb*T*log(node_data->Nc()/node_data->Nv());
+              const PetscScalar dEi = 0.5*kb*T*log(sregion->material()->band->Nc(T)/sregion->material()->band->Nv(T));
+              const PetscScalar EcEi = 0.5*Eg + dEi, EiEv = 0.5*Eg - dEi;
               PetscScalar H    = sregion->material()->trap->TrapHeat(false,p,n,ni,Tp,Tn,T,EcEi,EiEv);
               VecSetValue(f, fvm_nodes[i]->global_offset()+node_Tl_offset, H*boundary_area, ADD_VALUES);
             }
@@ -309,7 +309,7 @@ void InsulatorSemiconductorInterfaceBC::EBM3_Function(PetscScalar * x, Vec f, In
   add_value_flag = ADD_VALUES;
 
   // gate current
-  _gate_current_function(x, f, add_value_flag);
+  _gate_current_function(x, f, add_value_flag, GateFlow::EBM3);
 }
 
 
@@ -489,7 +489,7 @@ void InsulatorSemiconductorInterfaceBC::EBM3_Jacobian(PetscScalar * x, SparseMat
             }
             if (sregion->get_advanced_model()->enable_Tp())
             {
-              AutoDScalar Hp = 1.5*kb*Tn*GSurf;
+              AutoDScalar Hp = 1.5*kb*Tp*GSurf;
               jac->add_row(  index[node_Tp_offset],  n_node_var,  &index[0],  Hp.getADValue() );
             }
             if (sregion->get_advanced_model()->enable_Tl())
@@ -507,7 +507,7 @@ void InsulatorSemiconductorInterfaceBC::EBM3_Jacobian(PetscScalar * x, SparseMat
               AutoDScalar TrapElec = mt->trap->ElectronTrapRate(false,n,ni,T);
               AutoDScalar TrapHole = mt->trap->HoleTrapRate    (false,p,ni,T);
               jac->add_row(  index[node_n_offset],  n_node_var,  &index[0],  (-TrapElec*boundary_area).getADValue() );
-              jac->add_row(  index[node_p_offset],  n_node_var,  &index[0],  (-TrapElec*boundary_area).getADValue() );
+              jac->add_row(  index[node_p_offset],  n_node_var,  &index[0],  (-TrapHole*boundary_area).getADValue() );
 
               if(sregion->get_advanced_model()->enable_Tn())
               {
@@ -523,8 +523,8 @@ void InsulatorSemiconductorInterfaceBC::EBM3_Jacobian(PetscScalar * x, SparseMat
 
               if(sregion->get_advanced_model()->enable_Tl())
               {
-                AutoDScalar EcEi = 0.5*Eg - kb*T*log(node_data->Nc()/node_data->Nv());
-                AutoDScalar EiEv = 0.5*Eg + kb*T*log(node_data->Nc()/node_data->Nv());
+                const AutoDScalar dEi = 0.5*kb*T*log(mt->band->Nc(T)/mt->band->Nv(T));
+                const AutoDScalar EcEi = 0.5*Eg + dEi, EiEv = 0.5*Eg - dEi;
                 AutoDScalar H = mt->trap->TrapHeat(false,p,n,ni,Tp,Tn,T,EcEi,EiEv);
                 jac->add_row(  index[node_Tl_offset],  n_node_var,  &index[0],  (H*boundary_area).getADValue() );
               }
@@ -592,6 +592,6 @@ void InsulatorSemiconductorInterfaceBC::EBM3_Jacobian(PetscScalar * x, SparseMat
   add_value_flag = ADD_VALUES;
 
   // gate current
-  _gate_current_jacobian(x, jac, add_value_flag);
+  _gate_current_jacobian(x, jac, add_value_flag, GateFlow::EBM3);
 }
 

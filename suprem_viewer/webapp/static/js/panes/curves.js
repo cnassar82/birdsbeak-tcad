@@ -51,7 +51,7 @@ export class CurvesPane extends Pane {
       if (st.width === null) st.width = main.width_um || 1;
       if (st.criterion === null) st.criterion = main.measurement && main.measurement.criterion_A ? main.measurement.criterion_A : 1e-7;
       if (main.measurement && main.measurement.kind === "BVDSS") st.method = "BVDSS";
-      if (st.logY === null) st.logY = !!(main.y && (/^I\(/.test(main.y) || /cm-3|cm-2/i.test(main.y)) && main.measurement);   // unset: log for measured current or carrier density
+      if (st.logY === null) st.logY = main.measurement?.log_y ?? !!(main.y && (/^I\(/.test(main.y) || /cm-3|cm-2/i.test(main.y)) && main.measurement);   // unset: log for measured current or carrier density
       this.setTitle(`${main.label}${main.summary || ""}`, "I-V");
       this.loading(false);
       this.draw();
@@ -100,7 +100,7 @@ export class CurvesPane extends Pane {
         const yName = st.y === TEST_Y ? (s.y || g.y) : st.y;
         const xs = s.columns[st.x], ys = s.columns[yName];
         if (!xs || !ys) return;
-        const isI = /^(I|IE|IH)\(/i.test(yName);
+        const isI = /^(I|IE|IH)\(|^I\w* \[A\]$/i.test(yName);       // I(drain) [A], and Ioff [A] of a table over the temperatures
         let y = ys.map((v) => (v === null ? NaN : isI ? v * st.width : v));
         let x = xs.map((v) => (v === null ? NaN : st.absX ? Math.abs(v) : v));
         if (st.logY) y = y.map((v) => Math.abs(v));
@@ -115,8 +115,8 @@ export class CurvesPane extends Pane {
       series.push({ label: o.label, marker: true, colour,
         x: o.x.map((v) => (v === null ? NaN : st.absX ? Math.abs(v) : v)), y: o.y.map((v) => (v === null ? NaN : st.logY ? Math.abs(v) : v)) });
     });
-    const yl = st.y === TEST_Y ? "each curve's test column" : st.y;
-    this.chart.set({ series, ylog: st.logY, xlog: false, xlabel: st.absX ? `|${st.x}|` : st.x, ylabel: (st.logY ? `|${yl}|` : yl) + (st.width !== 1 ? `  (× ${st.width} µm)` : ""), keepView });
+    const yl = st.y === TEST_Y ? this.groups[0].measurement?.y_label || "each curve's test column" : st.y;
+    this.chart.set({ series, ylog: st.logY, xlog: /^f(requency)? \[Hz\]$/i.test(st.x || "") || !!(this.groups[0]?.measurement?.log_x && st.x === this.groups[0].measurement.x), xlabel: st.absX ? `|${st.x}|` : st.x, ylabel: (st.logY ? `|${yl}|` : yl) + (st.width !== 1 ? `  (× ${st.width} µm)` : ""), keepView });
     this.status(`${k} simulated curve(s), ${this.overlays.length} reference series${st.width !== 1 ? `; currents × ${st.width} µm` : ""}`);
   }
 

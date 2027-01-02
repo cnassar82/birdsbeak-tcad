@@ -60,6 +60,7 @@
 using PhysicalUnit::s;
 using PhysicalUnit::eV;
 using PhysicalUnit::cm;
+using PhysicalUnit::e;
 using PhysicalUnit::um;
 using PhysicalUnit::V;
 using PhysicalUnit::A;
@@ -666,6 +667,11 @@ void VTKIO::solution_to_vtk(const MeshBase& mesh, vtkUnstructuredGrid* grid)
     std::vector< std::vector<float> > dEcStrain(nr), dEvStrain(nr);
 
     std::vector< std::vector<float> > trap_a(nr),trap_b(nr),interface_charge(nr);
+    std::vector< std::vector<float> > trapped(nr), trapped_interface(nr);      // net charge in the traps of MODEL Trap=true
+
+    bool traps = false;
+    for( unsigned int r=0; r<system.n_regions(); r++)
+      if( system.region(r)->type() == SemiconductorRegion && system.region(r)->get_advanced_model()->Trap ) traps = true;
 
     std::vector< std::vector<std::complex<float> > > psi_ac(nr), n_ac(nr), p_ac(nr), T_ac(nr), Tn_ac(nr), Tp_ac(nr); //complex value
     std::vector< std::vector<std::complex<float> > > OptE_complex(nr), OptH_complex(nr);
@@ -776,6 +782,20 @@ void VTKIO::solution_to_vtk(const MeshBase& mesh, vtkUnstructuredGrid* grid)
             interface_charge[r].push_back(static_cast<float>(node_data->interface_charge()/std::pow(cm, -2)));
           }
 
+          if(traps)
+          {
+            double bulk = 0.0, interface = 0.0;
+            if( region->type() == SemiconductorRegion && region->get_advanced_model()->Trap )
+            {
+              Material::MaterialSemiconductor * mt = dynamic_cast<const SemiconductorSimulationRegion *>(region)->material();
+              mt->mapping(fvm_node->root_node(), node_data, SolverSpecify::clock);
+              bulk      = mt->trap->Charge(true)/e*std::pow(cm, 3);
+              interface = mt->trap->Charge(false)/e*std::pow(cm, 2);
+            }
+            trapped[r].push_back(static_cast<float>(bulk));
+            trapped_interface[r].push_back(static_cast<float>(interface));
+          }
+
           /*
           if( region->type() == SemiconductorRegion )
           {
@@ -877,6 +897,12 @@ void VTKIO::solution_to_vtk(const MeshBase& mesh, vtkUnstructuredGrid* grid)
       write_node_scaler_solution(region_node_ids, trap_a,   "trap_A_density[cm-3]", grid);
       write_node_scaler_solution(region_node_ids, trap_b,   "trap_B_density[cm-3]", grid);
       write_node_scaler_solution(region_node_ids, interface_charge,   "interface_charge[cm-2]", grid);
+    }
+
+    if(traps)
+    {
+      write_node_scaler_solution(region_node_ids, trapped,            "trapped_charge[cm-3]", grid);
+      write_node_scaler_solution(region_node_ids, trapped_interface,  "interface_trapped_charge[cm-2]", grid);
     }
 
     //write_node_scaler_solution(region_node_ids, Taun,   "Taun", grid);

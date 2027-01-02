@@ -1778,7 +1778,7 @@ Adaptively refine or coarsen the mesh using solution gradients or geometry-core 
 | `hgrad` `NEW` | `float` | `1.3` | max size ratio of neighbouring elements |
 | `hmin` `NEW` | `float` | `0.0` | smallest size the dopant refinement may reach (um, 0: the local finest) |
 | `device` `NEW` | `boolean` | — | device mesh: keep the geometry, add a structured silicon layer under thin gate dielectrics |
-| `surf.first` `NEW` | `float` | `0.001` | device: depth of the first silicon row under the gate dielectric (um) |
+| `surf.first` `NEW` | `float` | `0.0` | device: depth of the first silicon row under the gate dielectric (um, 0: from the channel doping, at most 1 nm) |
 | `surf.depth` `NEW` | `float` | `0.025` | device: depth of the structured silicon layer (um) |
 | `dpsi` `NEW` | `float` | `0.0` | device: refine junctions to this equilibrium-potential step per element (V, 0: off) |
 

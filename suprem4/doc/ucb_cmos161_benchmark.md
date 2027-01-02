@@ -354,7 +354,8 @@ there, for measured, MEDICI and this work alike.
   nodes without conserving the dose; a 12 nm-deep profile on ~40 nm elements loses most of it.
   Here it only affects the LDD dose into the poly (small next to the 3e15 S/D dose).
 - **Genius AC solver** fails ("Not for unassembled matrix") on every AC sweep; its `cv` hook
-  crashes.  The quasi-static C-V avoids both.
+  crashes.  The quasi-static C-V avoids both.  (Fixed after v0.6.0: `test cv freq=1e6`; a gate of
+  100 um with source and drain is compared with the measurement in `genius_ac_20261231.md`.)
 
 ## Next steps
 

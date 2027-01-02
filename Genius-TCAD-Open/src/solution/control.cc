@@ -54,6 +54,7 @@
 #include "field_source.h"
 #include "enum_solution.h"
 #include "spice_ckt.h"
+#include "aging.h"
 
 
 #ifdef TCAD_SOLVERS
@@ -269,6 +270,11 @@ int SolverControl::mainloop()
 
     if(c.key() == "ATTACH")
       this->set_electrode_source ( c );
+
+    if(c.key() == "AGING")
+    {
+      if( this->do_aging ( c ) != 0 ) return 1;
+    }
 
     if(c.key() == "EXTEND")
       this->extend_to_3d( c );
@@ -566,6 +572,7 @@ int SolverControl::set_model ( const Parser::Card & c )
   // band to band tunneling
   model.BandBandTunneling = false;
   model.BandBandHurkx = false;
+  model.BandBandNonlocal = false;
   if(c.is_parameter_exist("bandbandtunneling") || c.is_parameter_exist("bbt"))
   {
     if(c.is_enum_value("bandbandtunneling", "local") || c.is_enum_value("bbt", "local"))
@@ -577,10 +584,15 @@ int SolverControl::set_model ( const Parser::Card & c )
       model.BandBandTunneling = true;
       model.BandBandHurkx = true;
     }
+    if(c.is_enum_value("bandbandtunneling", "nonlocal") || c.is_enum_value("bbt", "nonlocal"))
+    {
+      model.BandBandNonlocal = true;
+    }
   }
 
   // trap-assisted tunneling: the field shortens the SRH lifetimes
   model.TrapAssistedTunneling = c.is_parameter_exist("tat") && c.is_enum_value("tat", "hurkx");
+  model.TrapAssistedNonlocal  = c.is_parameter_exist("tat") && c.is_enum_value("tat", "nonlocal");
 
   // fermi statistics and incomplete ionization
   model.Fermi                 = c.get_bool("fermi", false);
@@ -1310,6 +1322,53 @@ int SolverControl::do_solve( const Parser::Card & c )
 
 
 
+int  SolverControl::do_aging  ( const Parser::Card & c )
+{
+  const std::string prefix = c.get_string("out.prefix", "");
+  const std::string file = prefix.empty() ? "" : prefix + ".dat";
+  if( c.is_enum_value("type", "stress") )
+  {
+    const HotCarriers hot = {c.get_real("hc.energy", 3.7), c.get_real("hc.lambdan", 4.9e-7), c.get_real("hc.lambdap", 2.965e-7), c.get_real("hc.reach", 9e-7), c.get_real("hc.relax", 6.5e-6)};
+    const double positive[] = {hot.energy, hot.lambda_n, hot.lambda_p, hot.reach};
+    bool good = hot.relax >= 0 && std::isfinite(hot.relax);
+    for(int i=0; i<4; ++i) good = good && positive[i] > 0 && std::isfinite(positive[i]);
+    if( !good )
+    {
+      MESSAGE<<"ERROR at " <<c.get_fileline()<< " AGING: HC.Energy, HC.LambdaN, HC.LambdaP and HC.Reach must be positive, HC.Relax 0 or more." << std::endl; RECORD();
+      return 1;
+    }
+    return aging_stress(system(), hot, file) ? 0 : 1;
+  }
+
+  AgingLaw law;
+  law.Nf         = c.get_real("nf", 0.0);
+  law.Nf_power   = c.get_real("nf.power", 1.5);
+  law.Nit        = c.get_real("nit", 0.0);
+  law.Nit_power  = c.get_real("nit.power", 1.5);
+  law.Nit_tox    = c.get_real("nit.tox", 0.0);
+  law.hot        = c.get_real("hc.rate", 0.0);
+  law.hot_power  = c.get_real("hc.power", 0.22);
+  law.hot_max    = c.get_real("hc.max", 1e13);
+  law.hot_peak   = c.get_real("hc.peak", 0.0);
+  law.positive_bias = c.is_enum_value("field", "positive");
+  const double given[] = {law.Nf, law.Nit, law.hot, law.hot_max, law.hot_peak, law.Nf_power, law.Nit_power, law.Nit_tox, law.hot_power};
+  bool good = law.hot_power > 0;
+  for(int i=0; i<9; ++i) good = good && given[i] >= 0 && std::isfinite(given[i]);
+  if( !good )
+  {
+    MESSAGE<<"ERROR at " <<c.get_fileline()<< " AGING: the densities, powers and Nit.Tox must be numbers of 0 or more, HC.Power above 0." << std::endl; RECORD();
+    return 1;
+  }
+  if( law.hot > 0 && law.hot_peak > 0 )
+  {
+    MESSAGE<<"ERROR at " <<c.get_fileline()<< " AGING: give HC.Rate or HC.Peak, not both." << std::endl; RECORD();
+    return 1;
+  }
+  return aging_damage(system(), law, file) ? 0 : 1;
+}
+
+
+//------------------------------------------------------------------------------
 int  SolverControl::set_electrode_source  ( const Parser::Card & c )
 {
 

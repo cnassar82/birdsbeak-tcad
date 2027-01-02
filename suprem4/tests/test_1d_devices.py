@@ -111,7 +111,8 @@ def test_1d_moscap_poly_and_bare_oxide(tmp: Path):
         "physics mobility=IALM qf=1e10\n"
         "CONTACT Type=GateContact ID=gate WorkFunction=4.17 Label=top\n"
         "CONTACT Type=OhmicContact ID=body Label=backside\n"
-        "test cv gate=gate body=body vg.start=-2 vg.stop=2 vg.step=0.25\n",
+        "test cv gate=gate body=body vg.start=-2 vg.stop=2 vg.step=0.25\n"
+        "test cv gate=gate body=body prefix=hf vg.start=-2 vg.stop=2 vg.step=0.5 freq=1e6\n",
         encoding="utf-8",
     )
     runner = fab_run.FabRunner()
@@ -121,10 +122,15 @@ def test_1d_moscap_poly_and_bare_oxide(tmp: Path):
         wait_run(run)
         enode = next(n for n in tree["nodes"] if n.get("kind") == "electrical")
         info = fab_run.node_info(deck, enode["key"], run)
-        assert info["status"] == "ok" and len(info["tests"]) == 1
-        t = info["tests"][0]
-        assert t["status"] == "Completed"
+        assert info["status"] == "ok" and len(info["tests"]) == 2
+        t, hf = sorted(info["tests"], key=lambda test: test["prefix"])
+        assert t["status"] == hf["status"] == "Completed"
         res = t["result"]
+        # the same capacitor with an AC solve at each bias: no inversion charge at 1 MHz without a source
+        hf_cols, hf_data = curves.read_table(Path(hf["report_path"]).parent / "hf_cv.csv")
+        low, high = (electrical.table_column(hf_cols, hf_data, name) for name in ("C [fF/um2]", "C at 1 MHz [fF/um2]"))
+        assert abs(high[0] / low[0] - 1) < 0.03 and high[-1] < 0.5 * low[-1], f"1 MHz C-V: {high}, quasi-static {low}"
+        assert len(hf["bias_vtus"]) == 9 and hf["result"]["frequency_Hz"] == 1e6, hf["result"]
         assert res["C_max_fF_um2"] > res["C_min_fF_um2"] > 0, f"Bad C-V: {res}"
         assert "carriers_report_path" in t and Path(t["carriers_report_path"]).is_file()
         assert "bias_vtus" in t and len(t["bias_vtus"]) >= 10

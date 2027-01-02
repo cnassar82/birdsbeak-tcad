@@ -28,6 +28,9 @@
 
 // van Dort QM state, owned by one solver instance (2026-12-02, audit G1)
 struct DDMVanDortState;
+class NonlocalTunneling;
+class PMIS_Trap;
+class SimulationRegion;
 
 /**
  * the common method for device drift-diffusion method solver
@@ -74,6 +77,15 @@ public:
    * IV curve automatically trace
    */
   virtual int solve_iv_trace();
+
+  /**
+   * the traps of a region, NULL if it has none
+   */
+  static PMIS_Trap * region_traps(SimulationRegion * region);
+
+  void set_trap_time();
+  PetscReal trap_LTE_norm();
+  bool traps_need_lower_order();
 
   /**
    * do nonlinear solve with pseudo time step
@@ -220,7 +232,23 @@ public:
   void vandort_history_push();
   void vandort_predict(PetscScalar w1, PetscScalar w2, PetscScalar w3, int order);
 
+  /// after the last point of a DC sweep: its shifts again, instead of the projection to a point that is not solved
+  void vandort_last_point();
+
 protected:
+
+  /**
+   * transient: add the displacement current that ohmic and Schottky contacts take up through the insulators beside their
+   * metal, to the contacts' currents and equations (f), or to the Jacobian matrix when it is given
+   */
+  void insulator_displacement(const PetscScalar * lxx, Vec f, SparseMatrix<PetscScalar> * jac=NULL);
+
+  /// MODEL BBT=nonlocal, TAT=nonlocal: made in create_solver, 0 without them
+  NonlocalTunneling * _nonlocal_tunneling;
+
+  /// boundaries with Thermal.Res= take all the heat of the device; the others become adiabatic
+  void set_thermal_resistance();
+
 
   /**
    * van Dort QM band-gap widening state of this solver: built at the first snes_solve, released (band
@@ -423,6 +451,11 @@ protected:
    * nonlinear iteration
    */
   PetscInt nonlinear_iteration;
+
+  /**
+   * consecutive nonlinear iterations that no longer move the solution (convergence at the rounding floor)
+   */
+  unsigned int idle_iterations;
 
 };
 

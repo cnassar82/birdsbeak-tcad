@@ -1,34 +1,55 @@
 """Generate Genius electrical measurements and collect their result artifacts."""
 
-from math import copysign, isfinite, log10
+from math import copysign, isfinite, log10, pi
 import json
 from pathlib import Path
 import re
 
 from curves import read_table
+import reliability
+import thermal
+import time_tests
 
 MEASUREMENTS = ("ID–VDS family", "ID–VGS transfer", "BVDSS", "C–V (quasi-static)", "Gummel (IC, IB–VBE)",
-                "IC–VCE family", "Diode I–V")
+                "IC–VCE family", "Diode I–V", "AC / RF (Y, S, fT, fmax)", *time_tests.KINDS, *reliability.KINDS)
 CV = MEASUREMENTS[3]
 GUMMEL, FAMILY = MEASUREMENTS[4], MEASUREMENTS[5]
 DIODE = MEASUREMENTS[6]
+AC = MEASUREMENTS[7]
 BIPOLAR = (GUMMEL, FAMILY)
 VT_300K = 0.025852   # kT/q at 300 K (V)
+
+
+def thermal_voltage(measurement):
+    """kT/q at the temperature of the test (V)."""
+    return VT_300K * measurement.get("temperature_K", 300.0) / 300.0
+
+
 MARKER = "# workbench-measurement "
 IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_.:-]*")
 PREFIX = re.compile(r"[A-Za-z_][A-Za-z0-9_-]{0,63}")
+AC_METHOD = "METHOD Type=DDMAC LS=MUMPS"
+DC_METHOD = "METHOD Type=DC"     # after an AC solve: keep_models puts the deck's own METHOD card here
+AC_SIGNAL = 1e-3                 # V; the equations are linear, so it only sets the scale of the output
 
 
-def number_list(text, label, limit):
-    """Bias levels typed as numbers separated by commas or spaces ([] when empty)."""
+def numbers(text, label):
+    """Numbers separated by commas or spaces ([] when empty)."""
     text = (text or "").strip()
     if not text:
         return []
     try:
-        levels = list(dict.fromkeys(float(token) for token in re.split(r"[ ,\t]+", text)))
+        return [float(token) for token in re.split(r"[ ,\t]+", text)]
     except ValueError:
         raise ValueError(f"Enter the {label} as numbers separated by commas or spaces.") from None
-    if not 1 <= len(levels) <= limit or not all(map(isfinite, levels)):
+
+
+def number_list(text, label, limit):
+    """Bias levels typed as numbers separated by commas or spaces, each once ([] when empty)."""
+    levels = list(dict.fromkeys(numbers(text, label)))
+    if not levels:
+        return []
+    if not len(levels) <= limit or not all(map(isfinite, levels)):
         raise ValueError(f"Enter between 1 and {limit} finite {label}.")
     return levels
 
@@ -46,8 +67,12 @@ def classical_start(deck: str) -> str:
     if not first or not re.search(r"\bType=EQUILIBRIUM\b", first[0], flags=re.I):
         return deck
     methods = re.findall(r"^METHOD\b.*$", deck[:first.start()], flags=re.M | re.I)
-    if not methods or not re.search(r"\bType=DDML1\b", methods[-1], flags=re.I):
+    solver = re.search(r"\bType=(DDML1|DDML2|EBML3)\b", methods[-1], flags=re.I) if methods else None
+    if not solver:
         return deck
+    if solver[1].upper() != "DDML1":      # the temperature equations start from the isothermal solution
+        isothermal = re.sub(r"\bType=\w+", "Type=DDML1", methods[-1], count=1, flags=re.I)
+        return classical_start(f"{deck[:first.start()]}{isothermal}\nSOLVE Type=EQUILIBRIUM\n{methods[-1]}\n{deck[first.start():]}")
     solver = " ".join(re.findall(r"\b(?:LS|PC)=\S+", methods[-1], flags=re.I))
     return (deck[:first.start()] + f"METHOD Type=Poisson NS=Basic {solver}".rstrip() + " MaxIteration=100\n"
             + f"SOLVE Type=EQUILIBRIUM\n{methods[-1]}\n" + deck[first.start():])
@@ -84,7 +109,15 @@ def quantum_start(deck: str) -> str:
 
 def keep_models(head: str, test: str) -> str:
     """A MODEL card resets the settings it does not name, so the test's own MODEL cards (impact
-    ionization) repeat the header's for their region."""
+    ionization) repeat the header's for their region. DC_METHOD becomes the header's METHOD card, and
+    time_tests.TRANSIENT_METHOD that card without damping: a time step starts close to its solution, and the
+    damped Newton steps take 1.6 times as long."""
+    if DC_METHOD in test or time_tests.TRANSIENT_METHOD in test:
+        methods = re.findall(r"^METHOD\b.*$", head, flags=re.M | re.I)
+        if not methods:
+            raise ValueError("The deck has no METHOD card for the test to return to.")
+        test = test.replace(DC_METHOD, methods[-1])
+        test = test.replace(time_tests.TRANSIENT_METHOD, re.sub(r"\s+Damping=\S+", "", methods[-1], flags=re.I) + " Damping=No")
     base = {}
     for card in re.findall(r"^MODEL\s+(.*)$", head, flags=re.M | re.I):
         words = dict(word.split("=", 1) for word in card.split() if "=" in word)
@@ -134,6 +167,12 @@ def measurement_cards(kind, values):
         return bipolar_cards(kind, values, number, magnitude, fmt)
     if kind == DIODE:
         return diode_cards(values, number, magnitude, fmt)
+    if kind == AC:
+        return ac_cards(values, number, magnitude, fmt)
+    if kind in time_tests.KINDS:
+        return time_tests.CARDS[kind](values, number, magnitude, fmt)
+    if kind in reliability.KINDS:
+        return reliability.CARDS[kind](values, number, magnitude, fmt)
     drain, gate, source = (values[name] for name in ("drain", "gate", "source"))
     if any(not IDENTIFIER.fullmatch(name) for name in (drain, gate, source)):
         raise ValueError("Enter the existing Genius drain, gate, and source electrode labels.")
@@ -361,7 +400,7 @@ def gummel_result(directory, measurement):
         if len(points) >= 3:
             slope, intercept = _fit_line(*zip(*points))
             if slope > 0:
-                result[name] = 1 / (VT_300K * slope)
+                result[name] = 1 / (thermal_voltage(measurement) * slope)
                 result["IS_A" if name == "NF" else "ISE_A"] = math.exp(intercept)
                 result[f"{name}_fit_A"] = [low, high]   # the current range of the fit
     if "beta_max" not in result:
@@ -516,7 +555,7 @@ def diode_result(directory, measurement):
                 try:
                     slope, intercept = _fit_line(*zip(*fit_pts))
                     if slope > 0:
-                        result["n_ideality"] = 1.0 / (VT_300K * slope)
+                        result["n_ideality"] = 1.0 / (thermal_voltage(measurement) * slope)
                         result["IS_A"] = math.exp(intercept)
                 except ValueError:
                     pass
@@ -559,13 +598,13 @@ def diode_result(directory, measurement):
 
 
 def cv_cards(values, number, magnitude, fmt):
-    """Quasi-static gate C-V and carrier concentration vs VG: DC gate sweep(s) with every bias point
-    written as VTK.
+    """Gate C-V and carrier concentration vs VG: DC gate sweep(s) with every bias point written as VTK.
 
-    Genius's AC solver fails in this build, so C = dQ/dVg comes from the gate charge, which
-    collect_measurements takes from Gauss's law in the gate oxide (genius_vtu.gate_charge), while
-    surface and sheet electron/hole densities vs VG come from genius_vtu.carrier_summary. The
-    inversion layer follows the gate, so this is the low-frequency curve.
+    C = dQ/dVg comes from the gate charge, which collect_measurements takes from Gauss's law in the gate
+    oxide (genius_vtu.gate_charge), while surface and sheet electron/hole densities vs VG come from
+    genius_vtu.carrier_summary. The inversion layer follows the gate, so this is the low-frequency curve.
+    A frequency (freq=) adds an AC solve at every bias and the curve at that frequency, from the AC field
+    in the same oxide window: without source and drain the inversion layer no longer follows.
     """
     gate, body = values["gate"], values["body"]
     if any(not IDENTIFIER.fullmatch(name) for name in (gate, body)) or gate.casefold() == body.casefold():
@@ -584,6 +623,11 @@ def cv_cards(values, number, magnitude, fmt):
     if (values.get("x_center") or "").strip():
         meta["x_center_um"] = number("x_center")
     meta["half_width_um"] = magnitude("half_width") if (values.get("half_width") or "").strip() else 0.2
+    if (values.get("frequency") or "").strip():
+        frequency = magnitude("frequency")
+        if not 1 <= frequency <= 1e12:      # an inversion layer fed by generation alone needs more digits below 1 Hz
+            raise ValueError("Enter a C-V frequency between 1 and 1e12 Hz.")
+        return "\n".join(_cv_at_frequency(meta, prefix, gate, low, high, step, frequency, fmt))
     cards = ["SOLVE Type=Equilibrium", "HOOK Load=vtk",
              f"SOLVE Type=DCSWEEP VScan={gate} VStart=0 VStep={fmt(step)} VStop={fmt(high)} "
              f"out.prefix={prefix}_acc_pos",
@@ -593,6 +637,165 @@ def cv_cards(values, number, magnitude, fmt):
              f"SOLVE Type=DCSWEEP VScan={gate} VStart=0 VStep={fmt(-step)} VStop={fmt(low)} "
              f"out.prefix={prefix}_neg"]
     return "\n".join([MARKER + json.dumps(meta, separators=(",", ":")), *cards])
+
+
+def _cv_at_frequency(meta, prefix, gate, low, high, step, frequency, fmt):
+    """The C-V legs bias by bias, each with an AC solve; <prefix>_ac<k>.vtu holds the DC and the AC solution."""
+    name = frequency_name(frequency)
+    del meta["legs"]
+    meta.update(frequency_Hz=frequency, curves=[
+        {"name": f"C-V ({name})", "file": prefix + "_cv.csv", "y": f"C at {name} [fF/um2]"},
+        {"name": "C-V (quasi-static)", "file": prefix + "_cv.csv", "y": "C [fF/um2]"}])
+    append, points = "", []
+
+    def dc(start, stop, ramp, output):
+        nonlocal append
+        cards.append(f"SOLVE Type=DCSWEEP VScan={gate} VStart={fmt(start)} VStep={fmt(copysign(ramp, stop - start))} "
+                     f"VStop={fmt(stop)} out.prefix={output}")
+
+    cards = ["SOLVE Type=Equilibrium"]
+    for end in (high, low):
+        count = max(1, round(abs(end) / step))
+        previous = 0.0
+        for v in ([0.0] if end == high else []) + [end * k / count for k in range(1, count + 1)]:
+            if v != previous:      # from the previous bias, so that a failed step can be halved
+                dc(previous, v, abs(v - previous), prefix + "_dc")
+            cards += [AC_METHOD, f"SOLVE Type=ACSWEEP ACScan={gate} VAC={AC_SIGNAL:g} F.Start={fmt(frequency)} F.Multiple=10 "
+                      f"F.Stop={fmt(frequency)} out.prefix={prefix}_ac{append}",
+                      f"EXPORT VTKFile={prefix}_ac{len(points)}.vtu", DC_METHOD]
+            append = " out.append=true"
+            points.append(v)
+            previous = v
+        if end == high:
+            dc(high, 0.0, max(step, high / 8), prefix + "_return")
+    meta["biases"] = [float(fmt(v)) for v in points]
+    return [MARKER + json.dumps(meta, separators=(",", ":")), *cards]
+
+
+def frequency_name(frequency):
+    """1e6 -> '1 MHz'"""
+    for unit, size in (("GHz", 1e9), ("MHz", 1e6), ("kHz", 1e3)):
+        if frequency >= size:
+            return f"{frequency / size:g} {unit}"
+    return f"{frequency:g} Hz"
+
+
+def ac_cards(values, number, magnitude, fmt):
+    """Small-signal two-port of a transistor at one bias: the gate is port 1, the drain port 2, source and body are
+    AC ground. The gate, the drain and the source are driven in turn, so every column of Y is a solution of its own."""
+    drain, gate, source = (values[name] for name in ("drain", "gate", "source"))
+    if any(not IDENTIFIER.fullmatch(name) for name in (drain, gate, source)):
+        raise ValueError("Enter the existing Genius drain, gate, and source electrode labels.")
+    if len({name.casefold() for name in (drain, gate, source)}) != 3:
+        raise ValueError("The drain, gate, and source labels must be distinct.")
+    prefix = values["prefix"]
+    if not PREFIX.fullmatch(prefix):
+        raise ValueError("Use a filename prefix starting with a letter or underscore.")
+    vgs, vds, ramp = number("gate_bias"), number("drain_bias"), magnitude("ramp_step")
+    start, stop, density = magnitude("f_start"), magnitude("f_stop"), number("per_decade")
+    if not 1 <= start < stop <= 1e14:
+        raise ValueError("The frequencies run from f.start (1 Hz or more) to a higher f.stop (1e14 Hz or less).")
+    if not 1 <= density <= 50 or density != int(density):
+        raise ValueError("Use between 1 and 50 frequencies per decade.")
+    z0, width = magnitude("z0"), magnitude("width")
+    meta = {"kind": AC, "prefix": prefix, "drain": drain, "gate": gate, "source": source, "Vgs_V": vgs, "Vds_V": vds,
+            "z0_ohm": z0, "width": width, "x": "f [Hz]", "y": "|h21| [dB]",
+            "curves": [{"name": "Current gain |h21|", "file": prefix + "_ac.csv", "y": "|h21| [dB]"},
+                       {"name": "Unilateral power gain U", "file": prefix + "_ac.csv", "y": "U [dB]"}]}
+    cards = [MARKER + json.dumps(meta, separators=(",", ":")), "SOLVE Type=Equilibrium"]
+    for contact, bias in ((gate, vgs), (drain, vds)):
+        if bias:
+            cards.append(f"SOLVE Type=DCSWEEP VScan={contact} VStart=0 VStep={fmt(copysign(min(ramp, abs(bias)), bias))} "
+                         f"VStop={fmt(bias)} out.prefix={prefix}_{contact}_ramp")
+    cards.append(AC_METHOD)
+    cards += [f"SOLVE Type=ACSWEEP ACScan={contact} VAC={AC_SIGNAL:g} F.Start={fmt(start)} F.Multiple={10 ** (1 / density):.15g} "
+              f"F.Stop={fmt(stop)} out.prefix={prefix}_{port}" for port, contact in
+              (("port1", gate), ("port2", drain), ("port3", source))]
+    cards.append(DC_METHOD)
+    return "\n".join(cards)
+
+
+def _last_crossing(frequency, gain):
+    """Highest frequency at which a gain falls through 1, on straight lines in log-log; None if it does not."""
+    for k in range(len(frequency) - 2, -1, -1):
+        a, b = gain[k], gain[k + 1]
+        if isfinite(a) and isfinite(b) and a >= 1 > b > 0:
+            share = log10(a) / (log10(a) - log10(b))
+            return frequency[k] * (frequency[k + 1] / frequency[k]) ** share
+    return None
+
+
+def ac_result(directory, measurement):
+    """Y, S, capacitances and gains from the three AC sweeps of ac_cards.
+
+    Writes <prefix>_ac.csv and <prefix>.s2p (Touchstone, `width` devices of the simulated size in parallel). Y is that of the
+    simulated device: per um of width in 2D.
+    """
+    import numpy as np
+    prefix, ports = measurement["prefix"], [measurement[name] for name in ("gate", "drain", "source")]
+    columns = {}
+    for k, port in enumerate(ports):
+        path = directory / f"{prefix}_port{k + 1}.dat"
+        if not path.is_file():
+            return {"status": "no_curve"}
+        names, data = read_table(path)
+        columns[k] = names, np.array(data, dtype=float).T
+
+    def current(k, contact):       # admittance dI(contact)/dV(driven contact), over all boundaries of the contact:
+        names, data = columns[k]   # a metal gate has one with every insulator it touches
+        found = {part: [i for i, name in enumerate(names) if re.fullmatch(
+            rf"{part}\([^,()]+,{re.escape(contact)}(?:\[[^\]]*\])?\) \[[SF]\]", name, re.I)] for part in "GC"}
+        if not all(found.values()):
+            raise ValueError(f"{prefix}_port{k + 1}.dat has no AC current of {contact}.")
+        return data[:, found["G"]].sum(axis=1) + 2j * pi * data[:, 0] * data[:, found["C"]].sum(axis=1)
+
+    count = min(len(data) for _, data in columns.values())
+    if count < 2:
+        return {"status": "no_curve", "points": count}
+    f = columns[0][1][:count, 0]
+    w = 2 * pi * f
+    y = np.array([[current(k, contact)[:count] for k in range(3)] for contact in ports])    # y[contact, driven]
+    everyone = dict.fromkeys(m[1] for name in columns[0][0]
+                             if (m := re.fullmatch(r"G\([^,()]+,([^\[\]()]+)(?:\[[^\]]*\])?\) \[S\]", name)))
+    total = np.abs([sum(current(k, contact)[:count] for contact in everyone) for k in range(3)])
+    largest = np.array([np.max([np.abs(current(k, contact)[:count]) for contact in everyone], axis=0) for k in range(3)])
+    y11, y12, y21, y22 = y[0, 0], y[0, 1], y[1, 0], y[1, 1]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        h21 = np.abs(y21 / y11)
+        u = np.abs(y21 - y12) ** 2 / (4 * (y11.real * y22.real - y12.real * y21.real))    # Mason 1954
+        u = np.where(u > 0, u, np.nan)
+        db = lambda gain, factor: factor * np.log10(gain)  # noqa: E731
+        z0, width = measurement["z0_ohm"], measurement["width"]
+        port = z0 * width * np.array([[y11, y12], [y21, y22]]).transpose(2, 0, 1)
+        s = np.linalg.solve((np.eye(2) + port).transpose(0, 2, 1), (np.eye(2) - port).transpose(0, 2, 1)).transpose(0, 2, 1)
+        table = {"f [Hz]": f, "|h21| [dB]": db(h21, 20), "U [dB]": db(u, 10), "gm [S]": y21.real, "gds [S]": y22.real,
+                 "Cgg [F]": y11.imag / w, "Cgs [F]": -y[0, 2].imag / w, "Cgd [F]": -y12.imag / w, "Cdg [F]": -y21.imag / w}
+    for name, value in (("Y11", y11), ("Y12", y12), ("Y21", y21), ("Y22", y22)):
+        table |= {f"Re {name} [S]": value.real, f"Im {name} [S]": value.imag}
+    for name, value in (("S11", s[:, 0, 0]), ("S12", s[:, 0, 1]), ("S21", s[:, 1, 0]), ("S22", s[:, 1, 1])):
+        table |= {f"|{name}| [dB]": db(np.abs(value), 20), f"arg {name} [deg]": np.degrees(np.angle(value))}
+    text = lambda value: f"{value:.8g}" if isfinite(value) else ""  # noqa: E731
+    (directory / f"{prefix}_ac.csv").write_text(
+        ",".join(table) + "\n" + "".join(",".join(map(text, row)) + "\n" for row in zip(*table.values())), encoding="utf-8")
+    (directory / f"{prefix}.s2p").write_text(
+        f"! {measurement['gate']} = port 1, {measurement['drain']} = port 2, VGS = {measurement['Vgs_V']:g} V, "
+        f"VDS = {measurement['Vds_V']:g} V, {width:g} x the simulated device\n# Hz S RI R {z0:g}\n"
+        + "".join(f"{hz:.8g} " + " ".join(f"{v.real:.8g} {v.imag:.8g}" for v in (m[0, 0], m[1, 0], m[0, 1], m[1, 1])) + "\n"
+                  for hz, m in zip(f, s)), encoding="utf-8")
+    out = {"status": "curve_ready", "points": count, "gm_S": float(abs(y21[0].real)), "gds_S": float(y22[0].real),
+           "Cgg_F": float(table["Cgg [F]"][0]), "Cgs_F": float(table["Cgs [F]"][0]), "Cgd_F": float(table["Cgd [F]"][0]),
+           "current_sum_error": float((total / largest).max())}
+    out["fT_gm_Hz"] = out["gm_S"] / (2 * pi * out["Cgg_F"]) if out["Cgg_F"] > 0 else None
+    notes = []
+    for key, gain, name in (("fT_Hz", h21, "|h21|"), ("fmax_Hz", u, "U")):
+        crossing = _last_crossing([float(v) for v in f], [float(v) for v in gain])
+        if crossing:
+            out[key] = crossing
+        elif isfinite(gain[-1]) and gain[-1] >= 1:
+            notes.append(f"{name} is still above 1 at {frequency_name(f[-1])}: raise f.stop")
+    if notes:
+        out["note"] = "; ".join(notes)
+    return {key: value for key, value in out.items() if value is not None}
 
 
 def _log_crossing(xs, ys, target):
@@ -623,24 +826,29 @@ def cv_result(directory, measurement):
     vtu_by_v = {}
     x_center = measurement.get("x_center_um")
     half_width = measurement["half_width_um"]
-    for leg in measurement["legs"]:
+    signal = {}      # capacitance at the frequency, from the AC solution in the same files
+    series = [(v, f"{measurement['prefix']}_ac{k}.vtu") for k, v in enumerate(measurement.get("biases", []))]
+    for leg in measurement.get("legs", []):
         collection = directory / f"{leg}.pvd"
         if not collection.is_file():
             continue
-        for voltage, name in re.findall(r'timestep="([^"]+)"[^>]*file="([^"]+)"', collection.read_text()):
-            v = round(float(voltage), 6)
-            vtu_path = directory / name
-            if not vtu_path.is_file():
-                continue
-            vtu_by_v[v] = name
-            try:
-                charges[v] = genius_vtu.gate_charge(vtu_path, x_center, half_width)
-            except ValueError:
-                pass
-            try:
-                carriers[v] = genius_vtu.carrier_summary(vtu_path, x_center, half_width)
-            except ValueError:
-                pass
+        series += re.findall(r'timestep="([^"]+)"[^>]*file="([^"]+)"', collection.read_text())
+    for voltage, name in series:
+        v = round(float(voltage), 6)
+        vtu_path = directory / name
+        if not vtu_path.is_file():
+            continue
+        vtu_by_v[v] = name
+        try:
+            charges[v] = genius_vtu.gate_charge(vtu_path, x_center, half_width)
+            if "biases" in measurement:
+                signal[v] = genius_vtu.gate_charge(vtu_path, x_center, half_width, small_signal=True) / AC_SIGNAL * 1e7
+        except ValueError:
+            pass
+        try:
+            carriers[v] = genius_vtu.carrier_summary(vtu_path, x_center, half_width)
+        except ValueError:
+            pass
     vg = sorted(set(charges) | set(carriers))
     if len(vg) < 2:
         return {"status": "no_curve", "points": len(vg)}
@@ -657,8 +865,10 @@ def cv_result(directory, measurement):
         c = [c_map.get(v, float("nan")) for v in vg]
     has_carriers = len(carriers) >= 2
     table = directory / measurement["curves"][0]["file"]
-    table.write_text("Vgate [V],Q [C/cm2],C [fF/um2]\n"
-                     + "".join(f"{v:.6g},{charge:.6e},{cap:.6g}\n" for v, charge, cap in zip(vg, q, c)),
+    extra = "," + measurement["curves"][0]["y"] if signal else ""
+    table.write_text(f"Vgate [V],Q [C/cm2],C [fF/um2]{extra}\n"
+                     + "".join(f"{v:.6g},{charge:.6e},{cap:.6g}" + (f",{signal.get(v, float('nan')):.6g}" if signal else "") + "\n"
+                               for v, charge, cap in zip(vg, q, c)),
                      encoding="utf-8")
     measurement["bias_vtus"] = [{"vg": v, "file": vtu_by_v[v]} for v in vg if v in vtu_by_v]
     out = {"status": "curve_ready", "points": len(vg), "Vg_min_V": vg[0], "Vg_max_V": vg[-1]}
@@ -669,6 +879,8 @@ def cv_result(directory, measurement):
             vmin_c, cmin = min(fin_c, key=lambda item: item[1])
             out["C_min_fF_um2"] = cmin
             out["C_at_min_V"] = vmin_c
+    if signal:
+        out["C_min_ac_fF_um2"], out["frequency_Hz"] = min(signal.values()), measurement["frequency_Hz"]
     if has_carriers:
         c_vg = sorted(carriers)
         ns = [carriers[v]["n_surf"] for v in c_vg]
@@ -827,9 +1039,15 @@ def threshold(columns, data, measurement):
     bias = [vd - vs for vd, vs in zip(drain, source)]
     if not bias or abs(bias[0]) <= 1e-8 or any(not isfinite(v) or abs(v - bias[0]) > 1e-8 for v in bias):
         return {"status": "vds_not_fixed_and_nonzero", "criterion_A": measurement["criterion_A"]}
-    result = current_crossing((vg - vs for vg, vs in zip(gate, source)),
-                              table_column(columns, data, measurement["y"]), measurement["criterion_A"],
-                              low_drive_first=True)
+    volts, currents = [vg - vs for vg, vs in zip(gate, source)], list(table_column(columns, data, measurement["y"]))
+    # The off state comes first. Its voltage can be the larger one (a PMOS from 1.5 to -1 V), and a curve may have been
+    # swept back: where the test says which way its sweep goes and the current grows that way, that decides.
+    known = [(measurement.get("direction", 0) * v, abs(i)) for v, i in zip(volts, currents) if isfinite(v) and isfinite(i)]
+    sure = len(known) > 1 and min(known)[1] < max(known)[1] and min(known)[0] < max(known)[0]
+    if sure and known[0][0] > known[-1][0]:
+        volts.reverse()
+        currents.reverse()
+    result = current_crossing(volts, currents, measurement["criterion_A"], low_drive_first=not sure)
     result["Vds_V"] = bias[0]
     if "voltage_V" in result:
         result["VT_V"] = result.pop("voltage_V")
@@ -992,8 +1210,37 @@ def curve_names(directory):
         return {}
 
 
+def specification(test):
+    """What a test measures: its MARKER line, {} without one."""
+    line = test.partition("\n")[0]
+    return json.loads(line[len(MARKER):]) if line.startswith(MARKER) else {}
+
+
+def tagged(test, **extra):
+    """A test's cards with more entries in its specification."""
+    meta = specification(test)
+    if not meta:
+        return test
+    return MARKER + json.dumps({**meta, **extra}, separators=(",", ":")) + "\n" + test.partition("\n")[2]
+
+
+def peak_temperature(directory, curves):
+    """The highest lattice temperature in the tables of a test (K); None for an isothermal solver."""
+    peak = None
+    for name in dict.fromkeys(curve["file"] for curve in curves):
+        try:
+            found = table_column(*read_table(directory / name), "Tmax [K]")
+        except (OSError, ValueError, KeyError):
+            continue
+        found = [value for value in found if isfinite(value)]
+        if found:
+            peak = max([peak or 0.0, *found])
+    return peak
+
+
 def collect_measurements(directory, deck, simulation_status):
     warnings = []
+    ambient = thermal.ambient_of(deck.read_text(encoding="utf-8", errors="replace"))
     with deck.open(encoding="utf-8", errors="replace") as stream:
         for line in stream:
             if not line.startswith(MARKER):
@@ -1003,9 +1250,11 @@ def collect_measurements(directory, deck, simulation_status):
                 prefix = measurement["prefix"]
                 if not PREFIX.fullmatch(prefix) or measurement["kind"] not in MEASUREMENTS:
                     raise ValueError("Invalid measurement specification.")
-                if measurement["kind"] == CV:   # its table is computed from the VTK series first
+                if ambient != thermal.AMBIENT:
+                    measurement["temperature_K"] = ambient
+                if measurement["kind"] in (CV, AC):   # the table is computed from the output files first
                     try:
-                        measurement["result"] = cv_result(directory, measurement)
+                        measurement["result"] = (cv_result if measurement["kind"] == CV else ac_result)(directory, measurement)
                     except (OSError, ValueError, KeyError, ImportError) as error:
                         measurement["result"] = {"status": "unavailable", "detail": str(error)}
                 curves = [curve for curve in measurement["curves"]
@@ -1023,6 +1272,13 @@ def collect_measurements(directory, deck, simulation_status):
                                                  else {"status": "no_curve"})
                     except (OSError, ValueError, KeyError) as error:
                         measurement["result"] = {"status": "unavailable", "detail": str(error)}
+                elif measurement["kind"] in (*time_tests.KINDS, *reliability.KINDS):
+                    try:
+                        results = {**time_tests.RESULTS, **reliability.RESULTS}
+                        measurement["result"] = (results[measurement["kind"]](directory, measurement) if curves
+                                                 else {"status": "no_curve"})
+                    except (OSError, ValueError, KeyError, IndexError) as error:
+                        measurement["result"] = {"status": "unavailable", "detail": str(error)}
                 elif measurement["kind"] == DIODE:
                     try:
                         measurement["result"] = (diode_result(directory, {**measurement, "curves": curves})
@@ -1038,6 +1294,10 @@ def collect_measurements(directory, deck, simulation_status):
                             measurement["result"] = {"status": "unavailable", "detail": str(error)}
                     else:
                         measurement["result"] = {"status": "no_curve"}
+                peak = peak_temperature(directory, curves)
+                if peak is not None:
+                    measurement.setdefault("result", {"status": "curves_ready"}).update(
+                        Tmax_K=peak, DeltaT_K=peak - ambient)
                 (directory / f"{prefix}.measurement.json").write_text(
                     json.dumps(measurement, indent=2) + "\n", encoding="utf-8",
                 )

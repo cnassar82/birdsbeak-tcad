@@ -51,7 +51,8 @@ the same numbers were computed again for every element, edge and node, on every 
 | A Jacobian and its factors serve further iterations while each step reduces the residual 10 times or more. Every bias point starts with a new one; off for curve tracing and pseudo time steps | `ddm_solver.cc` (`keep_jacobian`) |
 | The mobility at the nodes, which only the output uses, is computed when a file is written, not after every bias point | `mob_semiconductor.cc`, `simulation_system.cc` |
 
-The old assembly is still there. It is used for impact ionization, band-to-band tunneling and `Mob.Force=EJ` or `EQF`.
+The old assembly is still there. In v0.5 and v0.6.0 it is used for impact ionization, tunneling and `Mob.Force=EJ` or `EQF`; later
+versions have these in the tables too (`genius_fast_leakage_20261231.md`).
 Models without a node part (all but IALM) use the tables, but call the mobility for every edge. `DDML1MIX` and `DDML1MIXA`
 share the table assembly and deferred node mobility (Jacobian reuse is `DDML1`-only); `DDML2`, `EBML3`, `QDDM`, and the
 other mixed-mode solvers are as before.

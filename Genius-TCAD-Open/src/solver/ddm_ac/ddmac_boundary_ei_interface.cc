@@ -37,52 +37,37 @@ void ElectrodeInsulatorInterfaceBC::DDMAC_Fill_Matrix_Vector( Mat A, Vec b, cons
     // skip node not belongs to this processor
     if( (*node_it)->processor_id()!=Genius::processor_id() ) continue;
 
-    std::vector<const SimulationRegion *> regions;
-    std::vector<const FVM_Node *> fvm_nodes;
-
-    // search all the fvm_node which has *node_it as root node
+    // the metal of this node, and any number of insulators that meet it here
+    const SimulationRegion * metal = NULL;
+    const FVM_Node * metal_node = NULL;
     BoundaryCondition::region_node_iterator  rnode_it     = region_node_begin(*node_it);
     BoundaryCondition::region_node_iterator  end_rnode_it = region_node_end(*node_it);
-    for(unsigned int i=0 ; rnode_it!=end_rnode_it; ++i, ++rnode_it  )
-    {
-      regions.push_back( (*rnode_it).second.first );
-      fvm_nodes.push_back( (*rnode_it).second.second );
-
-      switch ( regions[i]->type() )
+    for(; rnode_it!=end_rnode_it; ++rnode_it)
+      if( (*rnode_it).first == ElectrodeRegion || (*rnode_it).first == MetalRegion )
       {
-        // Electrode-Insulator interface at Insulator side
-      case InsulatorRegion:
-        {
-          genius_assert(i==0);
-
-          //load Jacobian entry of this node from J and fill into AC matrix A
-          regions[0]->DDMAC_Fill_Nodal_Matrix_Vector(fvm_nodes[0], POTENTIAL, A, b, J, omega, add_value_flag);
-
-          if(regions[i]->get_advanced_model()->enable_Tl())
-            regions[0]->DDMAC_Fill_Nodal_Matrix_Vector(fvm_nodes[0], TEMPERATURE, A, b, J, omega, add_value_flag);
-
-          break;
-        }
-        // Electrode-Insulator interface at Conductor side
-      case MetalRegion:
-      case ElectrodeRegion:
-        {
-
-          // load Jacobian entry of this node from J and fill into AC matrix A with the location of fvm_node[0]
-          regions[i]->DDMAC_Fill_Nodal_Matrix_Vector(fvm_nodes[i], POTENTIAL, A, b, J, omega, add_value_flag, regions[0], fvm_nodes[0]);
-          regions[i]->DDMAC_Force_equal(fvm_nodes[i], POTENTIAL, A, add_value_flag, regions[0], fvm_nodes[0]);
-
-          if(regions[i]->get_advanced_model()->enable_Tl())
-          {
-            regions[i]->DDMAC_Fill_Nodal_Matrix_Vector(fvm_nodes[i], TEMPERATURE, A, b, J, omega, add_value_flag, regions[0], fvm_nodes[0]);
-            regions[i]->DDMAC_Force_equal(fvm_nodes[i], TEMPERATURE, A, add_value_flag, regions[0], fvm_nodes[0]);
-          }
-
-          break;
-        }
-      case VacuumRegion:
+        metal = (*rnode_it).second.first;
+        metal_node = (*rnode_it).second.second;
         break;
-      default: genius_error(); //we should never reach here
+      }
+    genius_assert( metal );
+
+    // the metal has its own equations: the insulator's electric flux ends on its surface charge, as in the DC solvers
+    metal->DDMAC_Fill_Nodal_Matrix_Vector(metal_node, POTENTIAL, A, b, J, omega, add_value_flag);
+    if(metal->get_advanced_model()->enable_Tl())
+      metal->DDMAC_Fill_Nodal_Matrix_Vector(metal_node, TEMPERATURE, A, b, J, omega, add_value_flag);
+
+    for(rnode_it = region_node_begin(*node_it); rnode_it!=end_rnode_it; ++rnode_it)
+    {
+      if( (*rnode_it).first != InsulatorRegion ) continue;
+      const SimulationRegion * region = (*rnode_it).second.first;
+      const FVM_Node * fvm_node = (*rnode_it).second.second;
+
+      region->DDMAC_Force_equal(fvm_node, POTENTIAL, A, add_value_flag, metal, metal_node);
+      if(region->get_advanced_model()->enable_Tl())
+      {
+        // its heat goes to the metal
+        region->DDMAC_Fill_Nodal_Matrix_Vector(fvm_node, TEMPERATURE, A, b, J, omega, add_value_flag, metal, metal_node);
+        region->DDMAC_Force_equal(fvm_node, TEMPERATURE, A, add_value_flag, metal, metal_node);
       }
     }
 

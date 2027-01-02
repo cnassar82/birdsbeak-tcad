@@ -58,6 +58,8 @@ struct AdvancedModel
     TunnelingSelfConsistently = false;
     BandBandTunneling = false;
     BandBandHurkx = false;
+    BandBandNonlocal = false;
+    TrapAssistedNonlocal = false;
     TrapAssistedTunneling = false;
 
     ImpactIonization = false;
@@ -165,6 +167,16 @@ struct AdvancedModel
    * multiply the local band band tunneling rate by the Hurkx factor (no net tunneling in equilibrium)
    */
   bool    BandBandHurkx;
+
+  /**
+   * band band tunneling along a path between the two band edges instead of the local rate, see nonlocal_tunneling.h
+   */
+  bool    BandBandNonlocal;
+
+  /**
+   * traps that exchange carriers with the bands along such paths, instead of shorter lifetimes, see nonlocal_tunneling.h
+   */
+  bool    TrapAssistedNonlocal;
 
   /**
    * specify if the electric field should shorten the Shockley-Read-Hall lifetimes (Hurkx's trap-assisted tunneling)

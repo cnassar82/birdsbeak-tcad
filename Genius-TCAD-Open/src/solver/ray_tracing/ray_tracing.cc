@@ -69,6 +69,11 @@ int RayTraceSolver::create_solver()
   // since we need serial mesh here
   MeshBase & mesh = _system.mesh();
   genius_assert(mesh.is_serial());
+  if( mesh.mesh_dimension() == 3 )     // no 3D cell knows where a ray enters and leaves it
+  {
+    MESSAGE<<"\nERROR: RAYTRACE works in 2D only."<<std::endl; RECORD();
+    genius_error();
+  }
 
   // do necessary precomputation for fast ray tracing
   surface_elem_tree = new ObjectTree(mesh, Trees::ELEMENTS_ON_BOUNDARY);

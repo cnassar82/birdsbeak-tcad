@@ -29,6 +29,9 @@
 #include "parallel.h"
 #include "log.h"
 
+#include <algorithm>
+#include <vector>
+
 
 #if defined(HAVE_TR1_UNORDERED_MAP)
 #include <tr1/unordered_map>
@@ -615,6 +618,30 @@ void BoundaryInfo::build_on_processor_node_list (std::vector<unsigned int>& nl, 
 }
 
 
+namespace
+{
+  typedef std::multimap<const Elem*, std::pair<unsigned short int, short int> > SideMap;
+
+  bool side_less(const SideMap::value_type * a, const SideMap::value_type * b)
+  {
+    if( a->first->id() != b->first->id() ) return a->first->id() < b->first->id();
+    return a->second.first < b->second.first;
+  }
+
+  // (Open_TCAD, 2027-01-01) the sides in the order of the element ids. The map is in the order of the memory addresses, and
+  // the mesh generators and importers number the interfaces in the order of these lists: the electrodes, and with them the
+  // columns of the result files, changed places from run to run.
+  std::vector<const SideMap::value_type *> sides_by_id(const SideMap & sides)
+  {
+    std::vector<const SideMap::value_type *> list;
+    list.reserve(sides.size());
+    for(SideMap::const_iterator it = sides.begin(); it != sides.end(); ++it) list.push_back(&*it);
+    std::stable_sort(list.begin(), list.end(), side_less);
+    return list;
+  }
+}
+
+
 void BoundaryInfo::build_side_list (std::vector<unsigned int>&       el,
                                     std::vector<unsigned short int>& sl,
                                     std::vector<short int>&          il) const
@@ -623,10 +650,11 @@ void BoundaryInfo::build_side_list (std::vector<unsigned int>&       el,
   sl.resize (_boundary_side_id.size());
   il.resize (_boundary_side_id.size());
 
-  std::multimap<const Elem*, std::pair<unsigned short int, short int> >::const_iterator pos = _boundary_side_id.begin();
+  const std::vector<const SideMap::value_type *> sides = sides_by_id(_boundary_side_id);
 
-  for (unsigned int n=0; pos != _boundary_side_id.end(); ++pos, ++n)
+  for (unsigned int n=0; n<sides.size(); ++n)
   {
+    const SideMap::value_type * pos = sides[n];
     el[n] = pos->first->id();
     sl[n] = pos->second.first;
     il[n] = pos->second.second;
@@ -643,10 +671,11 @@ void BoundaryInfo::build_active_side_list (std::vector<unsigned int>&       el,
   sl.clear();
   il.clear();
 
-  std::multimap<const Elem*, std::pair<unsigned short int, short int> >::const_iterator pos;
+  const std::vector<const SideMap::value_type *> sides = sides_by_id(_boundary_side_id);
 
-  for (pos=_boundary_side_id.begin(); pos != _boundary_side_id.end(); ++pos)
+  for (unsigned int i=0; i<sides.size(); ++i)
   {
+    const SideMap::value_type * pos = sides[i];
     const Elem * elem = pos->first;
     if (elem->active() )
     {
@@ -683,10 +712,11 @@ void BoundaryInfo::build_on_processor_side_list (std::vector<unsigned int>&     
   sl.clear();
   il.clear();
 
-  std::multimap<const Elem*, std::pair<unsigned short int, short int> >::const_iterator pos = _boundary_side_id.begin();
+  const std::vector<const SideMap::value_type *> sides = sides_by_id(_boundary_side_id);
 
-  for (unsigned int n=0; pos != _boundary_side_id.end(); ++pos, ++n)
+  for (unsigned int i=0; i<sides.size(); ++i)
   {
+    const SideMap::value_type * pos = sides[i];
     if(pos->first->processor_id() != Genius::processor_id()) continue;
 
     el.push_back(pos->first->id());

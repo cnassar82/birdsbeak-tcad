@@ -317,8 +317,8 @@ void SemiconductorSimulationRegion::DDM1_Function(PetscScalar * x, Vec f, Insert
 
         psi_vertex[nd] = V;
         //fermi potential
-        phin_vertex[nd] = V - Vt*log(n/fvm_node_data->ni());
-        phip_vertex[nd] = V + Vt*log(p/fvm_node_data->ni());
+        phin_vertex[nd] = V - Vt*log(n/fvm_node_data->ni()) - fvm_node_data->dEcStrain()/e;
+        phip_vertex[nd] = V + Vt*log(p/fvm_node_data->ni()) - fvm_node_data->dEvStrain()/e;
 
       }
 
@@ -650,18 +650,18 @@ void SemiconductorSimulationRegion::DDM1_Function(PetscScalar * x, Vec f, Insert
           PetscScalar Eg = 0.5* ( n1_data->Eg() + n2_data->Eg() );
 
           VectorValue<Real> ev = (elem->point(edge_nodes.second) - elem->point(edge_nodes.first));
-          PetscScalar riin1 = 0.5 + 0.5* (ev.unit()).dot(Jnv.unit(true));
+          const PetscScalar cosn = (ev.unit()).dot(Jnv.unit(true)), cosp = (ev.unit()).dot(Jpv.unit(true));
+          PetscScalar riin1 = 0.5 + 0.5*cosn;
           PetscScalar riin2 = 1.0 - riin1;
-          PetscScalar riip2 = 0.5 + 0.5* (ev.unit()).dot(Jpv.unit(true));
+          PetscScalar riip2 = 0.5 + 0.5*cosp;
           PetscScalar riip1 = 1.0 - riip2;
 
           switch (get_advanced_model()->II_Force)
           {
               case ModelSpecify::IIForce_EdotJ:
-              Epn = std::max(E.dot(Jnv.unit(true)), 0.0);
-              Epp = std::max(E.dot(Jpv.unit(true)), 0.0);
-              IIn = mt->gen->ElecGenRate(T,Epn,Eg);
-              IIp = mt->gen->HoleGenRate(T,Epp,Eg);
+              // not Epn and Epp: the mobility of the element's next edges uses them
+              IIn = mt->gen->ElecGenRate(T,std::max(E.dot(Jnv.unit(true)), 0.0),Eg);
+              IIp = mt->gen->HoleGenRate(T,std::max(E.dot(Jpv.unit(true)), 0.0),Eg);
               break;
               case ModelSpecify::EVector:
               IIn = mt->gen->ElecGenRate(T,E.size(),Eg);
@@ -684,8 +684,8 @@ void SemiconductorSimulationRegion::DDM1_Function(PetscScalar * x, Vec f, Insert
           // alpha*|J| over the cell from the edge currents: sum_e area_e*length_e*|J_e|*|cos(e,J)| = volume*|J| for a
           // current in any direction. The edge volume of a scalar (area*length/dim) counted only half of it in 2D.
           const double ii_volume = truncated_partial_area*length;
-          GIIn = IIn * fabs(Jn*(2.0*riin1 - 1.0))/e;
-          GIIp = IIp * fabs(Jp*(2.0*riip2 - 1.0))/e;
+          GIIn = IIn * fabs(Jn*cosn)/e;
+          GIIp = IIp * fabs(Jp*cosp)/e;
 
           if( fvm_n1->on_processor() )
           {
@@ -1041,8 +1041,8 @@ void SemiconductorSimulationRegion::DDM1_Jacobian(PetscScalar * x, SparseMatrix<
 
         psi_vertex.push_back  ( V );
         //fermi potential
-        phin_vertex.push_back ( V - Vt*log(n/fvm_node_data->ni()) );
-        phip_vertex.push_back ( V + Vt*log(p/fvm_node_data->ni()) );
+        phin_vertex.push_back ( V - Vt*log(n/fvm_node_data->ni()) - fvm_node_data->dEcStrain()/e );
+        phip_vertex.push_back ( V + Vt*log(p/fvm_node_data->ni()) - fvm_node_data->dEvStrain()/e );
       }
 
       // compute the gradient
@@ -1384,18 +1384,18 @@ void SemiconductorSimulationRegion::DDM1_Jacobian(PetscScalar * x, SparseMatrix<
           VectorValue<Real> ev0 = (elem->point(edge_nodes.second) - elem->point(edge_nodes.first));
           VectorValue<AutoDScalar> ev;
           ev(0)=ev0(0); ev(1)=ev0(1); ev(2)=ev0(2);
-          AutoDScalar riin1 = 0.5 + 0.5* (ev.unit()).dot(Jnv.unit(true));
+          const AutoDScalar cosn = (ev.unit()).dot(Jnv.unit(true)), cosp = (ev.unit()).dot(Jpv.unit(true));
+          AutoDScalar riin1 = 0.5 + 0.5*cosn;
           AutoDScalar riin2 = 1.0 - riin1;
-          AutoDScalar riip2 = 0.5 + 0.5* (ev.unit()).dot(Jpv.unit(true));
+          AutoDScalar riip2 = 0.5 + 0.5*cosp;
           AutoDScalar riip1 = 1.0 - riip2;
 
           switch (get_advanced_model()->II_Force)
           {
               case ModelSpecify::IIForce_EdotJ:
-              Epn = adtl::fmax(E.dot(Jnv.unit(true)), 0.0);
-              Epp = adtl::fmax(E.dot(Jpv.unit(true)), 0.0);
-              IIn = mt->gen->ElecGenRate(T,Epn,Eg);
-              IIp = mt->gen->HoleGenRate(T,Epp,Eg);
+              // not Epn and Epp: the mobility of the element's next edges uses them
+              IIn = mt->gen->ElecGenRate(T,adtl::fmax(E.dot(Jnv.unit(true)), 0.0),Eg);
+              IIp = mt->gen->HoleGenRate(T,adtl::fmax(E.dot(Jpv.unit(true)), 0.0),Eg);
               break;
               case ModelSpecify::EVector:
               IIn = mt->gen->ElecGenRate(T,E.size(),Eg);
@@ -1418,8 +1418,8 @@ void SemiconductorSimulationRegion::DDM1_Jacobian(PetscScalar * x, SparseMatrix<
           // alpha*|J| over the cell from the edge currents: sum_e area_e*length_e*|J_e|*|cos(e,J)| = volume*|J| for a
           // current in any direction. The edge volume of a scalar (area*length/dim) counted only half of it in 2D.
           const double ii_volume = truncated_partial_area*length;
-          GIIn = IIn * fabs(Jn*(2.0*riin1 - 1.0))/e;
-          GIIp = IIp * fabs(Jp*(2.0*riip2 - 1.0))/e;
+          GIIn = IIn * fabs(Jn*cosn)/e;
+          GIIp = IIp * fabs(Jp*cosp)/e;
 
           if( fvm_n1->on_processor() )
           {
@@ -1856,13 +1856,13 @@ void SemiconductorSimulationRegion::DDM1_Update_Solution(PetscScalar *lxx)
     const PetscScalar Ev_flux = node_data->Ev() + node_data->dEvStrain();
     if(get_advanced_model()->Fermi)
     {
-      node_data->qFn() = Ec_flux + inv_fermi_half(fabs(n/node_data->Nc()))*kb*T;
-      node_data->qFp() = Ev_flux - inv_fermi_half(fabs(p/node_data->Nv()))*kb*T;
+      node_data->qFn() = Ec_flux + inv_fermi_half(std::max(fabs(n/node_data->Nc()), 1e-300))*kb*T;
+      node_data->qFp() = Ev_flux - inv_fermi_half(std::max(fabs(p/node_data->Nv()), 1e-300))*kb*T;
     }
     else
     {
-      node_data->qFn() = Ec_flux + log(fabs(n/node_data->Nc()))*kb*T;
-      node_data->qFp() = Ev_flux - log(fabs(p/node_data->Nv()))*kb*T;
+      node_data->qFn() = Ec_flux + log(std::max(fabs(n/node_data->Nc()), 1e-300))*kb*T;
+      node_data->qFp() = Ev_flux - log(std::max(fabs(p/node_data->Nv()), 1e-300))*kb*T;
     }
 
     node_data->Recomb() = mt->band->Recomb(p, n, T);
@@ -1874,8 +1874,11 @@ void SemiconductorSimulationRegion::DDM1_Update_Solution(PetscScalar *lxx)
     {
       // update traps
       mt->mapping(fvm_node->root_node(), node_data, SolverSpecify::clock);
-      mt->trap->Update(true, p, n, node_data->ni(), T_external());
-      mt->trap->Update(false, p, n, node_data->ni(), T_external());
+      // with the intrinsic density and the temperature of the equations: without them a heavily doped or heated node
+      // started the next time step from another occupancy (2026-12-31)
+      const PetscScalar nie = mt->band->nie(p, n, T);
+      mt->trap->Update(true, p, n, nie, T);
+      mt->trap->Update(false, p, n, nie, T);
     }
   }
 

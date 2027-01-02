@@ -23,6 +23,7 @@
 #define __boundary_condition_ohmic_h__
 
 #include "boundary_condition.h"
+#include "ohmic_contact_heat.h"
 
 
 
@@ -117,6 +118,19 @@ private:
    * current flow in/out
    */
   PetscScalar   _current_flow;
+
+  /// heat of the carriers that arrive at the contact, for the solvers with a lattice temperature
+  OhmicContactHeat _contact_heat;
+
+  /// \p V, \p T of the contact node, \p Ve of the electrode
+  OhmicContactHeat::Energy contact_energy(const FVM_Node * node, const SimulationRegion * region, const OhmicContactHeat::Layout & l,
+                                          PetscScalar V, PetscScalar Ve, PetscScalar T, PetscScalar & dEg_dT) const;
+
+  /// read the heat of a contact node in the preprocess steps. \p x is the local solution, \p Ve the electrode voltage
+  void read_contact_heat(const FVM_Node * node, const SimulationRegion * region, const OhmicContactHeat::Layout & l,
+                         const PetscScalar * x, PetscScalar Ve, Vec f);
+  void read_contact_heat(const FVM_Node * node, const SimulationRegion * region, const OhmicContactHeat::Layout & l,
+                         const PetscScalar * x, PetscScalar Ve, SparseMatrix<PetscScalar> * jac);
 
 public:
 
@@ -442,7 +456,7 @@ public:
   /**
    * update solution value for ddm ac solver
    */
-  virtual void DDMAC_Update_Solution(const PetscScalar * lxx , const Mat, const PetscScalar omega);
+  virtual void DDMAC_Update_Solution(const PetscScalar * lxx , const PetscScalar *, const PetscScalar omega);
 
 
 #ifdef COGENDA_COMMERCIAL_PRODUCT

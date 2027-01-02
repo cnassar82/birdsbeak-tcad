@@ -22,6 +22,9 @@ Everything here is a comparison of two simulations: SUPREM-IV and Genius against
 | Extension junction (nm) | 40 to 46 | 36 | 50 to 58 | 52 |
 | Source/drain junction (nm) | 102 to 109 | 75 | 85 to 92 | 87 |
 
+These values are from v0.6.0. After it, the surface mesh follows the channel doping (0.2 nm in place of 1 nm): the NMOS
+drive current falls by 15 % and its threshold rises by 20 mV, the PMOS current falls by about 10 %. Not fitted again.
+
 The thesis values are read from its curves. Its Table 2 gives swings of 108 and 96 mV/dec, which its own curves do not show. Its cross-sections show the junctions 6 to 8 nm deeper than its line plots, so both values are given.
 
 - **NMOS: the threshold agrees and the drive current is 4 % low.** Our arsenic extensions end about 6 nm further from the middle of the gate on each side. With their edges where the thesis has them, this transistor gives 315 µA/µm, 5 % above the thesis.

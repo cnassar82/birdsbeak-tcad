@@ -26,10 +26,12 @@
 #include "semiconductor_region.h"
 #include "solver_specify.h"
 #include "log.h"
+#include "tunneling_generation.h"
 
 #include "jflux1.h"
 #include "jflux2.h"
 #include "jflux3.h"
+#include "ebm3/ebm_temperature_limit.h"
 
 
 using PhysicalUnit::kb;
@@ -311,8 +313,8 @@ void SemiconductorSimulationRegion::EBM3_Function(PetscScalar * x, Vec f, Insert
 
         psi_vertex[nd] = V;
         //fermi potential
-        phin_vertex[nd] = V - Vt*log(n/fvm_node_data->ni());
-        phip_vertex[nd] = V + Vt*log(p/fvm_node_data->ni());
+        phin_vertex[nd] = V - Vt*log(n/fvm_node_data->ni()) - fvm_node_data->dEcStrain()/e;
+        phip_vertex[nd] = V + Vt*log(p/fvm_node_data->ni()) - fvm_node_data->dEvStrain()/e;
       }
 
       // compute the gradient
@@ -712,29 +714,58 @@ void SemiconductorSimulationRegion::EBM3_Function(PetscScalar * x, Vec f, Insert
 
         }
 
-        if (get_advanced_model()->BandBandTunneling && SolverSpecify::Type!=SolverSpecify::EQUILIBRIUM)
+        if ((get_advanced_model()->BandBandTunneling || get_advanced_model()->TrapAssistedTunneling) && SolverSpecify::Type!=SolverSpecify::EQUILIBRIUM && E.size_sq() > 0.0)
         {
-          PetscScalar GBTBT1 = mt->band->BB_Tunneling(T1, E.size());
-          PetscScalar GBTBT2 = mt->band->BB_Tunneling(T2, E.size());
+          const PetscScalar F = E.size();
+          const PetscScalar G1 = 0.5*truncated_partial_volume*tunneling_pair_generation<PetscScalar>(get_advanced_model(), mt, fvm_n1, n1_data, n1, p1, T1, F);
+          const PetscScalar G2 = 0.5*truncated_partial_volume*tunneling_pair_generation<PetscScalar>(get_advanced_model(), mt, fvm_n2, n2_data, n2, p2, T2, F);
 
           if( fvm_n1->root_node()->processor_id()==Genius::processor_id() )
           {
-            // continuity equation
+            // a pair costs the gap and the thermal energy of both carriers, as it gives them back when it recombines
             iy.push_back( fvm_n1->global_offset() + node_n_offset );
-            y.push_back ( 0.5*GBTBT1*truncated_partial_volume );
-
+            y.push_back ( G1 );
             iy.push_back( fvm_n1->global_offset() + node_p_offset );
-            y.push_back ( 0.5*GBTBT1*truncated_partial_volume );
+            y.push_back ( G1 );
+            if(get_advanced_model()->enable_Tl())
+            {
+              iy.push_back( fvm_n1->global_offset() + node_Tl_offset );
+              y.push_back ( -G1*(Eg1+1.5*kb*Tn1+1.5*kb*Tp1) );
+            }
+            if(get_advanced_model()->enable_Tn())
+            {
+              iy.push_back( fvm_n1->global_offset() + node_Tn_offset );
+              y.push_back ( 1.5*kb*Tn1*G1 );
+            }
+            if(get_advanced_model()->enable_Tp())
+            {
+              iy.push_back( fvm_n1->global_offset() + node_Tp_offset );
+              y.push_back ( 1.5*kb*Tp1*G1 );
+            }
           }
 
           if( fvm_n2->root_node()->processor_id()==Genius::processor_id() )
           {
-            // continuity equation
+            // a pair costs the gap and the thermal energy of both carriers, as it gives them back when it recombines
             iy.push_back( fvm_n2->global_offset() + node_n_offset );
-            y.push_back ( 0.5*GBTBT2*truncated_partial_volume );
-
+            y.push_back ( G2 );
             iy.push_back( fvm_n2->global_offset() + node_p_offset );
-            y.push_back ( 0.5*GBTBT2*truncated_partial_volume );
+            y.push_back ( G2 );
+            if(get_advanced_model()->enable_Tl())
+            {
+              iy.push_back( fvm_n2->global_offset() + node_Tl_offset );
+              y.push_back ( -G2*(Eg2+1.5*kb*Tn2+1.5*kb*Tp2) );
+            }
+            if(get_advanced_model()->enable_Tn())
+            {
+              iy.push_back( fvm_n2->global_offset() + node_Tn_offset );
+              y.push_back ( 1.5*kb*Tn2*G2 );
+            }
+            if(get_advanced_model()->enable_Tp())
+            {
+              iy.push_back( fvm_n2->global_offset() + node_Tp_offset );
+              y.push_back ( 1.5*kb*Tp2*G2 );
+            }
           }
         }
 
@@ -817,6 +848,13 @@ void SemiconductorSimulationRegion::EBM3_Function(PetscScalar * x, Vec f, Insert
               iy.push_back(fvm_n1->global_offset()+node_Tp_offset);
               y.push_back( Hp*ii_volume );
             }
+            if (get_advanced_model()->enable_Tl())
+            {
+              // energy of the pairs whose hot carrier has no energy equation of its own
+              const PetscScalar pair = (get_advanced_model()->enable_Tn() ? 0.0 : 1.0)*riin1*GIIn + (get_advanced_model()->enable_Tp() ? 0.0 : 1.0)*riip1*GIIp;
+              iy.push_back( fvm_n1->global_offset() + node_Tl_offset );
+              y.push_back ( -(Eg+1.5*kb*Tn+1.5*kb*Tp)*pair*ii_volume );
+            }
           }
 
           if( fvm_n2->root_node()->processor_id()==Genius::processor_id() )
@@ -841,6 +879,13 @@ void SemiconductorSimulationRegion::EBM3_Function(PetscScalar * x, Vec f, Insert
               Hp = - (Eg+1.5*kb*Tn) * riip2*GIIp + 1.5*kb*Tp * riin2*GIIn;
               iy.push_back(fvm_n2->global_offset()+node_Tp_offset);
               y.push_back( Hp*ii_volume );
+            }
+            if (get_advanced_model()->enable_Tl())
+            {
+              // energy of the pairs whose hot carrier has no energy equation of its own
+              const PetscScalar pair = (get_advanced_model()->enable_Tn() ? 0.0 : 1.0)*riin2*GIIn + (get_advanced_model()->enable_Tp() ? 0.0 : 1.0)*riip2*GIIp;
+              iy.push_back( fvm_n2->global_offset() + node_Tl_offset );
+              y.push_back ( -(Eg+1.5*kb*Tn+1.5*kb*Tp)*pair*ii_volume );
             }
           }
         }
@@ -904,7 +949,6 @@ void SemiconductorSimulationRegion::EBM3_Function(PetscScalar * x, Vec f, Insert
     PetscScalar R   = (R_SHR + R_AUG_N + R_AUG_P + R_DIR)*fvm_node->volume();
     // consider carrier generation
     PetscScalar Field_G = node_data->Field_G()*fvm_node->volume();
-    PetscScalar OptQ = node_data->OptQ()*fvm_node->volume();
 
     iy.push_back(fvm_node->global_offset()+node_n_offset);
     iy.push_back(fvm_node->global_offset()+node_p_offset);
@@ -917,22 +961,29 @@ void SemiconductorSimulationRegion::EBM3_Function(PetscScalar * x, Vec f, Insert
     PetscScalar tao_en = mt->band->ElecEnergyRelaxTime(Tn, T);
     PetscScalar tao_ep = mt->band->HoleEnergyRelaxTime(Tp, T);
 
+    const PetscScalar n_min = ebm_relaxation_min_density();
+
     // lattice temperature if required
     if(get_advanced_model()->enable_Tl())
-      H  = R_SHR*(Eg+1.5*kb*Tn+1.5*kb*Tp) + OptQ;
+    {
+      H  = R_SHR*(Eg+1.5*kb*Tn+1.5*kb*Tp) + node_data->OptQ();
+      // the energy of an Auger event goes to the lattice if the temperature of the third carrier is not solved
+      if(!get_advanced_model()->enable_Tn()) H += R_AUG_N*(Eg+1.5*kb*Tn+1.5*kb*Tp);
+      if(!get_advanced_model()->enable_Tp()) H += R_AUG_P*(Eg+1.5*kb*Tn+1.5*kb*Tp);
+    }
 
     // electron temperature if required
     if(get_advanced_model()->enable_Tn())
     {
-      Hn = R_AUG_N*(Eg+1.5*kb*Tp) - R_AUG_P * 1.5*kb*Tn - 1.5*kb*Tn*(R_SHR+R_DIR) - 1.5*kb*n*(Tn-T)/tao_en;
-      H += 1.5*kb*n*(Tn-T)/tao_en;
+      Hn = R_AUG_N*(Eg+1.5*kb*Tp) - R_AUG_P * 1.5*kb*Tn - 1.5*kb*Tn*(R_SHR+R_DIR) - 1.5*kb*(n+n_min)*(Tn-T)/tao_en;
+      H += 1.5*kb*(n+n_min)*(Tn-T)/tao_en;
     }
 
     // hole temperature if required
     if(get_advanced_model()->enable_Tp())
     {
-      Hp = R_AUG_P*(Eg+1.5*kb*Tn) - R_AUG_N * 1.5*kb*Tp - 1.5*kb*Tp*(R_SHR+R_DIR) - 1.5*kb*p*(Tp-T)/tao_ep;
-      H += 1.5*kb*p*(Tp-T)/tao_ep;
+      Hp = R_AUG_P*(Eg+1.5*kb*Tn) - R_AUG_N * 1.5*kb*Tp - 1.5*kb*Tp*(R_SHR+R_DIR) - 1.5*kb*(p+n_min)*(Tp-T)/tao_ep;
+      H += 1.5*kb*(p+n_min)*(Tp-T)/tao_ep;
     }
 
     // save extra equation to data buffer if required
@@ -996,8 +1047,8 @@ void SemiconductorSimulationRegion::EBM3_Function(PetscScalar * x, Vec f, Insert
 
       if(get_advanced_model()->enable_Tl())
       {
-        PetscScalar EcEi = 0.5*Eg - kb*T*log(node_data->Nc()/node_data->Nv());
-        PetscScalar EiEv = 0.5*Eg + kb*T*log(node_data->Nc()/node_data->Nv());
+        const PetscScalar dEi = 0.5*kb*T*log(mt->band->Nc(T)/mt->band->Nv(T));
+        const PetscScalar EcEi = 0.5*Eg + dEi, EiEv = 0.5*Eg - dEi;
         H = mt->trap->TrapHeat(true,p,n,ni,Tp,Tn,T,EcEi,EiEv);
         iy.push_back(fvm_node->global_offset()+node_Tl_offset);
         y.push_back( H*fvm_node->volume() );

@@ -1476,6 +1476,29 @@ def measurement_summary(measurement: dict | None) -> str:
                 parts.append(f"Ir = {result['Ir_A']:.3g} A/µm")
             if parts:
                 summary = " • " + ", ".join(parts)
+        elif kind == "AC / RF (Y, S, fT, fmax)":
+            parts = [f"{name} = {result[key] / 1e9:.4g} GHz" for name, key in (("fT", "fT_Hz"), ("fmax", "fmax_Hz")) if key in result]
+            if "gm_S" in result:
+                parts.append(f"gm = {result['gm_S']:.4g} S")
+            if parts:
+                summary = " • " + ", ".join(parts)
+        elif kind == "Temperature sweep":
+            parts = [f"{name} = {result[key]:.4g} {unit}" for name, key, unit in (
+                ("dVT/dT", "dVT_dT_mV_K", "mV/K"), ("dVf/dT", "dVf_dT_mV_K", "mV/K"), ("Ea", "Ea_eV", "eV")) if key in result]
+            summary = " • " + ", ".join(parts) if parts else ""
+        elif kind in _workbench_module("time_tests").KINDS:
+            parts = [f"{name} = {result[key] * scale:.4g} {unit}".rstrip() for name, key, scale, unit in (
+                ("t on", "t_on_s", 1e12, "ps"), ("t off", "t_off_s", 1e12, "ps"), ("t rr", "t_rr_s", 1e12, "ps"),
+                ("Q collected", "Q_coll_C", 1e15, "fC"), ("FWHM", "FWHM_s", 1e12, "ps"), ("QE", "QE", 1.0, ""),
+                ("VM", "VM_V", 1.0, "V"), ("tpHL", "tpHL_s", 1e12, "ps"), ("tpLH", "tpLH_s", 1e12, "ps")) if key in result]
+            summary = " • " + ", ".join(parts) if parts else summary
+        elif kind in _workbench_module("reliability").KINDS:
+            parts = [f"{name} = {result[key]:.4g} {unit}".rstrip() for name, key, unit in (
+                ("window", "window_mV", "mV"), ("ΔVT (10 y)", "dVT_mV", "mV"), ("ΔIdsat (10 y)", "dIdsat_pct", "%"),
+                ("new traps (10 y)", "dNit_cm2", "cm⁻²"), ("life at the supply / at the stress", "life_ratio", ""),
+                ("life", "lifetime_s", "s"), ("life (E model)", "t_ppm_E_s", "s"), ("life (1/E)", "t_ppm_1E_s", "s"),
+                ("V for 10 y (E)", "V10y_E_V", "V"), ("V for 10 y (1/E)", "V10y_1E_V", "V")) if key in result]
+            summary = " • " + ", ".join(parts) if parts else summary
         elif kind == "MOS carriers vs VG":
             parts = []
             if "V_mg_V" in result:

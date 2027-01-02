@@ -178,6 +178,7 @@ void SemiconductorSimulationRegion::set_region_variables()
 
   _region_point_variables["charge_density"     ] = SimulationVariable("charge_density", SCALAR, POINT_CENTER, "cm^-3", FVM_Semiconductor_NodeData::_rho_, true);
   _region_point_variables["interface_charge"   ] = SimulationVariable("interface_charge", SCALAR, POINT_CENTER, "cm^-2", FVM_Semiconductor_NodeData::_Nit_, true);
+  _region_point_variables["aged_traps"         ] = SimulationVariable("aged_traps", SCALAR, POINT_CENTER, "cm^-2", FVM_Semiconductor_NodeData::_aged_traps_, true);
 
 
   _region_point_variables["efield"             ] = SimulationVariable("efield", VECTOR, POINT_CENTER, "V/cm", FVM_Semiconductor_NodeData::_E_, true);

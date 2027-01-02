@@ -901,6 +901,18 @@ public:
   virtual PetscScalar &       interface_charge()
   { return FVM_NodeData::_scalar_dummy_; }
 
+  /**
+   * @return the density of the interface traps created by ageing at the nearest point of the surface
+   */
+  virtual PetscScalar         aged_traps()          const
+  { return 0; }
+
+  /**
+   * @return the writable reference to the density of the interface traps created by ageing
+   */
+  virtual PetscScalar &       aged_traps()
+  { return FVM_NodeData::_scalar_dummy_; }
+
 
   /**
    * @return the recombnation rate

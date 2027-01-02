@@ -194,7 +194,7 @@ void SimpleGateContactBC::DDMAC_Fill_Matrix_Vector ( Mat A, Vec b, const Mat J, 
 
 
 
-void SimpleGateContactBC::DDMAC_Update_Solution ( const PetscScalar * lxx, const Mat, const PetscScalar omega )
+void SimpleGateContactBC::DDMAC_Update_Solution ( const PetscScalar * lxx, const PetscScalar *, const PetscScalar omega )
 {
 
   std::complex<PetscScalar> Iac ( 0.0, 0.0 );

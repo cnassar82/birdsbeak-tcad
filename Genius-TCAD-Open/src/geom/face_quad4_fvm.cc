@@ -280,6 +280,8 @@ void Quad4_FVM::prepare_for_least_squares()
 
 
 
+// The columns of the least squares matrix add up to zero only to about 5e-14. The differences to the first vertex give an
+// exact zero for a constant, instead of a field that grows with the potential itself.
 VectorValue<PetscScalar> Quad4_FVM::gradient( const std::vector<PetscScalar> & var) const
 {
   // FIXME we assume the quad on xy plane here. not a general case
@@ -291,8 +293,8 @@ VectorValue<PetscScalar> Quad4_FVM::gradient( const std::vector<PetscScalar> & v
   PetscScalar dx=0, dy=0, dz=0;
   for( unsigned int i=0; i<n_nodes(); i++ )
   {
-    dx += least_squares_gradient_matrix[0][i] * var[i];
-    dy += least_squares_gradient_matrix[1][i] * var[i];
+    dx += least_squares_gradient_matrix[0][i] * (var[i] - var[0]);
+    dy += least_squares_gradient_matrix[1][i] * (var[i] - var[0]);
   }
 
   return VectorValue<PetscScalar>(dx, dy, dz);
@@ -311,8 +313,8 @@ VectorValue<Complex> Quad4_FVM::gradient( const std::vector<Complex> & var) cons
   Complex dx=0, dy=0, dz=0;
   for( unsigned int i=0; i<n_nodes(); i++ )
   {
-    dx += least_squares_gradient_matrix[0][i] * var[i];
-    dy += least_squares_gradient_matrix[1][i] * var[i];
+    dx += least_squares_gradient_matrix[0][i] * (var[i] - var[0]);
+    dy += least_squares_gradient_matrix[1][i] * (var[i] - var[0]);
   }
 
   return VectorValue<Complex>(dx, dy, dz);
@@ -332,8 +334,8 @@ VectorValue<AutoDScalar> Quad4_FVM::gradient( const std::vector<AutoDScalar> & v
 
   for( unsigned int i=0; i<n_nodes(); i++ )
   {
-    dx += least_squares_gradient_matrix[0][i] * var[i];
-    dy += least_squares_gradient_matrix[1][i] * var[i];
+    dx += least_squares_gradient_matrix[0][i] * (var[i] - var[0]);
+    dy += least_squares_gradient_matrix[1][i] * (var[i] - var[0]);
   }
 
   return VectorValue<AutoDScalar>(dx, dy, dz);

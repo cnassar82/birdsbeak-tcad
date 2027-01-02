@@ -69,7 +69,7 @@ jobs:
           docker run --rm --entrypoint bash -v "$PWD:/src" -e PART="${{ matrix.part }}" birdsbeak-tcad:ci -lc '
             git config --global --add safe.directory /src
             case $PART in
-              process3d) /opt/birdsbeak/venv/bin/pip install -q pytest ;;
+              gui|process3d) /opt/birdsbeak/venv/bin/pip install -q pytest ;;
               decks) /opt/birdsbeak/venv/bin/pip install -q "mkdocs>=1.6,<2" "pymdown-extensions>=10,<11" ;;
             esac
             /src/tests/run_all.sh --quick --part "$PART" --prefix /opt/birdsbeak

@@ -32,6 +32,7 @@ import device_deck
 import fab_flow
 import runner
 import tcad_paths
+import thermal
 
 ROW_ID = "electrical"
 TITLE = "Electrical tests"
@@ -138,7 +139,16 @@ def add_nodes(result: dict, deck: Path, layout: Path | None, computed: list, val
 
 # ---- the handoff deck
 
-def handoff_deck(rendered: str, row: int, mark: str) -> str:
+def mesh_card(genius_text: str | None) -> str:
+    """The regrid card for a device's (rendered) Genius file. By default the first silicon row follows the channel
+    doping, 0.2 to 1 nm (suprem4/doc/device_mesh_first_row_20261231.md). The density gradient needs 0.25 nm at any
+    doping: the current is then within 1 % of that on 0.1 nm rows (suprem4/doc/density_gradient_2d_20261231.md)."""
+    if genius_text and device_deck.parse(genius_text).models.density_gradient:
+        return "regrid device surf.first=0.00025"
+    return "regrid device"
+
+
+def handoff_deck(rendered: str, row: int, mark: str, genius_text: str | None = None) -> str:
     """The SUPREM-IV run that turns the last process structure into the device mesh Genius solves:
     the setup cards replayed (a structure file does not hold them), then regrid device."""
     lines, _ = unmark(rendered)
@@ -151,7 +161,7 @@ def handoff_deck(rendered: str, row: int, mark: str) -> str:
         *replay,
         f"structure infile={PARENT_FILE}",
         f"structure outfile={OUTPUT}",
-        "regrid device",
+        mesh_card(genius_text),
         f"structure outfile={DEVICE_MESH}",
         f"printf {mark} {row + 1}",
         "",
@@ -173,6 +183,7 @@ class ElectricalStep:
         self.running: list[tuple[str, str, runner.Job, int]] = []    # (kind, prefix, job, CPU cores)
         self.cores = 1                     # of each test (MPI processes); set when the tests are prepared
         self.tests: dict[str, dict] = {}
+        self.temperatures: dict[str, list] = {}     # of the tests with temps=, by their own prefix
         self.error = ""
         self.canceled = False
 
@@ -198,6 +209,13 @@ class ElectricalStep:
             self.queue.append((kind, prefix, runner.Job(folder, batch)))
             self.tests[prefix] = {"kind": kind, "status": "queued",
                                   "folder": str(folder.relative_to(self.case_dir))}
+        self.group_temperatures(self.genius_text)
+
+    def group_temperatures(self, genius_text):
+        for entry in device_deck.parse(genius_text).tests:
+            wanted = thermal.temperatures(entry["values"])
+            if wanted:
+                self.temperatures[entry["values"]["prefix"]] = wanted
 
     @property
     def done(self) -> bool:
@@ -242,6 +260,9 @@ class ElectricalStep:
                     cpath = report.parent / data["carriers_report"]
                     if cpath.is_file():
                         test["carriers_report"] = str(cpath.relative_to(self.case_dir))
+                if data.get("reports"):
+                    test["reports"] = [{"label": item["label"], "path": str((report.parent / item["file"]).relative_to(self.case_dir))}
+                                       for item in data["reports"]]
                 if data.get("bias_vtus"):
                     test["bias_vtus"] = [
                         {"vg": item["vg"], "path": str((report.parent / item["file"]).relative_to(self.case_dir))}
@@ -262,6 +283,21 @@ class ElectricalStep:
                 self.error = (f"Genius test {prefix} ({kind}) {case['status'].lower()}"
                               + (f": {case['error']}" if case.get("error") else "")
                               + (f". Log: {log}" if log.is_file() else ""))
+
+        self.summarize()
+
+    def summarize(self):
+        """The report over the temperatures of a temps= test whose last run has just finished."""
+        over = {prefix for prefix, test in self.tests.items() if test["status"] not in {"queued", "running"}}
+        groups = {prefix: wanted for prefix, wanted in self.temperatures.items() if prefix + thermal.SUFFIX not in self.tests}
+        for prefix, path in thermal.summaries(self.case_dir / "electrical", groups, over).items():
+            data = json.loads(path.read_text(encoding="utf-8"))
+            self.tests[prefix] = {
+                "kind": data["kind"], "status": "Completed", "report": str(path.relative_to(self.case_dir)),
+                "folder": str(path.parent.parent.relative_to(self.case_dir)),
+                "curves": f"{len(data['curves'])}/{data['expected_curves']}",
+                "reports": [{"label": item["label"], "path": str((path.parent / item["file"]).relative_to(self.case_dir))}
+                            for item in data["reports"]]}
 
     def release_all(self):
         while self.running:

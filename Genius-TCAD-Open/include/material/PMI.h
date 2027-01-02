@@ -504,6 +504,11 @@ public:
   PetscScalar ReadDmin () const;
 
   /**
+   * aux function return the density of interface traps created by ageing at the nearest point of the surface
+   */
+  PetscScalar ReadAgedTraps () const;
+
+  /**
    * aux function return strain tensor
    */
   TensorValue<PetscScalar> ReadStrain() const;
@@ -752,9 +757,35 @@ public:
   virtual PetscScalar TAUN           (const PetscScalar &Tl) =0;
 
   /**
+   * @return electron life time in SHR Recombination with its derivative to the lattice temperature. A model without this
+   * function gets the derivative from a difference.
+   */
+  virtual AutoDScalar TAUN           (const AutoDScalar &Tl)
+  {
+    const PetscScalar T = Tl.getValue(), d = 1e-4*T;
+    AutoDScalar tau = TAUN(T);
+    const PetscScalar slope = (TAUN(T + d) - TAUN(T - d))/(2*d);
+    for(unsigned int i=0; i<AutoDScalar::numdir; ++i) tau.setADValue(i, slope*Tl.getADValue(i));
+    return tau;
+  }
+
+  /**
    * @return hole lift time in SHR Recombination
    */
   virtual PetscScalar TAUP           (const PetscScalar &Tl) =0;
+
+  /**
+   * @return hole life time in SHR Recombination with its derivative to the lattice temperature. A model without this
+   * function gets the derivative from a difference.
+   */
+  virtual AutoDScalar TAUP           (const AutoDScalar &Tl)
+  {
+    const PetscScalar T = Tl.getValue(), d = 1e-4*T;
+    AutoDScalar tau = TAUP(T);
+    const PetscScalar slope = (TAUP(T + d) - TAUP(T - d))/(2*d);
+    for(unsigned int i=0; i<AutoDScalar::numdir; ++i) tau.setADValue(i, slope*Tl.getADValue(i));
+    return tau;
+  }
 
 
   /**
@@ -975,6 +1006,14 @@ public:
    * @return partial derivatives of band to band tunneling rate
    */
   virtual AutoDScalar BB_Tunneling(const AutoDScalar &Tl, const AutoDScalar &E) =0;
+
+  /**
+   * data of the non-local band to band tunneling model: the uniform field rate A (F/(1 V/cm))^2.5 exp(-B/F) at 300 K,
+   * \p ratio of the tunneling masses of the valence and the conduction band, energy of the \p phonon.
+   * @return false: none for this material
+   */
+  virtual bool BB_Tunneling_Nonlocal(PetscScalar & /*A*/, PetscScalar & /*B*/, PetscScalar & /*ratio*/, PetscScalar & /*phonon*/)
+  { return false; }
 
 
 };
@@ -1250,7 +1289,7 @@ public:
   /**
    * constructor
    */
-  PMIS_Trap(const PMIS_Environment &env):PMIS_Server(env) { }
+  PMIS_Trap(const PMIS_Environment &env):PMIS_Server(env) { set_time(0, 0, 0); }
   /**
    * destructor
    */
@@ -1321,6 +1360,58 @@ public:
    * process the parameters of the PMI command
    */
   virtual void Update(const bool flag_bulk, const PetscScalar &p, const PetscScalar &n, const PetscScalar &ni, const PetscScalar &Tl) = 0;
+
+  /**
+   * Small-signal response at the angular frequency omega, minus the quasi-static one that ChargeAD, ElectronTrapRate,
+   * HoleTrapRate and TrapHeat give: derivatives of the trapped charge, of the two trapping rates and of the heat to the n_dir
+   * variables of the AD number. One should call Calculate() with AD numbers first.
+   *
+   * The occupancy follows  (A + j omega) dn_t = A dn_t0,  A: sum of the four capture and emission rates, dn_t0: the
+   * quasi-static change. So the traps freeze above A/(2 pi).
+   * @return false when the material does not have it: its traps are then quasi-static at every frequency
+   */
+  virtual bool Dynamic(const bool, const PetscScalar & /*p*/, const PetscScalar & /*n*/, const PetscScalar & /*ni*/, const PetscScalar & /*Tp*/,
+                       const PetscScalar & /*Tn*/, const PetscScalar & /*Tl*/, const PetscScalar & /*EcEi*/, const PetscScalar & /*EiEv*/,
+                       const PetscScalar & /*omega*/, const unsigned int /*n_dir*/, std::complex<PetscScalar> * /*charge*/,
+                       std::complex<PetscScalar> * /*electron*/, std::complex<PetscScalar> * /*hole*/, std::complex<PetscScalar> * /*heat*/) { return false; }
+
+  /**
+   * the time derivative of the trapped electrons as the solver takes it for the carriers:
+   * a n_t + b n_t(last step) + c n_t(last but one); all zero: steady state
+   */
+  void set_time(const PetscScalar a, const PetscScalar b, const PetscScalar c) { _time[0] = a; _time[1] = b; _time[2] = c; }
+
+  /**
+   * largest |f (n_t - c0 n_t(last) - c1 n_t(last but one) - c2 n_t(the one before))|/N of the traps at the present node, for
+   * the time step control. Only for nodes of this processor: the solver does not calculate the traps of the others
+   */
+  virtual PetscScalar step_error(const PetscScalar f, const PetscScalar c0, const PetscScalar c1, const PetscScalar c2) = 0;
+
+  /**
+   * @return false if the second order time scheme could make a trap less than empty or more than full:
+   * n_t(last) < q n_t(last but one), or the same for the empty places
+   */
+  virtual bool second_order_ok(const PetscScalar q) const = 0;
+
+  /**
+   * a new kind of trap without a PMI card, for set_density()
+   */
+  virtual int add_level(const TrapType type, const TrapChargeType charge, const PetscScalar &E_t, const PetscScalar &sigma_n, const PetscScalar &sigma_p) = 0;
+
+  /**
+   * sets the density (per volume or area) of the kind spec at the present node
+   */
+  virtual void set_density(const int spec, const PetscScalar &N) = 0;
+
+  /**
+   * puts the traps of the kind spec at the present node into the steady state of these carriers: a transient that follows
+   * starts from there
+   */
+  virtual void settle(const int spec, const PetscScalar &p, const PetscScalar &n, const PetscScalar &ni, const PetscScalar &Tl) = 0;
+
+protected:
+
+  PetscScalar _time[3];
 
 };
 
@@ -1668,52 +1759,17 @@ class PMII_BandStructure : public PMII_Server
   virtual PetscScalar J_FN_Tunneling(const PetscScalar &E_ins, const PetscScalar &alpha) const = 0;
 
   /**
-   * Conduction band electron tunneling
+   * Direct tunneling (include/solver/oxide_tunneling.h): the mass of the two-band dispersion in the insulator
    */
-  virtual PetscScalar J_CBET_Tunneling(const PetscScalar &m, const PetscScalar &Tl,
-                                       const PetscScalar &Efn1, const PetscScalar &Efn2,
-                                       const PetscScalar &Ec1,  const PetscScalar &Ec2,
-                                       const PetscScalar &B1,   const PetscScalar &B2,
-                                       const PetscScalar &t) const = 0;
-
-  virtual AutoDScalar J_CBET_Tunneling(const PetscScalar &m, const AutoDScalar &Tl,
-                                       const AutoDScalar &Efn1, const AutoDScalar &Efn2,
-                                       const AutoDScalar &Ec1,  const AutoDScalar &Ec2,
-                                       const AutoDScalar &B1,   const AutoDScalar &B2,
-                                       const PetscScalar &t) const = 0;
-
+  virtual PetscScalar TunnelingMass(const PetscScalar &Tl) const { return this->EffecElecMass(Tl); }
 
   /**
-   * Valence band hole tunneling
+   * prefactors of the direct tunneling currents: conduction band electrons, valence band holes, valence band electrons.
+   * 0: no data for this insulator, no tunneling current
    */
-  virtual PetscScalar J_VBHT_Tunneling(const PetscScalar &m, const PetscScalar &Tl,
-                                       const PetscScalar &Efn1, const PetscScalar &Efn2,
-                                       const PetscScalar &Ec1,  const PetscScalar &Ec2,
-                                       const PetscScalar &B1,   const PetscScalar &B2,
-                                       const PetscScalar &t) const = 0;
-
-  virtual AutoDScalar J_VBHT_Tunneling(const PetscScalar &m, const AutoDScalar &Tl,
-                                       const AutoDScalar &Efn1, const AutoDScalar &Efn2,
-                                       const AutoDScalar &Ec1,  const AutoDScalar &Ec2,
-                                       const AutoDScalar &B1,   const AutoDScalar &B2,
-                                       const PetscScalar &t) const = 0;
-
-  /**
-   * Valence band electron tunneling
-   */
-  virtual PetscScalar J_VBET_Tunneling(const PetscScalar &m, const PetscScalar &Tl,
-                                       const PetscScalar &Efn1, const PetscScalar &Efn2,
-                                       const PetscScalar &Ec1,  const PetscScalar &Ec2,
-                                       const PetscScalar &Ev1,  const PetscScalar &Ev2,
-                                       const PetscScalar &B1,   const PetscScalar &B2,
-                                       const PetscScalar &t) const = 0;
-
-  virtual AutoDScalar J_VBET_Tunneling(const PetscScalar &m, const AutoDScalar &Tl,
-                                       const AutoDScalar &Efn1, const AutoDScalar &Efn2,
-                                       const AutoDScalar &Ec1,  const AutoDScalar &Ec2,
-                                       const AutoDScalar &Ev1,  const AutoDScalar &Ev2,
-                                       const AutoDScalar &B1,   const AutoDScalar &B2,
-                                       const PetscScalar &t) const = 0;
+  virtual PetscScalar CBET_Alpha() const { return 0.0; }
+  virtual PetscScalar VBHT_Alpha() const { return 0.0; }
+  virtual PetscScalar VBET_Alpha() const { return 0.0; }
 
 };
 
