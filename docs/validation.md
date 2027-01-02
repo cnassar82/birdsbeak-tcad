@@ -38,11 +38,11 @@ Material-aware Mmg2d coarsening enforces strict dopant-inventory conservation ($
 
 ## 7. Measured Silicon End-to-End Benchmark (UCB CMOS 161)
 
-The [UCB CMOS 161 example report](examples/ucbcmos161.html) compares the shipped deck, run end to end in Wafer Fab with v0.5 (28 December 2026), against measured SRP profiles, sheet resistances ($R_s$), quasi-static gate $C$–$V$, $I_D$–$V_G$, $I_D$–$V_D$, $V_t(L)$, Table 8 parameters, and UCB's Appendix F BSIM3v3 SPICE card. For the full calibration history, see `suprem4/doc/ucb161_key_findings_20261225.md` and `suprem4/doc/ucb_cmos161_benchmark.md`.
+The [UCB CMOS 161 example report](examples/ucbcmos161.html) compares the shipped deck, run end to end in Wafer Fab with v0.7 (2 January 2027), against measured SRP profiles, sheet resistances ($R_s$), quasi-static gate $C$–$V$, $I_D$–$V_G$, $I_D$–$V_D$, $V_t(L)$, Table 8 parameters, and UCB's Appendix F BSIM3v3 SPICE card. For the full calibration history, see `suprem4/doc/ucb161_key_findings_20261225.md` and `suprem4/doc/ucb_cmos161_benchmark.md`.
 
 **What was fitted versus checked:** The printed gate length (`0.43 µm` for `0.40 µm` drawn), interface scattering charge (`nint=3e11`), series resistance (`contact_res`), and electrical width (`2.29 / 2.07 µm`) were fitted to the linear transfer curves. The phosphorus interface trap capacity (`trap.max=1.4e14`) was fitted to the PMOS threshold, and the NMOS threshold was watched when selecting Fair & Tsai's published boron segregation (`Seg.0=89.7, Seg.E=0.64`). Output curves, saturation currents, subthreshold swing, and sheet resistances were **not** fitted, and nothing was refitted after introducing the v0.48 wet oxidation rate or the v0.49 dense-block LU solver.
 
-Current v0.5 results at $L = 0.4\,\mu\text{m}$ (plus $L = 1$ and $2\,\mu\text{m}$ roll-off):
+Current v0.7 results at $L = 0.4\,\mu\text{m}$ (plus $L = 1$ and $2\,\mu\text{m}$ roll-off):
 
 | Metric | NMOS | PMOS |
 |---|---|---|
@@ -53,7 +53,7 @@ Current v0.5 results at $L = 0.4\,\mu\text{m}$ (plus $L = 1$ and $2\,\mu\text{m}
 | $I_D$ at 3.3 V drain and $\lvert V_G\rvert$ = 1 / 2 / 3.3 V (Figs. 11–12) | +78 / +7 / +6 % | −20 / −21 / −17 % |
 | Subthreshold swing (Table 8) | 86 (85) mV/dec | 84 (90) mV/dec |
 | $K = \mu C_{ox}$ (Table 8) | 81 (68) µA/V² | 28 (28) µA/V² |
-| $\lvert V_t\rvert$ error at $L$ = 1 / 2 µm (Fig. 18) | −51 / −22 mV | +20 / +8 mV |
+| $\lvert V_t\rvert$ error at $L$ = 1 / 2 µm (Fig. 18) | −51 / −22 mV | +18 / +8 mV |
 
 The NMOS thresholds in UCB's Fig. 15 and Table 8 were measured on a 2.5 µm wide transistor. According to UCB's BSIM3 card, narrow-width LOCOS encroachment raises $V_t$ by 30 to 37 mV, an effect a 2D channel cross-section cannot capture; removing `K3`/`K3b` from the card yields the wide-device row above. Keep in mind that UCB's own NMOS wafers vary by up to 70 mV in $V_t$ across Figs. 12, 15, and Table 8, and the measured PMOS currents in Fig. 11 and Fig. 17 disagree by more than 10 %.
 
@@ -61,7 +61,7 @@ The NMOS thresholds in UCB's Fig. 15 and Table 8 were measured on a 2.5 µm wide
 
 - The p-well holds **25 % more boron** than the measured SRP between 0.25 and 2.45 µm (UCB's own TSUPREM-4 profile holds 50 % more). The n-well agrees within **3 %** in integrated dose.
 - Sheet resistances remain high for N+ S/D (`58` vs. `40 Ω/sq`) and n-well (`989` vs. `770 Ω/sq`); P+ S/D is within 8 % (`74` vs. `80 Ω/sq`).
-- NMOS $V_t$ rolls off by **57 mV** from $L = 2$ to $0.4\,\mu\text{m}$, whereas Berkeley's measured wafers remain nearly flat.
+- NMOS $V_t$ rolls off by **56 mV** from $L = 2$ to $0.4\,\mu\text{m}$, whereas Berkeley's measured wafers remain nearly flat.
 - Gate $C$–$V$ matches accumulation within 2 % (`4.22` vs. `4.14 fF/µm²`) and inversion within 2 % (`3.71` vs. `3.63 fF/µm²` at 2.8 V), but turns on **0.21–0.31 V early** on the rising inversion edge. The measured gate is 100 µm long, so its channel fills slowly from the source and drain. A 2D simulation of such a gate at 1 MHz (`test cv freq=1e6`) puts the edge within 14 mV of the measurement between 2.0 and 2.8 fF/µm². UCB's report does not state the measurement frequency, and the edge depends on it: 0.67 V at 300 kHz, 0.81 V at 1 MHz and 1.13 V at 3 MHz (measured 0.80 V, at 2.0 fF/µm²). Details: `suprem4/doc/genius_ac_20261231.md`.
 - Simulated off-state leakage (`~9e-14 A/µm`) lies far below the measured junction leakage (`1.2e-11 A/µm`). The deck leaves trap-assisted tunneling off (`physics tat=on`), and it has not been rerun with it.
 
@@ -75,7 +75,7 @@ The NMOS thresholds in UCB's Fig. 15 and Table 8 were measured on a 2.5 µm wide
 |---|---|---|
 | UCB CMOS150 ($L = 1.2\,\mu\text{m}$) | `2e10` | Linear current within −1 to +3 % (NMOS) and +2 to +12 % (PMOS) at equal gate drive |
 | UCB CMOS161 ($L = 0.4$–$2.0\,\mu\text{m}$) | `3e11` | Fitted in 1D to gate $C$–$V$ + channel resistance; 2D $L = 1\,\mu\text{m}$ linear current within 1 % (NMOS) and −9 to −3 % (PMOS) at equal overdrive |
-| RIT Sub-CMOS ($L = 2.0\,\mu\text{m}$) | `6e11` | Fitted alongside `qf=8.5e10`, `contact_res=3200`; NMOS $V_t = 0.743$ vs. `0.750 V`, linear RMS `0.6%` |
+| RIT Sub-CMOS ($L = 2.0\,\mu\text{m}$) | `6e11` | Fitted alongside `qf=8.5e10`, `contact_res=3200`; NMOS $V_t = 0.744$ vs. `0.750 V`, linear RMS `0.6%` |
 
 **Cross-process check on UCB CMOS 180.** The [UCB CMOS 180 report](examples/ucbcmos180.html) (run with v0.5 on 28 December 2026) carries over CMOS161's process settings, `nint=3e11`, and electrical width unchanged, adding CMOS180's measured contact resistance plus CMOS161's extra series resistance. Simulating the drawn `0.30 µm` gate yielded roughly $2\times$ too much current, while UCB's SEM photos, DIBL, and body effect point to a `0.40 µm` printed gate. Because the deck therefore sets `grow=0.05` on `POLY` to simulate `0.40 µm`, treat this comparison as a cross-process transfer check rather than a blind test:
 
