@@ -106,8 +106,7 @@ computes. `HC.Peak=` in place of `HC.Rate=` scales the damage so that its larges
 
 - **Which interfaces age:** all those of a semiconductor that has a gate, also below spacers of nitride or any other insulator. Without a gate all
   those of the silicon: there only hot carriers make damage, and a warning says so.
-- **Oxide field:** from Gauss' law for the part of each node's control volume in the insulator that touches the silicon. So it holds for any stack of
-  insulators and beside the edge of the gate. Before, it was the voltage over the distance to the gate, which is only right below a flat gate on one insulator:
+- **Oxide field:** from Gauss' law for the part of each node's control volume in the insulator that touches the silicon, weighted by $\sum_m \varepsilon_m A_m$ using the Si/insulator face areas (`boundary_face_area`, excluding insulator/insulator sidewalls). So it holds for any stack of insulators, beside the edge of the gate, and symmetrically at $\text{SiO}_2$/$\text{Si}_3\text{N}_4$ spacer triple points (dividing by a single region's $\varepsilon$ inflated the $\text{SiO}_2$-side corner field by 12 % and cut TDDB `t63_E` by 27.5×). Before, it was the voltage over the distance to the gate, which is only right below a flat gate on one insulator:
   SiO2/HfO2 had no result, and nodes beside the gate took the field of its corner. Mid-channel values did not change (3.919 MV/cm at 5 nm, 3.328 at 60 nm).
   6 nm of equivalent oxide as SiO2/HfO2 and as SiO2 alone both give 6.589 MV/cm.
 - **"Below gate"** in the damage table marks the nodes whose way to the gate is within 15 degrees of the normal of the interface, up to 2 µm away. Only these
@@ -141,7 +140,7 @@ recovers within microseconds, which this model does not have.
 
 - **Thickness:** the 1/t of the traps was measured from 2.2 to 2.7 nm. Above 5 nm the result says so and gives the `nit=` that keeps the traps of those thin oxides
   (`nit.tox=0`). Two more powers can be given apart for charge and traps: `nf.field=`, `nit.field=`.
-- **Positive stress:** no built-in constants, because SiO2 suffers little and other stacks differ. With `nf=` or `nit=` of your process the test runs, and the charge is that of
+- **Positive stress:** no built-in constants, because SiO2 suffers little and other stacks differ. With `nf=` or `nit=` of your process the test runs (default `nit.tox=0`), and the charge is that of
   trapped electrons. 1.40e11 cm⁻² of them shift VT of an NMOS with 5 nm oxide by +32.2 mV (q N/C: +32.4 mV).
 
 ## Hot carriers (`test hci`)

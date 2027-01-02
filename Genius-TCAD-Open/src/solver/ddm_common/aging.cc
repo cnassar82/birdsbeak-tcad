@@ -107,7 +107,9 @@ static std::map<unsigned int, double> heating_field(const SemiconductorSimulatio
     G[s->first] = 0.0;
   }
   std::sort(order.begin(), order.end());
-  for(int sweep=0; sweep<4; ++sweep)           // the lower node of a side may come after the one that looks at it
+  for(int sweep=0; sweep<20; ++sweep)           // the lower node of a side may come after the one that looks at it
+  {
+    double change = 0.0, largest = 0.0;
     for(size_t k=0; k<order.size(); ++k)
     {
       const unsigned int a = order[k].second;
@@ -124,22 +126,29 @@ static std::map<unsigned int, double> heating_field(const SemiconductorSimulatio
           d[j][0] = X[end[j]] - X[a];
           d[j][1] = Y[end[j]] - Y[a];
           dQ[j] = level[end[j]] - Qa;
-          const double length = std::sqrt(d[j][0]*d[j][0] + d[j][1]*d[j][1]), slope = dQ[j]/length, w = std::exp(-length/relax);
+          const double length = std::sqrt(d[j][0]*d[j][0] + d[j][1]*d[j][1]);
+          if( !(length > 0) ) continue;
+          const double slope = dQ[j]/length, w = std::exp(-length/relax);
           if( slope > steepest ) { steepest = slope; along = w*G[end[j]] + (1 - w)*slope; }
         }
         const double det = d[0][0]*d[1][1] - d[0][1]*d[1][0];
         if( det == 0.0 ) continue;
         const double gx = (dQ[0]*d[1][1] - dQ[1]*d[0][1])/det, gy = (dQ[1]*d[0][0] - dQ[0]*d[1][0])/det, F = std::sqrt(gx*gx + gy*gy);
-        if( !(F > 0) ) continue;
+        if( !(F > 0) || !std::isfinite(F) ) continue;
         // the way up in parts of the two edges
         const double u = (gx*d[1][1] - gy*d[1][0])/det/F, v = (gy*d[0][0] - gx*d[0][1])/det/F;
-        if( u < 0 || v < 0 || !(u + v > 0) ) continue;
+        if( u < 0 || v < 0 || !(u + v > 0) || !std::isfinite(u) || !std::isfinite(v) ) continue;
         const double w = std::exp(-1/(u + v)/relax);
         sum += w*(u*G[end[0]] + v*G[end[1]])/(u + v) + (1 - w)*F;
         ++found;
       }
-      G[a] = found ? sum/found : along;        // none: the way up leaves the semiconductor, the carriers came along its surface
+      const double next = found ? sum/found : along;        // none: the way up leaves the semiconductor, the carriers came along its surface
+      change = std::max(change, std::fabs(next - G[a]));
+      largest = std::max(largest, next);
+      G[a] = next;
     }
+    if( change <= 1e-6*largest ) break;
+  }
   return G;
 }
 
@@ -228,6 +237,21 @@ static std::vector<Interface *> aging_interfaces(SimulationSystem & system, bool
 }
 
 
+/// interface area between the semiconductor node and one adjacent insulator region, without insulator/insulator sidewalls
+static double interface_area(const SimulationSystem & system, const SimulationRegion * semi, const FVM_Node * surface, const FVM_Node * insulator)
+{
+  const SimulationRegion * ins = system.region(insulator->subdomain_id());
+  const BoundaryConditionCollector * bcs = system.get_bcs();
+  for(unsigned int n=0; n<bcs->n_bcs(); ++n)
+  {
+    const BoundaryCondition * bc = bcs->get_bc(n);
+    if( bc->bc_type() == IF_Insulator_Semiconductor && bc->bc_regions().first == semi && bc->bc_regions().second == ins )
+      return surface->boundary_face_area(bc->boundary_id());
+  }
+  return 0.0;
+}
+
+
 /**
  * Gauss' law for the part of the node's control volume in the insulators, as Poisson's equation has it: what comes in from their
  * nodes leaves through the surface of the semiconductor. So it holds for any stack of insulators, for a gate of any shape and
@@ -235,19 +259,22 @@ static std::vector<Interface *> aging_interfaces(SimulationSystem & system, bool
  */
 double Interface::_insulator_field(const Node * node) const
 {
-  const FVM_Node * surface = get_region_fvm_node(node, bc_regions().first), * own = get_region_fvm_node(node, bc_regions().second);
-  double flux = 0.0, area = 0.0;
+  const SimulationRegion * semi = bc_regions().first;
+  const FVM_Node * surface = get_region_fvm_node(node, semi);
+  double flux = 0.0, eps_area = 0.0;
   for(FVM_Node::fvm_ghost_node_iterator g=surface->ghost_node_begin(); g!=surface->ghost_node_end(); ++g)
   {
     const FVM_Node * insulator = g->first;       // two where a spacer of another material begins
     if( !insulator || system().region(insulator->subdomain_id())->type() != InsulatorRegion ) continue;
-    area += g->second.second;
     const double eps = insulator->node_data()->eps(), V0 = insulator->node_data()->psi();
+    // normal field E_n is continuous across a vertical insulator/spacer boundary, while D_n = eps E_n jumps;
+    // use boundary_face_area() so vertical insulator/insulator sidewalls at a triple point are excluded
+    eps_area += eps*interface_area(system(), semi, surface, insulator);
     FVM_Node::fvm_neighbor_node_iterator nb = insulator->neighbor_node_begin();
     for(; nb!=insulator->neighbor_node_end(); ++nb)
       flux += eps*insulator->cv_surface_area(nb->first)*(nb->first->node_data()->psi() - V0)/insulator->distance(nb->first);
   }
-  return area > 0 ? flux/(own->node_data()->eps()*area) : 0.0;
+  return eps_area > 0 ? flux/eps_area : 0.0;
 }
 
 
@@ -268,7 +295,8 @@ void Interface::aging_stress(const std::vector<HotSource> & sources, const doubl
     a.node = *it;
     a.area = 0.0;
     for(FVM_Node::fvm_ghost_node_iterator g=node->ghost_node_begin(); g!=node->ghost_node_end(); ++g)
-      if( g->first == insulator_node ) a.area += g->second.second;
+      if( g->first && system().region(g->first->subdomain_id())->type() == InsulatorRegion )
+        a.area += interface_area(system(), semi, node, g->first);
     const std::map<const Node *, GateAbove>::const_iterator gate = _gate_above.find(*it);
     a.t = gate == _gate_above.end() ? 0.0 : gate->second.t;
     a.below = gate != _gate_above.end() && gate->second.below;
@@ -297,6 +325,11 @@ void Interface::aging_damage(const AgingLaw & law)
   PMIS_Trap * trap = semi->material()->trap;
   if( _aging_levels.empty() && law.makes_traps() )
   {
+    if( semi->on_local_nodes_begin() != semi->on_local_nodes_end() )
+    {
+      const FVM_Node * first = *semi->on_local_nodes_begin();
+      semi->material()->mapping(first->root_node(), first->node_data(), SolverSpecify::clock);
+    }
     const double gap = semi->material()->band->Eg(semi->T_external());
     for(unsigned int i=0; i<LEVELS; ++i)
     {

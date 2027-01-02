@@ -579,14 +579,24 @@ def test_high_k(folder, pool):
     jobs = {name: pool.submit(genius, folder, f"high-k {name}", deck, ranks=n) for name, (deck, n) in decks.items()}
     tests = [pool.submit(fab_test, folder, "bti_high_k", stack(True), "test bti vds=-0.05 vgs.stop=-2 vgs.stress=-3 vgs.step=0.1 times=100 criterion=1e-8 nit=0"),
              pool.submit(fab_test, folder, "tddb_high_k", stack(False), "test tddb vgs.stress=2,4")]
-    field, said = {}, {}
+    field, said, extra = {}, {}, {}
     for name, job in jobs.items():
         names, data = table(job.result() / "s.dat")
-        x, E, below = (data[:, names.index(c)] for c in ("x [um]", "E_ox [V/cm]", "Below gate"))
+        x, E, below, length = (data[:, names.index(c)] for c in ("x [um]", "E_ox [V/cm]", "Below gate", "Length [um]"))
         field[name] = E[np.argmin(abs(x - (0.05 if name == "line" else 0.55)))] / 1e6
         said[name] = "lies behind a second insulator" in (job.result() / "ac.inp.log").read_text(errors="replace")
+        if name in ("spacers", "thin"):
+            extra[name] = (x, E, below, length)
         if name == "line":
             assert 0.035 < x[below > 0].min() < 0.045 and 0.055 < x[below > 0].max() < 0.065, x[below > 0]
+    # symmetric nitride spacers meeting SiO2 at the gate edges: no eps_nit/eps_ox corner spike or area loss
+    sx, sE, sbelow, sL = extra["spacers"]
+    tx, tE, tbelow, tL = extra["thin"]
+    left_c = sE[np.argmin(abs(sx - 0.277))]
+    right_c = sE[np.argmin(abs(sx - 0.823))]
+    assert abs(left_c / right_c - 1) < 1e-4, (left_c, right_c)
+    assert abs(abs(sE[sbelow > 0]).max() / abs(tE[tbelow > 0]).max() - 1) < 0.02, (abs(sE[sbelow > 0]).max(), abs(tE[tbelow > 0]).max())
+    assert abs(sL.sum() / tL.sum() - 1) < 1e-4, (sL.sum(), tL.sum())
     (_, bti), = tests[0].result()
     (_, tddb), = tests[1].result()
     bti, tddb = bti["result"], tddb["result"]
@@ -761,8 +771,10 @@ def test_cards():
     assert "HC.LambdaN=4.9e-07 HC.LambdaP=2.9645e-07 HC.Reach=9e-07 HC.Relax=6.5e-06" in cards_of(hci.format("-")), cards_of(hci.format("-"))
     text = cards_of("test bti vds=-0.05 vgs.stop=-2 vgs.stress=-3 times=1 nf=1e12 nf.time=0.2 nf.ea=0 nit=1e12 nit.time=0.3 nit.ea=0 field.power=2")
     assert "Nf=1e+12 Nf.Power=2 Nit=1e+12 Nit.Power=2 Nit.Tox=1" in text and "Field=" not in text, text
-    text = cards_of("test bti vds=0.05 vgs.stop=2 vgs.stress=3 times=1 nit=1e12 nit.ea=0 nf.field=3 nit.field=4 nit.tox=0")
+    text = cards_of("test bti vds=0.05 vgs.stop=2 vgs.stress=3 times=1 nit=1e12 nit.ea=0 nf.field=3 nit.field=4")
     assert "AGING Type=Damage Field=Positive Nf=0 Nf.Power=3 Nit=1e+12 Nit.Power=4 Nit.Tox=0" in text, text
+    text = cards_of("test bti vds=0.05 vgs.stop=2 vgs.stress=3 times=1 nit=1e12 nit.ea=0 nit.tox=1")
+    assert "Nit.Tox=1" in text, text
     hot = "test tddb vgs.stress=5,6 law.1e=-11,250,{}"
     for delta, accepted in (("0.06", True), ("0.07", False)):                         # life must fall with the field at 500 K
         test = device_deck.parse("CONTACT Type=OhmicContact ID=x\n" + hot.format(delta)).tests[0]
@@ -856,7 +868,11 @@ def test_reports():
         sudden = made_up(folder, bti.format(0, -2), lambda t: 0.0 if t < 50 else 0.1)
         assert "lifetime_s" not in sudden and "is reached between 1 s and 100 s" in sudden["note"], sudden
         thick = made_up(folder, bti.format(0, -2), law, change=lambda f: [p.write_text(p.read_text().replace(f"{2.5:.10e}", f"{12:.10e}")) for p in f.glob("*_stress.dat")])
-        assert "not checked at 12 nm" in thick["note"] and "note" not in made_up(folder, bti.format(0, -2) + " nit=0 nit.tox=0", law)
+        assert "not checked at 12 nm" in thick["note"]
+        no_nit = made_up(folder, bti.format(0, -2) + " nit=0", law, change=lambda f: [p.write_text(p.read_text().replace(f"{2.5:.10e}", f"{12:.10e}")) for p in f.glob("*_stress.dat")])
+        assert "note" not in no_nit, no_nit
+        empty_bti = made_up(folder, bti.format(0, -2), law, change=lambda f: (f / "bti_stress.dat").write_text("", encoding="utf-8"))
+        assert empty_bti["status"] == "stopped_early" and "stress field table" in empty_bti["note"], empty_bti
         electrons = made_up(folder, bti.format(0, -2).replace("vgs.stress=-3", "vgs.stress=3") + " nf=1e11", law)
         assert electrons["status"] == "no_oxide_field" and "electrons" in electrons["note"], electrons        # the field of these tables pulls holes
         # more traps than max= also after a run that stopped early; the life does not come from the losses that stand still
@@ -866,6 +882,10 @@ def test_reports():
         assert abs(log(full["life_ratio"]) - log(1e3) + log(0.01 / law(alone)) / reliability.HC_POWER) < 1e-6, full
         steep = made_up(folder, hci.format("") + " power=0.002", law)
         assert not {"life_ratio", "lifetime_s"} & steep.keys() and "times that under stress: no number for a life" in steep["note"], steep
+        huge_life = made_up(folder, hci.format("").replace("measured=1", "measured=1e-100"), law)
+        assert "life_ratio" in huge_life and "lifetime_s" not in huge_life and "extrapolated life" in huge_life["note"], huge_life
+        empty_hci = made_up(folder, hci.format(""), law, change=lambda f: (f / "hci_stress.dat").write_text("", encoding="utf-8"))
+        assert empty_hci["status"] == "stopped_early" and "hot-carrier stress table" in empty_hci["note"], empty_hci
         dead = made_up(folder, hci.format(""), law, change=lambda f: [write_table(p, {"Vapp(source) [V]": np.array([0, 5.0]), "I(source) [A]": np.zeros(2)}) for p in f.glob("*_reverse.dat")])
         assert "dIdsat_rev_pct" not in dead and "dIdsat_pct" in dead, dead
         loops(folder)

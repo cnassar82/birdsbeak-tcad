@@ -1,6 +1,6 @@
 # Troubleshooting, FAQ, and Known Limitations
 
-When a process deck stops early or a device curve looks off, the cause is usually one of two things: a deck syntax or solver-convergence issue you can fix directly, or a documented modeling limitation of the current engine. The first section covers diagnosing and fixing common Wafer Fab, SUPREM-IV, and Genius failures; the second lists known limitations in v0.6.
+When a process deck stops early or a device curve looks off, the cause is usually one of two things: a deck syntax or solver-convergence issue you can fix directly, or a documented modeling limitation of the current engine. The first section covers diagnosing and fixing common Wafer Fab, SUPREM-IV, and Genius failures; the second lists known limitations in v0.7.
 
 ## Troubleshooting in Wafer Fab
 
@@ -60,7 +60,7 @@ Use your browser's built-in zoom controls (`Ctrl +` / `Ctrl −`, or `Cmd +` / `
 
 ---
 
-## Known Limitations (v0.6)
+## Known Limitations (v0.7)
 
 1. **Silicide in RIT Adv-CMOS 2014:** The `rit_advcmos2014` deck omits the optional $\text{TiSi}_2$ salicide step. Model extrinsic series resistance via per-contact `contact_res` in Genius (see `ucbcmos161` for a full titanium salicide example).
 2. **$\text{N}_2\text{O}$ gate anneals:** SUPREM-IV has no $\text{N}_2\text{O}$ ambient model. Flows with $\text{N}_2\text{O}$ segments run them in $\text{N}_2$ with a final $\text{O}_2$ soak calibrated to the target $t_{\text{ox}}$.

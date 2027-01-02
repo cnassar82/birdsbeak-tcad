@@ -283,13 +283,13 @@ def bti_cards(values, number, magnitude, fmt):
     meta.update(stress_V=stress, limit_V=magnitude("limit"))
     nf, nit, nf_time, nf_ea, nit_time, nit_ea, power, tox = (time_tests._optional(values, name, number, default) for name, default in (
         ("nf", NF if stress < 0 else 0.0), ("nit", NIT if stress < 0 else 0.0), ("nf_time", NF_TIME), ("nf_ea", NF_EA), ("nit_time", NIT_TIME),
-        ("nit_ea", NIT_EA), ("field_power", NBTI_FIELD), ("nit_tox", NIT_TOX)))
+        ("nit_ea", NIT_EA), ("field_power", NBTI_FIELD), ("nit_tox", NIT_TOX if stress < 0 else 0)))
     nf_power, nit_power = (time_tests._optional(values, name, number, power) for name in ("nf_field", "nit_field"))
     if nf < 0 or nit < 0 or tox < 0:
         raise ValueError("The prefactors nf= and nit= and the power nit.tox= are 0 or more.")
     if not (0 < nf_time < 1 and 0 < nit_time < 1) or min(nf_power, nit_power) <= 0:
         raise ValueError("nf.time= and nit.time= are powers between 0 and 1, and field.power=, nf.field= and nit.field= are above 0.")
-    meta["nit_tox"] = tox
+    meta["nit_tox"], meta["has_nit"] = tox, nit > 0
     cards = ["SOLVE Type=Equilibrium"]
     bias = _Bias(cards, magnitude("ramp_step"), fmt)
     bias.go(gate, start, prefix + "_ramp")
@@ -428,8 +428,10 @@ def _aged(directory, measurement):
 
 
 def _largest_damage(directory, measurement, k):
-    """(fixed charge, interface traps) in cm^-2 of the worst node after the k-th stress time"""
-    table = time_tests._table(directory, f"{measurement['prefix']}_t{k:02}_damage.dat")
+    """(fixed charge, interface traps) in cm^-2 of the worst node after the k-th stress time, (None, None) if missing"""
+    table = _rows(directory, f"{measurement['prefix']}_t{k:02}_damage.dat")
+    if table is None:
+        return None, None
     return tuple(float(time_tests._column(table, column).max()) for column in ("dNf [cm-2]", "dNit [cm-2]"))
 
 
@@ -472,7 +474,9 @@ def bti_result(directory, measurement):
         return out
     column = _threshold(rows, notes)
     times, shift = [row[0] for row in rows.values()], [row[column] for row in rows.values()]
-    table = time_tests._table(directory, measurement["prefix"] + "_stress.dat")
+    table = _rows(directory, measurement["prefix"] + "_stress.dat")
+    if table is None:
+        return {"status": "stopped_early", "note": "Genius wrote no stress field table"}
     positive = measurement["stress_V"] > 0          # only a field that pulls holes, here electrons, to the surface does damage
     field, _, thickness = _oxide(table)
     field = (1 if positive else -1) * field
@@ -481,7 +485,7 @@ def bti_result(directory, measurement):
         out.update({"status": "no_oxide_field", "note": "no damage was calculated: there is no gate within 2 um of the silicon, or its field "
                     f"does not pull {'electrons' if positive else 'holes'} to the surface"})
         return out
-    if not positive and measurement.get("nit_tox") and float(thickness.min()) > 5:
+    if measurement.get("has_nit", not positive) and measurement.get("nit_tox") and float(thickness.min()) > 5:
         notes.append("the law of the interface traps, 1/thickness, comes from 2.2-2.7 nm oxides and is not checked at "
                      f"{float(thickness.min()):.3g} nm; nit={NIT / 2.5:.2g} nit.tox=0 gives as many as in those oxides")
     if last := _after_ten_years(rows):
@@ -575,7 +579,9 @@ def _end(directory, file, contact, bias):
 
 def _hottest(directory, name):
     """(hot carriers in A/cm, the field that heated them in V/cm, x in um) where most of them reach the interface"""
-    table = time_tests._table(directory, name)
+    table = _rows(directory, name)
+    if table is None:
+        raise ValueError(f"{name}: empty stress table")
     hot, heat, x = (time_tests._column(table, column) for column in ("I_hot [A/cm]", "F_hot [V/cm]", "x [um]"))
     at = int(hot.argmax())
     return float(hot[at]), float(heat[at]), float(x[at])
@@ -600,7 +606,10 @@ def hci_result(directory, measurement):
     change = lambda k, way: 100 * (drive[k][way] / drive[0][way] - 1) if drive[0][way] > 0 else None  # noqa: E731
     rows = {k: (*row, change(k, 0), change(k, 1)) for k, row in rows.items()}
     electrons = measurement["Vds_V"] > 0
-    _, heat, x = _hottest(directory, measurement["prefix"] + "_stress.dat")
+    try:
+        _, heat, x = _hottest(directory, measurement["prefix"] + "_stress.dat")
+    except (OSError, ValueError, IndexError):
+        return {"status": "stopped_early", "note": "Genius wrote no hot-carrier stress table"}
     out.update({"Idsat_A": drive[0][0], "F_heat_MV_cm": heat / 1e6, "x_damage_um": x, "n_time": measurement["power"],
                 "Vgs_stress_V": measurement["gate_stress_V"]})
     if last := _after_ten_years(rows):
@@ -608,9 +617,10 @@ def hci_result(directory, measurement):
         column = _threshold(rows, notes)
         out.update({"dVT_mV": row[column], "dgm_pct": row[3], "dIdlin_pct": row[4], "dIdsat_pct": row[5], "dIdsat_rev_pct": row[6],
                     "dNit_cm2": _largest_damage(directory, measurement, k)[1]})
-    full = [k for k in rows if _largest_damage(directory, measurement, k)[1] > 0.999 * measurement["most_cm2"]]
-    if full:
-        notes.append(f"after {time_name(rows[min(full)][0])} the traps reach max= ({measurement['most_cm2']:g} cm-2): the law was fitted to less than 1e12, "
+    full = [k for k in drive if k and (_largest_damage(directory, measurement, k)[1] or 0.0) > 0.999 * measurement["most_cm2"]]
+    full_rows = [k for k in rows if k in full]
+    if full_rows:
+        notes.append(f"after {time_name(rows[min(full_rows)][0])} the traps reach max= ({measurement['most_cm2']:g} cm-2): the law was fitted to less than 1e12, "
                      "so the later losses are no prediction")
     ln_ratio = _ln_life_ratio(directory, measurement, drive, full) if electrons else None
     if electrons:
@@ -624,7 +634,12 @@ def hci_result(directory, measurement):
         notes.append("the law was fitted to an NMOS and no measurement backs it for a PMOS: no life is given, the density of the traps is a guess, "
                      "and electrons trapped in the oxide are not modelled")
     elif measurement["measured_pct"] and "life_ratio" in out:
-        out["lifetime_s"] = _seconds(log(measurement["measured_s"]) + log(measurement["limit_pct"] / measurement["measured_pct"]) / measurement["power"] + ln_ratio)
+        ln_life = log(measurement["measured_s"]) + log(measurement["limit_pct"] / measurement["measured_pct"]) / measurement["power"] + ln_ratio
+        life = _seconds(ln_life)
+        if life is None:
+            notes.append(f"the extrapolated life is 1e{ln_life / log(10):.0f} s: no number for a life")
+        else:
+            out["lifetime_s"] = life
     else:
         notes.append("the losses of current are those of the transistor the law was fitted to; on two other technologies they were up to 2 times too "
                      "large and 3 to 5 times too small; a life needs one measured loss (measured=, measured.time=)")

@@ -83,11 +83,17 @@ ELECTRICAL = (
     ("tpLH_s", "tpLH", "ps", 1e12),
     ("window_mV", "VT window", "mV", 1.0),
     ("dVT_mV", "ΔVT (10 y)", "mV", 1.0),
+    ("dIdsat_pct", "ΔIdsat (10 y)", "%", 1.0),
+    ("dIdsat_rev_pct", "ΔIdsat rev (10 y)", "%", 1.0),
+    ("dNf_cm2", "ΔNf (10 y)", "cm⁻²", 1.0),
+    ("dNit_cm2", "ΔNit (10 y)", "cm⁻²", 1.0),
     ("life_ratio", "Hot carriers: life at the supply / at the stress", "", 1.0),
     ("lifetime_s", "Life", "s", 1.0),
+    ("E_ox_MV_cm", "E ox", "MV/cm", 1.0),
     ("t_ppm_E_s", "Oxide life (E model)", "s", 1.0),
     ("t_ppm_1E_s", "Oxide life (1/E model)", "s", 1.0),
-    ("V10y_E_V", "V for 10 y", "V", 1.0),
+    ("V10y_E_V", "V for 10 y (E)", "V", 1.0),
+    ("V10y_1E_V", "V for 10 y (1/E)", "V", 1.0),
 )
 _CACHE: dict = {}
 _LOCK = threading.Lock()
@@ -314,9 +320,9 @@ def table(deck: Path, text: str, tree: dict) -> dict:
                 several = len(kinds[test["kind"]]) > 1
                 found = metrics(test["result"], per_um)
                 missing = failure(test["kind"], test["result"])
-                if missing:
+                if missing and test["kind"] == "BVDSS" and "BVDSS_V" not in test["result"]:
                     found.append(("BVDSS_V", "BVDSS", "V", None))
-                for metric, label, unit, value in found:
+                for index, (metric, label, unit, value) in enumerate(found):
                     column = f"elec:{prefix if several else test['kind']}:{metric}"
                     used_electrical.setdefault(column, (f"{label} ({prefix})" if several else label, unit,
                                                         ELECTRICAL.index(next(e for e in ELECTRICAL if e[0] == metric))))
@@ -324,6 +330,12 @@ def table(deck: Path, text: str, tree: dict) -> dict:
                         row_notes[column] = missing
                     else:
                         values[column] = value
+                        if missing and index == 0:
+                            row_notes[column] = missing
+                if missing and not found:
+                    column = f"elec:{prefix if several else test['kind']}:status"
+                    used_electrical.setdefault(column, (f"{test['kind']} ({prefix})" if several else test["kind"], "", len(ELECTRICAL)))
+                    row_notes[column] = missing
         rows.append({"wafer": number, "values": values, "notes": row_notes})
     for column, (label, unit, order) in sorted(used_electrical.items(), key=lambda item: (item[1][2], item[0])):
         columns.append({"id": column, "label": label, "unit": unit, "group": "Electrical"})

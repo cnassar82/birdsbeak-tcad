@@ -1494,9 +1494,10 @@ def measurement_summary(measurement: dict | None) -> str:
             summary = " • " + ", ".join(parts) if parts else summary
         elif kind in _workbench_module("reliability").KINDS:
             parts = [f"{name} = {result[key]:.4g} {unit}".rstrip() for name, key, unit in (
-                ("window", "window_mV", "mV"), ("ΔVT (10 y)", "dVT_mV", "mV"), ("new traps (10 y)", "dNit_cm2", "cm⁻²"),
-                ("life at the supply / at the stress", "life_ratio", ""), ("life", "lifetime_s", "s"), ("life (E model)", "t_ppm_E_s", "s"),
-                ("life (1/E)", "t_ppm_1E_s", "s"), ("V for 10 y", "V10y_E_V", "V")) if key in result]
+                ("window", "window_mV", "mV"), ("ΔVT (10 y)", "dVT_mV", "mV"), ("ΔIdsat (10 y)", "dIdsat_pct", "%"),
+                ("new traps (10 y)", "dNit_cm2", "cm⁻²"), ("life at the supply / at the stress", "life_ratio", ""),
+                ("life", "lifetime_s", "s"), ("life (E model)", "t_ppm_E_s", "s"), ("life (1/E)", "t_ppm_1E_s", "s"),
+                ("V for 10 y (E)", "V10y_E_V", "V"), ("V for 10 y (1/E)", "V10y_1E_V", "V")) if key in result]
             summary = " • " + ", ".join(parts) if parts else summary
         elif kind == "MOS carriers vs VG":
             parts = []

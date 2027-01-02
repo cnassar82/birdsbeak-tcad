@@ -67,13 +67,7 @@ Most new tests agree with theory or with a second solver, but not yet with a waf
 
 ## 4. Tests that nothing runs
 
-`tests/run_all.sh` and GitHub leave these out. They were run by hand, or not at all since the no-3D decision:
-
-- `test_viewer_web.py` and `test_maskdeck.py`: no main part, so as scripts they do nothing. Run them with pytest.
-- `test_genius_tet4_fvm.py` (3D), also pytest only.
-- `test_genius_dopant_export.py`.
-
-Adding the first two to the `gui` part of `run_all.sh` is a small job and worth doing before the merge.
+`tests/run_all.sh` and GitHub CI run `test_maskdeck.py`, `test_genius_dopant_export.py`, and (with `pytest` installed in the `gui` job) `test_viewer_web.py`. Only `test_genius_tet4_fvm.py` (3D, pytest) remains outside `run_all.sh` and is run manually with pytest (35/35 passed alongside `test_viewer_web.py` on 2027-01-01).
 
 ## 5. Suggested order
 

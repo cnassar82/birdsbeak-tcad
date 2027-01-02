@@ -404,7 +404,7 @@ For a mask deck, each device runs `genius/<device>.inp` beside `process.in`. To 
 
 When you run wafers in Wafer Fab, each device executes its process flow followed by its electrical tests on the final structure ([Electrical tests](wafer-fab.md#electrical-tests)). Editing a Genius file invalidates only the electrical row, so the process nodes stay cached. Use **Set up tests…** (when no device has tests yet), **✎ Edit tests**, or the **Electrical** view to create and edit these files with forms.
 
-A device file uses standard Genius syntax extended with three Bird's Beak TCAD cards (`physics`, `CONTACT`, and `test`). Wafer Fab writes `IMPORT`, the resolved electrode bindings, equilibrium solves, and `END`, plus `GLOBAL` and `METHOD` unless your file defines them before the first `test` card (do not write `IMPORT` or `END` yourself):
+A device file uses standard Genius syntax extended with four Bird's Beak TCAD cards (`physics`, `trap`, `CONTACT`, and `test`). Wafer Fab writes `IMPORT`, the resolved electrode bindings, equilibrium solves, and `END`, plus `GLOBAL` and `METHOD` unless your file defines them before the first `test` card (do not write `IMPORT` or `END` yourself):
 
 ```
 physics mobility=IALM qf=1e10 vandort=on            # BOUNDARY / PMI / MODEL for every interface and region
@@ -421,17 +421,9 @@ SOLVE Type=DCSWEEP VScan=drain VStart=0 VStep=-0.5 VStop=-10 out.prefix=breakdow
 
 Summary of device-file rules:
 
-- **`physics`** (at most one per file): accepts `mobility` (`default`, `IALM`, `Lucent`, `Philips`, `Lombardi`, `HP`, `Constant`), `qf` (cm⁻²), `dit` (cm⁻² eV⁻¹), `nint` (cm⁻², `IALM` only), `fermi` (`on`/`off`), `damping` (`on`/`off`), `poly_depletion` (`on`/`off`), `poly_active_max` (cm⁻³), `vandort` (`on`/`off`), `quantum` (`off`/`on`/`holes`/`both`), `bbt` (`off`/`local`/`hurkx`/`nonlocal`), `bbt_constants` (`genius`/`indirect`), `srh` (`on`/`off`), `srh_tau` (s), `auger` (`on`/`off`), `tat` (`off`/`hurkx`/`nonlocal`), `impact` (`on`/`off`), `surface_recomb` (cm/s), `gate_tunneling` (`off`/`direct`/`fn`), `hot_carrier` (`on`/`off`), `contact_res` (Ω·µm), `silicide_resistive` (`on`/`off`), `schottky_tunneling` (`on`/`off`), `schottky_mn`, and `schottky_mp` (electron masses). See [Physical Models](#physical-models).
+- **`physics`** (at most one per file): accepts `mobility` (`default`, `IALM`, `Lucent`, `Philips`, `Lombardi`, `HP`, `Constant`), `qf` (cm⁻²), `dit` (cm⁻² eV⁻¹), `nint` (cm⁻², `IALM` only), `fermi` (`on`/`off`), `damping` (`on`/`off`), `poly_depletion` (`on`/`off`), `poly_active_max` (cm⁻³), `vandort` (`on`/`off`), `quantum` (`off`/`on`/`holes`/`both`), `bbt` (`off`/`local`/`hurkx`/`nonlocal`), `bbt_constants` (`genius`/`indirect`), `srh` (`on`/`off`), `srh_tau` (s), `auger` (`on`/`off`), `tat` (`off`/`hurkx`/`nonlocal`), `impact` (`on`/`off`), `surface_recomb` (cm/s), `gate_tunneling` (`off`/`direct`/`fn`), `hot_carrier` (`on`/`off`), `contact_res` (Ω·µm), `silicide_resistive` (`on`/`off`), `schottky_tunneling` (`on`/`off`), `schottky_mn`, `schottky_mp` (electron masses), `temp` (K), `self_heating` (`off`/`lattice`/`energy`), and `rth` (K·µm/W). See [Physical Models](#physical-models).
+- **`trap`** (any number, before the first `test` card): adds discrete levels or exponential band tails (`type=bulk|interface`, `charge=acceptor|donor`, `density=`, `shape=level|tail`, `energy=` or `width=`, `sigma=`, `sigman=`, `sigmap=`).
 - **`CONTACT`** (must appear before the first `test` card, with unique `ID=`): accepts `Type=GateContact|OhmicContact|SchottkyContact`, `ID=<name>`, `WorkFunction=<eV>` (required for `GateContact` and `SchottkyContact`, 2.0 to 7.0 eV), `Label=<gds-label>|top|topside|backside|internal|<a+b>`, `Material=poly|aluminum|titanium|tisi2|molybdenum|cobalt|cosi|cosi2|nickel|nisi|nisi2`, and for `Label=internal` (`OhmicContact` only) `Depth=<µm>` or `Y=<µm>` plus `Side=both|left|right`.
-- **`test`** (up to 12 tests per device, each with a unique `prefix=`):
-    - `transfer`: `vds`, `vgs.stop`, and optionally `vgs.start`, `vgs.step`, `ramp`, `criterion`, `vds.high`, `body`, `vbs`, `phi_b`.
-    - `output`: `vgs` (comma-separated), `vds.stop`, and optionally `vds.step`, `ramp`.
-    - `bvdss`: `vds.stop`, and optionally `vds.step`, `criterion`, `impact` (`existing`/`local`), `region`.
-    - `cv`: `vg.start`, `vg.stop`, and optionally `vg.step`, `x_center`, `half_width`.
-    - `diode`: optionally `v.forward`, `v.reverse`, `v.step`, `reverse.step`, `criterion`, `rev.criterion`, `impact` (`existing`/`local`), `region`.
-    - `gummel`: `vce`, `vbe.stop`, and optionally `vbe.start`, `vbe.step`, `ramp`.
-    - `icvce`: `ib` (comma-separated, A), `vce.stop`, and optionally `vce.step`.
-    - `custom`: `prefix=`, followed by your own Genius `SOLVE`, `EXPORT`, or `HOOK` cards.
-    - Every non-custom test also takes `prefix=` and its electrode overrides (`drain`, `gate`, `source`, `body`; `gate`, `body` for `cv`; `anode`, `cathode` for `diode`; `emitter`, `base`, `collector` for `gummel` and `icvce`).
+- **`test`** (up to 12 tests per device, each with a unique `prefix=`): supports `transfer`, `output`, `bvdss`, `cv` (with optional `freq=`), `ac`, `diode`, `gummel`, `icvce`, `transient`, `inverter`, `see`, `optical`, `hysteresis`, `bti`, `hci`, `tddb`, and `custom` (see [Electrical Tests](#electrical-tests) for the complete keyword and terminal-override tables).
 - **Card placement and DOE factors:** Genius cards (`MODEL`, `PMI`, `# @env ...`) before the first `test` card apply to every test run before equilibrium; `SOLVE`, `EXPORT`, and `HOOK` cards must follow a `test` card and belong only to that test's run. `{{name=value}}` DOE factors work inside Genius files just as in `process.in`, and appear automatically in Wafer Fab's DOE panel.
 - **Polarity:** Write all biases and currents in the device's own polarity (negative for PMOS and PNP devices).

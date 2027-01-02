@@ -1958,6 +1958,39 @@ def test_currents_per_width():
     assert [m for m, *_ in fab_results.metrics(result, None)] == ["VT_V"]
     lost = {"status": "current_lost_after_breakdown", "breakdown_near_V": 13.4, "criterion_A": 1e-6}
     assert "near 13.4 V" in fab_results.failure("BVDSS", lost) and not fab_results.failure("BVDSS", {"BVDSS_V": 1.0, "status": "x"})
+    # Non-BVDSS tests with a note (e.g. hci, bti) must never produce a phantom BVDSS column in fab_results.table()
+    import fab_electrical, fab_run, reliability
+    with tempfile.TemporaryDirectory() as tmp:
+        deck = Path(tmp) / "p.in"
+        deck.write_text(DECK, encoding="utf-8")
+        root = fab_run.fab_root(deck)
+        seg = root / "seg" / "case-001"
+        seg.mkdir(parents=True)
+        (seg / "hci.measurement.json").write_text(json.dumps({
+            "kind": reliability.HCI, "prefix": "hci",
+            "result": {"status": "curve_ready", "dIdsat_pct": -2.5, "life_ratio": 12.0, "note": "fitted to one NMOS"},
+        }), encoding="utf-8")
+        (seg / "bti.measurement.json").write_text(json.dumps({
+            "kind": reliability.BTI, "prefix": "bti",
+            "result": {"status": "no_oxide_field", "note": "no gate in reach"},
+        }), encoding="utf-8")
+        ckpt = Path(tmp) / "done.tif3d"
+        ckpt.write_text("ok\n", encoding="utf-8")
+        fab_run.write_node(root, "k_elec", {
+            "status": "ok", "kind": fab_electrical.ROW_ID, "segment": str(seg.parent), "case": "case-001", "dim": 2,
+            "tests": {
+                "hci": {"kind": reliability.HCI, "report": "hci.measurement.json"},
+                "bti": {"kind": reliability.BTI, "report": "bti.measurement.json"},
+            },
+        }, checkpoint=ckpt)
+        tree = {"dimensions": [], "wafers": [{"number": 1, "choice": {}}],
+                "nodes": [{"key": "k_elec", "row": 1, "kind": fab_electrical.ROW_ID, "wafers": [1]}]}
+        tbl = fab_results.table(deck, DECK, tree)
+        col_ids = [c["id"] for c in tbl["columns"]]
+        assert not any("BVDSS" in cid for cid in col_ids), col_ids
+        assert any(cid.endswith(":dIdsat_pct") for cid in col_ids), col_ids
+        assert tbl["rows"][0]["notes"][f"elec:{reliability.HCI}:dIdsat_pct"] == "fitted to one NMOS"
+        assert tbl["rows"][0]["notes"][f"elec:{reliability.BTI}:status"] == "no gate in reach"
 
 
 def test_page_keeps_factors_of_an_unreadable_deck():
