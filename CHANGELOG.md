@@ -2,9 +2,13 @@
 
 All notable changes in Bird's Beak TCAD (Open TCAD up to v0.46) relative to upstream **SUPREM-IV.GS (9433)** and **Genius Open-Source Edition (1.7.4)**.
 
-## [Unreleased]
+## [0.7.0] — 2027-01-02
 
-SUPREM-IV and Genius changed, so updating needs the full `./install.sh`.
+Device simulation in Genius and Wafer Fab: AC and RF tests, gate current solved with the device, density gradient in 2D transistors, temperature and self-heating, tests in time, tunneling along a path, traps and hysteresis, and ageing tests. Both SUPREM-IV and Genius changed, so updating needs the full `./install.sh` (not `./install.sh --update`).
+
+With Docker, this is the first image since v0.5.1 and includes everything in v0.6.0: the checks of v0.6.0 failed on GitHub, because one test looked for SUPREM-IV in a folder that the image does not have, so no v0.6.0 image was published.
+
+- **Genius tests that also run SUPREM-IV** use the installation under test. `test_viewer_web.py` now runs on GitHub too.
 
 - **Leakage and breakdown runs in Genius are 2.4 to 4.7 times as fast**, with the same currents: `tat=on`, `bbt=`, `impact=local` and the mobility forces `EJ`/`EQF` now use the fast DDML1 assembly. A small 2D transistor with `tat=on` takes 34 s in place of 130 s. Report: `suprem4/doc/genius_fast_leakage_20261231.md`; test: `suprem4/tests/test_genius_assembly.py`.
 - **Corrected in Genius:** a small false field on quadrilateral elements (up to 2.5e-13 V per element), and the mobility with `II.Force=EdotJ` together with `Mob.Force=EJ` or `EQF`.
