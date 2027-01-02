@@ -857,7 +857,9 @@ void FVM_NonlinearSolver::set_petsc_linear_solver_type()
 
 
       ierr = PCFactorSetReuseFill(pc, PETSC_TRUE);genius_assert(!ierr);
-      ierr = PCFactorSetReuseOrdering(pc, PETSC_TRUE); genius_assert(!ierr);
+      // Never for LU: when the matrix gets new entries, PETSc 3.19 (Ubuntu 24.04; not 3.24) then keeps the old MUMPS
+      // analysis and factors the new matrix in the old structure. With the same entries nothing changes.
+      ierr = PCFactorSetReuseOrdering(pc, PETSC_FALSE); genius_assert(!ierr);
       // prevent zero pivot in LU factorization
       ierr = PCFactorSetColumnPivot(pc, 1.0); genius_assert(!ierr);
       //ierr = PCFactorReorderForNonzeroDiagonal(pc, 1e-20); genius_assert(!ierr);<-- Caught signal number 11 SEGV error will occure when diag value < 1e-20
@@ -1013,7 +1015,7 @@ void FVM_NonlinearSolver::set_petsc_preconditioner_type()
           //ierr = set_petsc_option("-mat_mumps_cntl_4","0.0",false);  genius_assert(!ierr); //static pivot
 #endif
           ierr = PCFactorSetReuseFill(pc, PETSC_TRUE);genius_assert(!ierr);
-          ierr = PCFactorSetReuseOrdering(pc, PETSC_TRUE); genius_assert(!ierr);
+          ierr = PCFactorSetReuseOrdering(pc, PETSC_FALSE); genius_assert(!ierr);
           ierr = PCFactorSetColumnPivot(pc, 1.0); genius_assert(!ierr);
           ierr = PCFactorSetShiftType(pc, MAT_SHIFT_NONZERO);genius_assert(!ierr);
           return;
@@ -1027,7 +1029,7 @@ void FVM_NonlinearSolver::set_petsc_preconditioner_type()
           ierr = set_petsc_option("-mat_mumps_icntl_14", MUMPS_ICNTL_14,false);  genius_assert(!ierr);
           ierr = set_petsc_option("-mat_mumps_icntl_23", MUMPS_ICNTL_23,false);  genius_assert(!ierr);
           ierr = PCFactorSetReuseFill(pc, PETSC_TRUE);genius_assert(!ierr);
-          ierr = PCFactorSetReuseOrdering(pc, PETSC_TRUE); genius_assert(!ierr);
+          ierr = PCFactorSetReuseOrdering(pc, PETSC_FALSE); genius_assert(!ierr);
           ierr = PCFactorSetColumnPivot(pc, 1.0); genius_assert(!ierr);
           ierr = PCFactorSetShiftType(pc,MAT_SHIFT_NONZERO);genius_assert(!ierr);
 #else
@@ -1100,7 +1102,7 @@ void FVM_NonlinearSolver::set_petsc_preconditioner_type()
         ierr = set_petsc_option("-sub_pc_type","ilu"); genius_assert(!ierr);
 #endif
         ierr = set_petsc_option("-sub_pc_factor_reuse_fill","1"); genius_assert(!ierr);
-        ierr = set_petsc_option("-sub_pc_factor_reuse_ordering","1"); genius_assert(!ierr);
+        ierr = set_petsc_option("-sub_pc_factor_reuse_ordering","0"); genius_assert(!ierr);
         ierr = set_petsc_option("-sub_pc_factor_shift_type","NONZERO"); genius_assert(!ierr);
         return;
       }
