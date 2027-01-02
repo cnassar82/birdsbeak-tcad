@@ -38,6 +38,7 @@ import re
 import shutil
 import threading
 import time
+import traceback
 
 import deck_points
 from deck_points import cards, unmark
@@ -561,6 +562,7 @@ class FabRun:
                         break
                 time.sleep(0.2)
         except Exception as error:  # keep the record honest: a crash of the loop fails the run
+            traceback.print_exc()       # where it happened, for the server's log
             self.message = f"The wafer fab runner stopped: {type(error).__name__}: {error}"
             with self.lock:
                 for s in self.segments:

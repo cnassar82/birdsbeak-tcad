@@ -68,11 +68,15 @@ class RunGuard:
         except OSError:
             size = 0
         if size > self.position:
-            with self.log.open("rb") as stream:
-                stream.seek(self.position)
-                chunk = stream.read()
-                self.position = stream.tell()          # may be past `size`: the simulator writes on
-            self.last_growth = now
+            try:
+                with self.log.open("rb") as stream:
+                    stream.seek(self.position)
+                    chunk = stream.read()
+            except OSError:              # now and then on a Windows drive in WSL (Errno 61): read it at the next check
+                chunk = b""
+            if chunk:
+                self.position += len(chunk)            # may be past `size`: the simulator writes on
+                self.last_growth = now
             *lines, self.partial = (self.partial + chunk).split(b"\n")      # the last line may be half written
             for line in (raw.decode("utf-8", errors="replace") for raw in lines):
                 self.peak = max([self.peak, *(int(m[1]) for m in NP.finditer(line))])

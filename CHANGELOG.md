@@ -10,6 +10,7 @@ With Docker, this is the first image since v0.5.1 and includes everything in v0.
 
 - **Corrected in Genius on Ubuntu 24.04 and in the Docker image (PETSc 3.19):** when the matrix got new entries during a sweep, as with tunneling along a path, the linear solver kept its old analysis and returned garbage, and the sweep stopped with `SOLVE failed`. PETSc 3.24 is not affected.
 - **Corrected in Genius:** the electrodes, and with them the columns of the result files, could change places from one run of the same deck to the next, seen in the Docker image. They now have a fixed order. The Wafer Fab reads the columns by name and was not affected.
+- **Wafer Fab on Windows:** a run stopped with `The wafer fab runner stopped: OSError: [Errno 61] No data available` when one read of the simulator's log failed, which happens now and then on a Windows drive. The log is now read again at the next check.
 - **Genius tests that also run SUPREM-IV** use the installation under test. `test_viewer_web.py` now runs on GitHub too.
 
 - **Leakage and breakdown runs in Genius are 2.4 to 4.7 times as fast**, with the same currents: `tat=on`, `bbt=`, `impact=local` and the mobility forces `EJ`/`EQF` now use the fast DDML1 assembly. A small 2D transistor with `tat=on` takes 34 s in place of 130 s. Report: `suprem4/doc/genius_fast_leakage_20261231.md`; test: `suprem4/tests/test_genius_assembly.py`.

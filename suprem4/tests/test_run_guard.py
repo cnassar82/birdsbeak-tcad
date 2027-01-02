@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Run limits in the workbench: mesh blow-up, hang, crawl, time limit, and a guarded Job."""
+import errno
 import json
 import os
 from pathlib import Path
@@ -59,6 +60,27 @@ def main():
         assert guard.check().startswith('time limit')
         log.write_text(log.read_text() + 'points 1000 -> 200000\n')
         assert RunGuard(log, {}, clock=clock).check().startswith('mesh blow-up: a mesh event')
+
+        # a failed read (Errno 61 on a Windows drive in WSL) neither stops the run nor loses a line, and the limits hold
+        class Flaky:
+            failing = True
+            def stat(self):
+                return log.stat()
+            def open(self, mode):
+                if self.failing:
+                    raise OSError(errno.ENODATA, 'No data available')
+                return log.open(mode)
+        log.write_text('Solving 1\nnp 60000\n')
+        clock.now = 0.0
+        guard = RunGuard(log, {'stall_s': 100}, clock=clock)
+        guard.log = Flaky()
+        assert guard.check() is None and not guard.steps
+        guard.log.failing = False
+        assert guard.check().startswith('mesh blow-up') and len(guard.steps) == 1
+        guard = RunGuard(log, {'stall_s': 100}, clock=clock)
+        guard.log = Flaky()
+        clock.now += 101
+        assert guard.check().startswith('hang')
 
         # A guarded SUPREM4 job: a fake simulator that reports a 60k-point diffusion and keeps running.
         tcad_paths.save_settings({'run_limits': {'max_points': 50000}})
